@@ -4,5 +4,8 @@ import std.mathematics_error
 sym x
 match std.cas.raw.solve(x < 1, "x") {
     Result.Ok(_) => std.printf("unexpected"),
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
+    Result.Err(error) => match mathematics_error.code(error) {
+        mathematics_error.InvalidArgument => std.printf("InvalidArgument"),
+        _ => raise("unexpected solve error")
+    }
 }

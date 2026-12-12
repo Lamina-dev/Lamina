@@ -1,326 +1,334 @@
 # CAS mathematical contracts
 
-This reference records the checked symbolic contracts that callers can rely on.
+This reference describes the owned `lmcas` SDK and its Lamina projections.
 
-## Exact arithmetic
+## Expressions, numbers, and results
 
-- `symbolic_to_poly<T>` returns `Result<Polynomial<T>>`; inspect success before
-  accessing coefficients. A genuine zero polynomial is successful. Unsupported
-  expressions and unrepresentable coefficients are `UnsupportedExpression`,
-  excessive power expansion is `ResourceLimit`, and invalid inputs are
-  `InvalidArgument`. The three `extract_coeff_value` specializations also return
-  `Result`; integer extraction requires an exact integer value, including for
-  doubles adjacent to one. Rational extraction preserves the exact binary64 value.
-- Polynomial arithmetic rejects incompatible nonzero variable rings with
-  `std::invalid_argument`, and equality is false across incompatible rings.
-  Zero polynomials adopt the nonzero operand's ring. Monomial orderings may
-  differ, but variable names and their positions must agree.
-- `Irrational::sign_checked` and `abs_checked` use certified rational enclosures.
-  Pure radicals refine until resolved or a resource limit; unresolved pi/e
-  combinations at 4096 bits report `Inconclusive`. Unchecked `abs()` translates
-  checked failure into an exception rather than guessing from a double value.
-- `Rational::floor(n)` retains its truncation-toward-zero contract, including
-  `n == 0`; successful integer truncation leaves a canonical denominator of one.
-- `EqvBudget` is shared by the complete equivalence proof, including profile
-  rewriting followed by the Core proof. Recursive rewrite traversal, candidate
-  append operations, and proof/profile stages consume the step budget; active
-  visitor depth and candidate-tree growth have independent limits. Exhaustion
-  reports `CasErrc::ResourceLimit` from `LMCAS.equivalent`.
+`Expression` owns an immutable graph. Exact numeric leaves preserve arbitrary
+integers and rationals; approximate leaves preserve owned Decimal values and
+working precision. Source decimal literals are exact. Mathematical constants,
+ordinary symbols, and registered function applications retain distinct identities.
 
-`SymbolicExpr::is_zero/is_one` compare numeric literals strictly, including
-binary64 equality with `0.0` or `1.0`. Exact algebraic zero certificates use
-BigInt/Rational values and retain the source expression's exactness.
+`Outcome<T>` separates operational failure from a successful task result.
+Strategy-dependent APIs use their declared optional or semantic result:
+`Value`, `Conditional`, or `Unevaluated`. A conditional result contains its
+expression and every premise needed to use it. An unevaluated result preserves
+the complete task, operands, binding domains, and coordinates.
 
-`equivalent(lhs, rhs, context, options = {})` is the public equivalence entry
-point. Structural equality succeeds after cancellation and size/depth checks.
-For distinct expressions, a binary64 source yields `Inconclusive`; residual
-checking yields `UnprovedResidual`. Provenance is checked before normalization
-and at proof intermediates, preserving the distinction between rounded numeric
-cancellation and an exact identity. `EqvProfile::Core` keeps its bounded scope.
+`Expression::shape()` returns an optional shape. A graph with unresolved or
+mixed branch shapes retains that uncertainty. The consumer checks the shape
+required by its operation. Scalar values, propositions, vectors, matrices, sets,
+intervals, tensors, and quantities keep their mathematical distinctions.
 
-## Resource accounting
+## Stored values, precision, and proofs
 
-`ResourceLimits::max_ast_nodes` bounds the reference-expanded size of each
-checked input or candidate AST and the aggregate size of an output forest.
-Every reference to a shared subtree contributes its full size. Sequential
-operations share cumulative `max_steps`; successful AST size checks preserve
-the node allowance for the next candidate.
+Explicit approximation takes a required positive precision. Positional and
+named precision arguments have the same meaning. p15, p100, and higher-precision
+computations share the owned implementation and resource policy.
 
-Shape measurements cache node count and height within one rewrite budget.
-Weak ownership releases discarded candidates promptly; every cache hit still
-checks cancellation, active depth, and current limits. Shape queries and cache
-clearing consume `ResourceLimits::max_steps`; `EqvBudget::max_rewrite_steps`
-accounts for rewrite traversal, candidate appends, and proof stages. A visitor
-result root occupies its current rewrite frame when checking candidate height.
+Arithmetic and comparison use the actual stored Decimal values. Each operation
+retains its declared local rounding boundary; matrix tasks additionally expose
+their exact-intermediate/final-rounding contract. Structural equality observes
+representation, precision, and signed zero. Mathematical equivalence concerns
+defined values and their original domains.
 
-These limits cover the checked transforms, proofs, and output forests described
-here. The ordinary `parse_expr(..., context)` currently checks input bytes.
-Subsequent checked transforms account for the parsed AST.
+Proofs carry `Proven`, `Disproven`, or `Undetermined` and any required conditions.
+The Lamina equivalence projection exposes `Equivalent`, `Different`, or
+`Unknown`. A symbolic function call compared with itself still needs evidence
+of definedness for a mathematical equality proof; structural identity is a
+separate query.
 
-## Assumptions and inference
+Pointwise relations consume available assumptions. Exact rational arithmetic
+and supported algebraic comparisons retain exact decisions. When the proof
+rules leave a symbolic order unresolved, callers can retain that proposition
+or explicitly request numerical approximation. Comparison of the rounded
+result concerns its stored value.
 
-- Assumption caches observe committed store revisions, including mutation through
-  a retained valid store reference. Empty scopes inherit parent facts; child
-  declarations shadow the corresponding parent evidence, including dependent
-  transitive relations. Store references still obey vector reallocation and
-  scope-pop lifetime rules.
-- Real logarithm, exponential, and power inference requires the original real
-  domain. Checked queries report `DomainError` for proved undefined expressions
-  and preserve `Unknown` when obligations are unproved; an integer assumption
-  alone does not make its logarithm real. Ordered sign predicates imply realness,
-  but `NonZero` alone does not.
-- Product and quotient signs use all possible real signs, including zero.
-  Weak signs are not silently strengthened, and zero factors cannot erase
-  undefined or unproved factor domains.
-- Simplification and expansion preserve unresolved domains and principal-branch
-  restrictions, including cancellation, zero absorption, and nested zero powers.
-  Checked context-aware transforms consume their supplied assumptions. A
-  conditional rewrite requires every declared condition; missing context does
-  not authorize an assumption-dependent rule.
-- `InferenceEngine::propagate_bounds` preserves exact point values and original
-  variable endpoint openness. Arithmetic and elementary-function bounds are
-  certified outward enclosures, not necessarily tight; unavailable evidence or
-  exhausted internal budgets produce `nullopt`, never a partial bound.
-- Closed rational arithmetic in an exponent has the same domain as its exact
-  value, even before normalization. Unknown integrality is not proof of a
-  noninteger exponent; negative-base possibilities remain unresolved rather
-  than being excluded by an invented positive-base requirement.
-- Real-domain projection preserves a proved violation of a real function's
-  argument restriction. When an explicit complex value occurs inside an
-  otherwise defined expression, projection checks the complex result:
-  unresolved real-valuedness is `Inconclusive` rather than a false empty set.
-- Periodicity queries require an explicit independent variable:
-  `query_periodic_checked(expression, variable)` and
-  `get_period_checked(expression, variable)`. The latter returns no minimum
-  period for constants even when periodicity is proved. Assumption serialization
-  includes that variable, for example `PERIODIC f x 5`. Lamina raw and high-level
-  `assumptions.query_periodic` / `assumptions.period` calls also take the variable;
-  the old generic `"periodic"` query is rejected rather than guessing one.
-- Declared periods are owned as `SymbolicExpr` values. Reassigning either the
-  caller's wrapper or a value returned by `get_period` does not mutate the
-  stored declaration; redeclaration is the only update path.
-- Repeated bounded-interval declarations intersect with the existing bounds.
-  Empty intersections, cancellation, and resource failures leave the store and
-  revision unchanged; a successful declaration commits once. Serialized
-  bounded declarations include their interval as
-  `BOUNDED <symbol> Bounded <interval>`.
+Default symbols are complex scalars. Realness, finiteness, and definedness are
+separate properties. Extended-real infinities have explicit graph identities;
+overflow in a finite numerical computation retains its error classification.
+Real/imaginary/conjugate projections preserve unresolved expressions. Complex
+functions use their declared principal branches and retain signed-zero branch
+information through numerical evaluation.
 
-## Solving
+## Assumptions and lexical scope
 
-- `solve_set` and `solve_equation` retain original domains, multiplicities,
-  integer parameters, and unresolved parameter degeneracies. Exact polynomial
-  solving includes complex roots. `allow_numeric == false` does not authorize
-  approximate cubic roots; disabling `return_rootof` makes the whole solve
-  `Inconclusive` when any root cannot be represented. `max_roots` limits numeric
-  candidate searches, not complete exact sets or integer families.
-- Polynomial solvers classify normalized exact rational coefficients before
-  numeric projection. Binary64 overflow or underflow selects symbolic solving;
-  failures from non-exact numeric computations retain their original `CasError`.
-- The real mixed solver preserves symbolic logarithmic preimages for
-  `±exp(x) + c = 0` with a numeric literal offset. Numeric projection supports
-  ordering and interval checks; inexact-source results remain `Inconclusive`.
-  Numerical root refinement keeps the original absolute-residual tolerance.
-  Numeric, resource, and cancellation failures propagate through constant
-  equation classification as well as sampled refinement.
-- Container-returning `Solver::solve_linear_system` and
-  `SymbolicExpr::solve_system` project unconditional solutions. An unresolved
-  pivot or unsupported solve yields their established empty-container sentinel;
-  computation failures retain their original `CasError`. Checked algorithms
-  keep undecidability in their typed error channel.
-- Real trigonometric inversion returns complete integer families, not samples
-  from a search interval. Generated binders avoid names in the expression and
-  all visible assumption scopes. Conditional solution predicates preserve
-  zero-coefficient universal/empty branches instead of returning generic roots
-  without their conditions.
-- `factor_transcendental` and `tf_build_polynomial` return `Result` payloads.
-  Unsupported polynomial conversion remains a strategy miss; resource,
-  cancellation, and invariant errors propagate through factoring and the
-  language bridge rather than returning the unchanged input as success.
-- Typed transcendental solution sets remain typed through `solve_equation`.
-  A proved `EmptySolutions` becomes an empty vector only at
-  `solve_finite_checked`; conditional or non-finite sets cannot be projected
-  into an unconditional finite vector.
-- `solve_parametric_inequality_checked` returns exhaustive parameter-sign
-  branches for certified affine and repeated-root quadratic cases. Fixed exact
-  coefficients use the checked real-inequality solver; unresolved discriminants,
-  root ordering, or degree above two yield `Inconclusive`.
-- `factor_multivariate_checked` reconstructs its input exactly; `Complete`
-  certifies terminal irreducibility. An unproved factorization retains the
-  original product with `Inconclusive`; computation-budget exhaustion is
-  `ResourceLimit`.
-- Finite polynomial-system solving checks the reduced Gröbner basis for zero
-  dimension before enumerating points. Positive-dimensional or unresolved
-  parameter-degenerate systems yield `Inconclusive`; certified finite points
-  still obey denominator exclusions.
+Assumptions retain declared roots and derive their closure. Child scopes inherit
+visible facts while binding coordinates shadow facts about the same outer
+coordinate. Unrelated free-symbol facts remain available. Failed declarations
+preserve the prior assumption state.
 
-## Calculus, geometry, and matrices
+Definedness obligations participate in simplification, cancellation, zero
+absorption, powers, and equivalence. A condition-dependent rewrite retains its
+premises until the available assumptions establish them.
 
-- Lambert W differentiation uses `exp(-W(x))/(1+W(x))` times the inner
-  derivative, preserving the removable value at zero while retaining the
-  genuine branch-point singularity.
-- Finite-point `LimitDirection::Both` combines two independently certified
-  one-sided results. `FiniteLimit` never contains unresolved poles, infinity
-  products, or an unevaluated limit. Proved nonexistence and unsupported proofs
-  remain distinct. A zero limiting value does not prove equality on a punctured
-  neighborhood or justify selecting a Piecewise branch.
-- Definite integration denotes the ordinary real improper integral, not a
-  principal value. Original domains and interior boundaries are retained.
-  Same-sign divergent contributions produce signed infinity; incompatible
-  divergences produce `DomainError`. Unproved domain, primitive, or convergence
-  obligations retain the complete original integral and bounds.
-- `Integrator::integrate_checked` accepts a closed candidate through an exact
-  certificate for `derivative(candidate) - original_integrand`. Constants,
-  linear combinations, Piecewise branches, built-in/custom strategies, and table
-  entries share this condition. Rejected candidates continue fallback, including
-  lower-priority entries with the same pattern and affine substitutions.
-  Cyclic integration eliminates its private placeholders before certification.
-  Unresolved results retain the original integral obligation.
-- Formal residual proofs support the finite rational, radical, trigonometric,
-  hyperbolic, and exponential relations required by the supported integration
-  families. Absolute-value and real-logarithm rules consume real-domain facts.
-  These certificates concern the original common domain; definite integration
-  separately proves interval domains, singularities, and boundary limits.
-- Integration execution uses the caller's context throughout ODE primitives
-  and geometry's definite integrals. `SymbolicExpr::make_integral` constructs
-  an unevaluated obligation; evaluation uses the checked `Integrator` entries.
-- Exact first-order ODE construction recognizes matching partial derivatives
-  through residual certificates. Integrating factors reuse algebraic forms of
-  certified antiderivatives before constructing and integrating the potential.
-- Constant-coefficient ODEs with a zero leading term retain the first-order
-  basis `C*exp((-c/b)*x)` after finite coefficient-normalization checks.
-- Ordinary eigenvectors are bases of distinct eigenspaces, not positional
-  partners of an eigenvalue list. Successful Jordan decomposition certifies
-  `rank(P) == n` and `AP == PJ`; unsupported generalized chains return
-  `Inconclusive`, never a singular successful transform. Induced matrix norms
-  may retain exact `max` expressions. The zero quadratic form deterministically
-  reports `positive_semidefinite`; unproved signs remain `unknown`.
-- Real inflection candidates are projected from checked roots only when their
-  real value and original curve/derivative domains are proved. These candidates
-  satisfy the necessary second-derivative condition, not a concavity-change
-  certificate or a general completeness guarantee.
-- `atan2(y, x)` differentiation applies the chain rule to both arguments.
-  Unsupported function derivatives return `CasErrc::UnsupportedExpression`
-  through `differentiate(..., context)`. Checked transform boundaries preserve
-  the original `CasError` code, message, and operation.
-- Fixed positive numerical bases other than one support
-  `d log(u,b)/dx = u'/(u ln b)` on the real logarithm domain; unsupported
-  bases report `UnsupportedExpression`.
-- Laurent classification recognizes `exp(1/(z-c)^m)` for positive integer
-  `m` as essential independently of truncation. Its reported negative-power
-  terms follow `1/(k!(z-c)^(mk))`; unresolved singularities stay
-  `Inconclusive`. Ratio convergence uses an exact limit comparison with one.
-- The canonical inverse Fourier pair `2/(1+omega^2)` and `exp(-abs(t))`
-  carries an exact forward round-trip certificate. The unilateral
-  `Z{n^3}=z(z^2+4z+1)/(z-1)^4` has ROC `|z|>1`.
-- Checked explicit curvature, parametric curvature, and inflection points
-  propagate unsupported first or second derivatives as `UnsupportedExpression`
-  with the original failing operation. Each derivative uses the caller's context
-  for cancellation and step-budget checks.
-- Checked gradient, divergence, curl, Laplacian, directional derivative,
-  Jacobian, and Hessian preserve `UnsupportedExpression` for unsupported
-  derivatives, including second derivatives, preserving the failing operation.
-  The later Hessian stage of checked extrema uses the same classification.
-  Strict differentiation in integrals, extrema's first-derivative precheck,
-  and Lagrange multipliers retains its `Inconclusive` contract.
-- `matrix_reflection_checked(angle)` uses the reflection-axis angle in radians:
-  `[[cos(2*angle), sin(2*angle)], [sin(2*angle), -cos(2*angle)]]`.
-  Angle zero reflects across the x-axis. Finite angles use bounded sine/cosine
-  products to construct the coefficients, including angles near the binary64
-  limit. For dimension two, NaN and infinities return `InvalidArgument`;
-  cancellation and step-budget checks retain priority.
-- `integrate_multiple_checked` checks cancellation before work and before
-  returning, and charges each integration step to the shared context, including
-  constant definite-integral shortcuts.
+`Bounded` means range boundedness. `Finite` means pointwise finiteness; functions
+with finite values can have unbounded ranges. The historical `Finite => Bounded`
+inference is recorded as a defect in the migration policy.
 
-## Quadrature estimates and transform metadata
+Functional conditions retain `Condition::scope`, including the coordinate and
+interval. The coordinate binds the subject; interval endpoints remain in the
+enclosing scope. Continuity, differentiability, and monotonicity therefore carry
+their functional domain.
 
-`quadrature_simpson_numeric`, `quadrature_gaussian_numeric`, and
-`adaptive_simpson_numeric` return `Result<QuadratureEstimate>`. The payload holds
-`value` and `estimated_error`. The error is an absolute estimate obtained from
-step refinement or adjacent-order rules; `ApproxReal::absolute_error` continues
-to carry the certified numeric-evaluation bound. Reversed bounds negate the
-value while preserving the nonnegative estimate. Equal finite bounds return
-zero value and zero estimate before reserving integrand-sampling work.
+Binders identify the body positions they bind. Integral bounds, limit points,
+and Primitive evaluation points remain outer expressions. Substitution and
+free-variable traversal use these same rules and avoid capture.
 
-Lamina's three `std.cas.integrate_*` operations return `(real, real)` in
-value/estimated-error order. Their raw forms wrap the same tuple in `Result`.
-The six integral-transform operations return
-`(expr, array<expr>, array<expr>)` in expression/conditions/ROC order, including
-the `integral_transforms` submodule and raw forms. Empty condition arrays carry
-the corresponding empty obligation set. Retain both arrays when using the
-expression: parameter conditions and the convergence domain delimit the
-transform's validity under its computation-context assumptions.
+`LMCAS-ASSUMPTIONS/2` encodes ordered declared roots and complete functional
+scopes. Decoding reconstructs closure from those roots. Legacy `BOUNDED` records
+require explicit declared/derived provenance because their old encoding merged
+the two sources of evidence.
 
-## Expression values
+## Ordered Piecewise graphs and sets
 
-- Binary64 expression text uses locale-independent `approx(<signed decimal>)`
-  with round-trip precision, including `approx(-0)`. Ordinary expression
-  decimals remain exact. Approximate literals reject nonfinite values,
-  expressions, fractions, and unrepresentable nonzero underflow. Assumption and
-  interval readers accept their legacy bare-decimal approximate syntax but
-  serialize canonically. This is not a general AST serialization guarantee.
-- `serialize_expr` and `parse_serialized_expr` exchange a versioned semantic
-  encoding beginning with `LMCAS_EXPR/1\n`. Fields use decimal byte lengths
-  (`length:bytes,`), so symbol names can contain arbitrary bytes. The encoding
-  preserves exact integers and rationals, binary64 bit patterns (including
-  negative zero), operators, binders, sets, physical quantities, and matrix
-  values; a parsed expression reserializes to the same canonical value encoding.
-  Mathematical constants such as `pi()` have distinct node identity from a
-  same-named variable created with `SymbolicExpr::variable("pi")`. The ordinary
-  expression parser still interprets `pi` as the mathematical constant, while
-  the semantic decoder can reconstruct either kind. Unknown versions and
-  malformed fields return `ParseError`; context limits and cancellation apply
-  to both operations. Lamina exposes the same operations through
-  `std.cas.serialize_expr` and `std.cas.parse_serialized_expr`.
-- `evaluate_numeric` retains binary64 approximations. `ApproxReal::absolute_error`
-  bounds the true real value's distance from `value`; `+infinity` means no
-  finite bound has been certified. Binary64 literals and finite binary64
-  bindings have zero error. BigInt/Rational conversion, arithmetic, RootOf,
-  and function evaluation currently report `+infinity` even when the computed
-  double happens to be exact; no tolerance can be inferred from its magnitude.
-  A literal Infinity has its own `NumericStatus`; a finite mathematical
-  operation overflowing binary64 reports `NumericFailure`. Cancellation and
-  resource exhaustion remain `Cancelled` and `ResourceLimit`.
-- `eval_complex` computes noninteger real and complex powers using the
-  principal logarithm: for nonzero `z`, `z^w = exp(w Log(z))`. Exact integer
-  exponents within `[-64, 64]` use repeated squaring. On the negative real
-  axis with a `+0` imaginary component the upper-side value applies, so
-  `(-8 + 0*I)^(1/3) = 1 + sqrt(3)*I`. A noninteger exact rational whose binary64
-  approximation rounds to an integer reports `UnsupportedExpression`.
-  Zero-base powers follow the LMMC convention: positive real exponent gives
-  zero; negative real exponent or a nonzero purely imaginary exponent gives
-  `DomainError`. Numerical overflow reports `NumericFailure`.
-- `ExprSet::expression()` and `elements()` expose const-pointee expressions.
-  Construction isolates mutable input wrappers, and element order comes from
-  the canonical finite-set representation. Copy a wrapper explicitly when a
-  mutable expression is needed; mutating a Lamina array returned by
-  `set_to_array` does not mutate its source set.
+Piecewise cases retain source order and first-match semantics. Evaluation
+visits reachable predicates and branches according to their logical guards.
+Unresolved guards preserve the remaining graph, including branch shapes and
+domains. Calculus checks the actual reachable boundaries and one-sided behavior.
 
-## Proof obligations and lexical scope
+Finite sets use structural element identity for canonical storage. Mathematical
+membership and equality use their declared proof operations. Returned Lamina
+arrays retain independent container state.
 
-Each checked result certifies the proposition listed below.
+Intervals preserve endpoints and openness. Symbolic endpoints retain free
+variables while realness or ordering is unresolved. A proved nonreal endpoint
+reports a domain failure. Membership retains unresolved realness/order
+obligations; proved-empty intervals still preserve their structural endpoints.
 
-| Result or obligation | What it establishes | What it does not establish |
-| --- | --- | --- |
-| `ProvedZeroResidual` | Equality on the expressions' original common domain | Definedness at a particular parameter value |
-| `ProvedNonIdentityResidual` | A residual is not identically zero | Nonzero value under the current assumptions |
-| Pointwise comparison | Equality or inequality of defined values in the requested domain, using current assumptions | A result when parameter-dependent obligations remain unknown |
-| Validated candidate | The candidate satisfies the original equation and its conditions | Completeness of the returned solution set |
-| Complete solution set | All solutions in the supported domain, retaining necessary conditions and multiplicities | Permission to discard conditions when projecting to a simpler result type |
+## Algebra and solving
 
-`ProvedNonIdentityResidual` is the current name for `ProvedNonzeroResidual`; callers must update the enumerator. For example, the polynomial `a` is not identically zero,
-but can equal zero. The two-sided limit of `piecewise(a, x < 0, 0)` at zero
-is therefore `Inconclusive` when only the realness of `a` is known. A proved
-nonzero value of `a` permits `LimitDoesNotExist`; a proved zero permits the
-finite zero limit. Continuity classification uses the same distinction.
-Definedness, cancellation, and resource obligations are not bypassed by an
-identity or a structurally identical pair of inputs.
+Polynomial and multivariate operations preserve variable identities, exact
+coefficients, and their computation budgets. Factorization carries its
+reconstruction and completeness contract. Gröbner bases describe the generated
+ideal; equivalent bases can have different terms and ordering.
 
-Assumption-aware normalization respects lexical binding. Summations, products,
-integrals, transforms, quantifiers, set builders, and limits hide outer facts
-about their bound name only within their scoped body. Their bounds, domains,
-transform targets, and limit points remain in the enclosing scope. Facts about
-unrelated free symbols remain available, including facts derived from relations.
-For example, an outer `i > 0` does not change `sum(abs(i), i, -1, 1)` from `2`
-to `0`. Normalization does not infer additional body assumptions from a binder's
-range; substitutions remain capture-avoiding.
+Transcendental factorization preserves the original domain and factor-product
+certificate. Mathematical equivalence checks reconstruction across equivalent
+sum/product spellings.
+
+Lamina `solve` consumes an equality; `roots` consumes an expression equal to
+zero. Polynomial roots retain exact algebraic identities and their requested
+real/complex domain. The textual indexed constructor is
+`algebraic_root(variable, index, polynomial)`.
+
+Finite solutions, parameterized families, preimages, and unresolved tasks retain
+their distinct result forms. Finite projection requires the corresponding
+finiteness and condition proof. Complete real trigonometric solution families
+retain integer parameters; bounded numerical search reports its searched domain
+and unresolved intervals.
+
+Parametric systems and inequalities preserve parameter-degenerate branches.
+An unresolved pivot or root ordering remains unresolved, while operational
+failure retains its original code. Candidate residuals and solution-set
+completeness are separate certificates.
+
+`std.cas.solve_set(context, equation, variable)` returns guarded empty,
+universal, finite, interval, conditional or parametric solutions. A finite
+set has premises for the set and for individual roots. Use
+`std.cas.equation_solving.rational_inequality_result` for guarded interval
+cases and `polynomial_system_result` for components with free parameters.
+Each `IntervalCase` pairs the complete region with its own premises.
+
+## Calculus and Primitive
+
+Derivative binders declare real or complex coordinates. Their domain determines
+the applicable derivative rules. Unresolved differentiability retains the full
+derivative task and its point.
+
+Primitive represents a general local antiderivative family. Its integration
+coordinate binds the body, while its evaluation point remains free. Additive
+constants can depend on other parameters; differentiating a family with respect
+to such a parameter preserves the unresolved normalization obligation.
+
+Lamina `std.cas.integrate`, `implicit_differentiate`, arc length, volume of
+revolution, and surface area of revolution return the existing
+`conditions.ExpressionResult` through their calculus and geometry facades.
+Raw calls return `Result<ExpressionResult, MathError>`. Both symbol and name
+overloads preserve the full SDK condition set.
+
+The context-first `differentiate` and `integrate` overloads accept immutable
+`assumptions` and return `ExpressionResult` for either variable spelling.
+Their temporary Context inherits the active precision and budget. Context-first
+`equivalence_proof` uses the same facts and preserves its proof conditions.
+Verification extends the original domain with returned premises before further
+calculus, then classifies the proof against the original domain. The existing
+context-free differentiation overloads keep their complex-domain behavior.
+
+To build a request before evaluating it, use `std.cas.derivative` or
+`std.cas.primitive` with a body, symbol, evaluation point, and coordinate
+domain (`"real"` or `"complex"`). `integral` binds the symbol in its body and
+keeps the lower and upper bounds free. `limit_expression` takes the approach
+point, domain, and direction. These expressions can be combined and serialized.
+
+`std.cas.evaluate_real(context, expression)` evaluates a complete exact request
+and returns `ExpressionResult`; the raw overload wraps it in `Result`.
+The SDK entry is `calculus::evaluate_real`. Real calculus binders keep their
+local coordinate and evaluation point. Real logarithms and radicals retain
+their local domain premises; repeated derivatives retain source-domain holes.
+Free-parameter premises remain in `Conditional`, and a calculus obligation
+anywhere in the returned graph makes the result `Unevaluated`. Explicit complex
+binders report `InvalidArgument`. The numerical `evaluate_real(value, precision)`
+overload and the existing principal-complex derivative paths keep their contracts.
+
+The calculator TSV runner reports `SOLVED`, `CONDITIONAL`, `UNEVALUATED`,
+`NO_SOLUTION`, or `ERROR` with the actual expression and conditions.
+`--verify` adds independent diagnostics in `detail`. An unknown proof remains a
+diagnostic; a counterexample or a failing subprocess makes the runner fail while
+preserving any answer already printed.
+
+Integrating `x` in the real domain yields `x^2/2` conditional on its free
+evaluation point being real. Implicit differentiation of `F(x,y)=0` retains
+both the curve equation and the nonzero partial derivative `F_y`. Callers retain
+and satisfy these conditions when consuming the expression.
+For example, rotating the constant radius `x` about the `y` coordinate over
+`[0,1]` yields `pi*x^2` with the real-radius condition. The result keeps this
+parameter obligation alongside the formula for callers to satisfy.
+
+Coordinate differentials and Gram–Schmidt return the existing
+`GeometryResult<T>` with their actual scalar, array, or matrix payload and all
+conditions. A matrix can contain complete formal derivative nodes while other
+components have been evaluated. These nodes retain their body, binding
+coordinate, evaluation point, and domain; conditions remain independent of that
+partial evaluation. `GeometryUnevaluated(value, premises)` retains the
+partially evaluated payload and the accompanying obligations.
+
+Polar forms use `ExpressionResult`. Analyticity returns
+`(assumptions.Truth, array<conditions.Condition>)`, preserving the verdict under
+its parameter premises.
+
+`std.cas.limit` returns `raw.Limit(result)` with an `ExpressionResult`, or
+`raw.DoesNotExist` for a proved failure of the limit to exist. Pass a context
+first to use a parameter domain. `std.cas.series.series` and
+`series_at_infinity` return the expansion, remainder scale, and premises;
+`series_coefficient` requests only one coefficient. `complex_analysis.residue_result`
+returns a guarded residue without requiring a truncation order.
+
+`std.cas.calculus.inflection_points` checks concavity changes. Its ordered
+coordinates can be passed directly to `std.cas.integrate(context, expression,
+variable, lower, upper)`. See `examples/cas_normal.lm` for the symbolic density,
+serialization of its exact integral, and final rounding.
+
+Definite integration denotes the ordinary real improper integral. Original
+domains, interior boundaries, and one-sided limits participate in its result.
+Unresolved convergence or antiderivative obligations retain the original
+integral and bounds. Candidate antiderivatives use exact residual certificates
+on their stated domains.
+
+Interior cuts partition the original domain into open segments. Endpoint
+convergence is checked with its own one-sided limit. Reflection, reciprocal
+charts, and integrand-average limits transform complete requests together with
+their bounds and convergence obligations.
+
+Rational primitives reduce compatible numerator and denominator powers with
+`t=x^k`, including the regular point `x=0`. Exponential and hyperbolic rational
+expressions with commensurate exact rational slopes use `t=exp(c*x)`, where
+`c` is positive. Both substitutions restore the original coordinates in
+premises and unresolved remainders before checking the derivative certificate.
+Recursive integration tracks active normalized requests so a repeated request
+returns to the remaining strategies.
+
+Finite trigonometric products and integration-by-parts reductions retain their
+exact derivative certificate. Rational, quadratic-root, and commensurate
+exponential substitutions restore source coordinates and parameter-degenerate
+regions before a complete result is returned.
+
+Two-sided limits combine the two certified one-sided results. Local identity,
+pointwise equality, and a limiting zero value have separate meanings when
+selecting Piecewise branches or proving continuity.
+
+Real inverse-tangent tails retain the exact signed half-pi constant and the
+inverse-power terms needed by exponential limits and integral averages.
+
+Fourier coefficients retain unresolved integral tasks and their finiteness
+premises. Collected coefficient premises are output obligations, while later
+coefficient computations use their original input hypotheses. Projection
+assembly preserves the checked coefficients.
+
+Laurent/asymptotic classifications retain their singularity evidence independently
+of the chosen truncation. Integral and discrete transforms preserve parameter
+conditions and convergence regions alongside the transformed expression.
+
+## ODE, geometry, and matrices
+
+Symbolic first-order ODEs and variation of parameters use real coordinates by
+default. The raising and raw Lamina wrappers accept explicit `"real"` or
+`"complex"` selection for the supported name/symbol overloads; native entries
+receive the selector explicitly. Complex selection covers the complete complex
+domain, including real-valued points. Coordinate, derivative, and Primitive
+operations share that selection. Numerical ODEs retain their separate contracts.
+
+`std.cas.ordinary_differential_equations` exposes mathematical tasks directly.
+`linear_initial_value` takes descending coefficients, forcing, the independent
+variable, the initial point, and successive derivative values. `fit_linear`
+fits a previously returned family. `LinearSolution` carries the remaining
+basis, particular solution, free parameters, and premises. A unique solution
+has an empty basis. Inconsistent data and an unresolved task have separate
+constructors; operational failures use `Result.Err(MathError)` in the raw module.
+
+`constant_system` solves coupled linear systems, `reduce_autonomous` reduces
+order, and `integral_curves` preserves changes of coordinate. `ImplicitSolution`
+keeps the equilibrium branches alongside the first integral. `laplace_initial_value`
+returns the transformed expression, convergence region, conditions, and solution.
+
+Constant-coefficient ODE forcing is a finite sum of polynomial, exponential,
+and sine/cosine products with finite real rates, frequencies, and phases.
+Exact characteristic-factor multiplicities determine polynomial resonance.
+Symbolic first- and second-order coefficients retain discriminant regions;
+parameter-proportional higher-order equations use their reduced characteristic
+polynomial. General IC fitting consumes the returned family and supplied data.
+Euler equations retain their stored-real constant-forcing path in the
+logarithmic coordinate. Reference solutions serve as verification inputs.
+
+Geometric results preserve nondegeneracy, realness, and metric assumptions.
+Curvature and other derivative-dependent tasks retain unresolved derivative
+obligations; a Lamina projection requiring a resolved number reports
+`Inconclusive`. Inflection candidates carry their necessary derivative condition.
+
+Symbolic matrix algorithms interpret approximate entries as exact stored values.
+Pivot, rank, singularity, and consistency proofs use exact criteria. Inverse,
+RREF, left/right solves, and nullspaces use exact intermediates; final components
+round once at the highest participating precision. Exact inputs remain exact.
+Residual and reconstruction checks describe the unrounded stored-value problem.
+
+`std.cas.symbolic_matrix.quadratic_form_matrix` extracts the symmetric
+coefficient matrix in the supplied variable order together with its domain.
+`check_product(A, B, C)` returns the exact residual `A B - C` of the stored
+values, its zero verdict and premises, or `ProductUnresolved`.
+
+`std.cas.symbolic_matrix.eigenvalues` returns a vector with multiplicity.
+`eigenspaces` associates each eigenvalue with its multiplicity, basis, and
+premises. `JordanForm(P, J)` satisfies `A P = P J` with invertible `P`.
+`rank_cases` preserves parameter strata. Numerical decompositions use the
+separate precision and convergence contracts of `std.linalg`.
+
+## Encoding, migration, and resources
+
+The versioned semantic codec preserves immutable graph structure, numeric
+payloads and precision, byte-length-delimited names, binding domains, scopes,
+and explicit extended-real values. Display text serves presentation; semantic
+encoding serves value exchange.
+
+Offline migration consumes the frozen legacy formats with explicit domain,
+basis, and assumption-provenance choices. Ambiguous records retain their
+original data and a diagnostic. Ordinary decoders consume their supported
+current formats.
+
+Checked operations share the supplied context's cancellation and accounting.
+`Budget` defaults to `Budget::unlimited` (`SIZE_MAX`) for all seven quotas;
+callers can set finite quotas, including zero. Equivalence rewrite quotas also
+default to unlimited. Counts remain representable, and unlimited step accounting
+saturates at `SIZE_MAX`. Thread ownership and cancellation checks remain active.
+Unlimited work can exhaust process memory or the native call stack; applications
+requiring bounded execution set explicit quotas.
+
+For SVD, the square left and right factors determine output storage requirements,
+including matrices with an empty axis; their shape arithmetic remains checked.
+
+An explicit step budget accumulates for the lifetime of its `Context`.
+After exhaustion, the caller creates a new context to obtain a fresh budget.
+Failure preserves its typed operational error. A strategy miss remains distinct
+from resource exhaustion.
+Fault-injection recovery, independent numerical reference checks, graph
+semantics, and installed consumer tests establish separate guarantees; the
+SDK acceptance record names the checks actually executed.

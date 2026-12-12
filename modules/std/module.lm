@@ -1,6 +1,7 @@
 import std.mathematics_error
 import std.cas
 import std.math
+import std.constants
 import std.integrate
 import std.special
 import std.complex

@@ -1,4 +1,7 @@
+import std.cas.conditions
 import std.mathematics_error
+
+type Proof = Proof(Equivalence, array<conditions.Condition>)
 
 import std.cas.raw.assumptions
 import std.cas.raw.equation_solving
@@ -11,141 +14,191 @@ import std.cas.raw.complex_analysis
 import std.cas.raw.ordinary_differential_equations
 import std.cas.raw.geometry
 
-type FiniteSolution = FiniteSolution(expr, int, array<expr>)
-type IntervalSolution = IntervalSolution(expr, expr, bool, bool, array<expr>)
-type ParametricSolution = ParametricSolution(expr, array<text>, array<expr>)
-type ConditionSet = ConditionSet(text, expr, array<expr>)
+type LimitResult = Limit(conditions.ExpressionResult) | DoesNotExist
+type FiniteSolution = FiniteSolution(num, int, array<conditions.Condition>)
+type ParametricSolution = ParametricSolution(num, array<num>, array<conditions.Condition>)
+type ConditionSet = ConditionSet(num, set<num>, num, array<conditions.Condition>)
 type SolutionSet =
-    Empty
-    | Universal
-    | Finite(array<FiniteSolution>)
-    | Interval(array<IntervalSolution>)
+    Empty(array<conditions.Condition>)
+    | Universal(set<num>, array<conditions.Condition>)
+    | Finite(array<FiniteSolution>, array<conditions.Condition>)
+    | Interval(set<num>, array<conditions.Condition>)
     | Conditional(ConditionSet)
     | Parametric(array<ParametricSolution>)
 
 static "liblamina"
 
-func symbol(name text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_symbol"
-func parse(source text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_parse"
-func serialize_expr(value expr) -> Result<text, mathematics_error.MathError> = "lmx_cas_serialize_expr"
-func parse_serialized_expr(source text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_parse_serialized_expr"
-func pi() -> Result<expr, mathematics_error.MathError> = "lmx_cas_pi"
-func euler_number() -> Result<expr, mathematics_error.MathError> = "lmx_cas_euler_number"
-func golden_ratio() -> Result<expr, mathematics_error.MathError> = "lmx_cas_golden_ratio"
-func simplify(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_simplify"
-func expand(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_expand"
-func differentiate(value expr, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_differentiate_by_name"
-func differentiate(value expr, variable expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_differentiate_by_symbol"
-func integrate(value expr, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_integrate_by_name"
-func integrate(value expr, variable expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_integrate_by_symbol"
-func integrate_simpson(value expr, variable text, lower expr, upper expr, intervals int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_simpson_by_name"
-func integrate_simpson(value expr, variable expr, lower expr, upper expr, intervals int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_simpson_by_symbol"
-func integrate_gaussian(value expr, variable text, lower expr, upper expr, points int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_gaussian_by_name"
-func integrate_gaussian(value expr, variable expr, lower expr, upper expr, points int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_gaussian_by_symbol"
-func integrate_adaptive(value expr, variable text, lower expr, upper expr, tolerance real, max_depth int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_adaptive_by_name"
-func integrate_adaptive(value expr, variable expr, lower expr, upper expr, tolerance real, max_depth int) -> Result<(real, real), mathematics_error.MathError> = "lmx_computer_algebra_integrate_adaptive_by_symbol"
-func limit(value expr, variable text, point expr, direction text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_limit_by_name"
-func limit(value expr, variable expr, point expr, direction text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_limit_by_symbol"
-func series(value expr, variable text, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_by_name"
-func series(value expr, variable expr, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_symbol"
-func laurent_series(value expr, variable text, center expr, negative_order int, positive_order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_laurent_series_by_name"
-func laurent_series(value expr, variable expr, center expr, negative_order int, positive_order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_laurent_series_by_symbol"
-func asymptotic(value expr, variable text, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_asymptotic_by_name"
-func asymptotic(value expr, variable expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_asymptotic_by_symbol"
-func symbolic_sum(value expr, variable text, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_symbolic_sum_by_name"
-func symbolic_sum(value expr, variable expr, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_symbolic_sum_by_symbol"
-func symbolic_product(value expr, variable text, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_symbolic_product_by_name"
-func symbolic_product(value expr, variable expr, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_series_symbolic_product_by_symbol"
-func substitute(value expr, binding Binding<expr, expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_substitute"
-func substitute_named(value expr, variable text, replacement expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_substitute_named_by_name"
-func substitute_named(value expr, variable expr, replacement expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_substitute_named_by_symbol"
-func substitute_many(value expr, variables array<text>, replacements array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_substitute_many"
-func finite_set(elements array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_finite_set"
-func interval(lower expr, upper expr, lower_closed bool, upper_closed bool) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_interval"
-func square_root(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_square_root"
-func sine(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_sine"
-func cosine(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_cosine"
-func tangent(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_tangent"
-func inverse_sine(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_inverse_sine"
-func inverse_cosine(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_inverse_cosine"
-func inverse_tangent(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_inverse_tangent"
-func exponential(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_exponential"
-func natural_logarithm(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_natural_logarithm"
-func common_logarithm(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_common_logarithm"
-func floor(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_floor"
-func ceil(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ceil"
-func round(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_round"
-func clamp(value expr, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_clamp"
-func real_part(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_real_part"
-func imaginary_part(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_imaginary_part"
-func conjugate(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_conjugate"
-func absolute_value(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_absolute_value"
-func evaluate_real(value expr) -> Result<real, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_real"
-func evaluate_real_with(value expr, variables array<text>, values array<int>) -> Result<real, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_real_with"
-func evaluate_real_with(value expr, variables array<text>, values array<frac>) -> Result<real, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_real_with"
-func evaluate_real_with(value expr, variables array<text>, values array<real>) -> Result<real, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_real_with"
-func evaluate_complex(value expr) -> Result<complex, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_complex"
-func evaluate_complex_with(value expr, variables array<text>, values array<int>) -> Result<complex, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_complex_with"
-func evaluate_complex_with(value expr, variables array<text>, values array<frac>) -> Result<complex, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_complex_with"
-func evaluate_complex_with(value expr, variables array<text>, values array<real>) -> Result<complex, mathematics_error.MathError> = "lmx_computer_algebra_evaluate_complex_with"
-func structurally_equal(lhs expr, rhs expr) -> bool = "lmx_computer_algebra_structurally_equal"
-func equivalent(lhs expr, rhs expr) -> Result<bool, mathematics_error.MathError> = "lmx_computer_algebra_equivalent"
-func set_contains(set array<expr>, element expr) -> Result<bool, mathematics_error.MathError> = "lmx_cas_set_contains"
-func set_subset(lhs array<expr>, rhs array<expr>) -> Result<bool, mathematics_error.MathError> = "lmx_cas_set_subset"
-func set_union(lhs array<expr>, rhs array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_cas_set_union"
-func set_intersection(lhs array<expr>, rhs array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_cas_set_intersection"
-func set_difference(lhs array<expr>, rhs array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_cas_set_difference"
-func set_symmetric_difference(lhs array<expr>, rhs array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_cas_set_symmetric_difference"
-func domain_contains(domain text, element expr) -> Result<bool, mathematics_error.MathError> = "lmx_cas_domain_contains"
-func domain_subset(lhs text, rhs text) -> Result<bool, mathematics_error.MathError> = "lmx_cas_domain_subset"
-func set_subset_domain(set array<expr>, domain text) -> Result<bool, mathematics_error.MathError> = "lmx_cas_set_subset_domain"
-func match_bindings(pattern expr, target expr, wildcards array<text>) -> Result<table, mathematics_error.MathError> = "lmx_computer_algebra_match"
-func table_size(value table) -> int = "lmx_computer_algebra_table_size"
-func table_has(value table, key text) -> bool = "lmx_computer_algebra_table_has"
-func table_expr(value table, key text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_table_expr"
-func table_vector(value table, key text) -> Result<vector, mathematics_error.MathError> = "lmx_computer_algebra_table_vector"
-func table_matrix(value table, key text) -> Result<matrix, mathematics_error.MathError> = "lmx_computer_algebra_table_matrix"
-func laplace(value expr, time_variable text, frequency_variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_laplace_by_names"
-func laplace(value expr, time_variable expr, frequency_variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_laplace_by_symbols"
-func inverse_laplace(value expr, frequency_variable text, time_variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_inverse_laplace_by_names"
-func inverse_laplace(value expr, frequency_variable expr, time_variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_inverse_laplace_by_symbols"
-func fourier(value expr, time_variable text, frequency_variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_fourier_by_names"
-func fourier(value expr, time_variable expr, frequency_variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_fourier_by_symbols"
-func inverse_fourier(value expr, frequency_variable text, time_variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_inverse_fourier_by_names"
-func inverse_fourier(value expr, frequency_variable expr, time_variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_inverse_fourier_by_symbols"
-func z_transform(value expr, index_variable text, frequency_variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_z_transform_by_names"
-func z_transform(value expr, index_variable expr, frequency_variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_z_transform_by_symbols"
-func convolve(lhs expr, rhs expr, variable text) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_convolve_by_name"
-func convolve(lhs expr, rhs expr, variable expr) -> Result<(expr, array<expr>, array<expr>), mathematics_error.MathError> = "lmx_computer_algebra_integral_transforms_convolve_by_symbol"
-func residue(value expr, variable text, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_residue_by_name"
-func residue(value expr, variable expr, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_residue_by_symbol"
-func cauchy_integral(value expr, variable text, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_cauchy_integral_by_name"
-func cauchy_integral(value expr, variable expr, point expr, order int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_cauchy_integral_by_symbol"
-func is_analytic(value expr, variable text) -> Result<bool, mathematics_error.MathError> = "lmx_computer_algebra_is_analytic_by_name"
-func is_analytic(value expr, variable expr) -> Result<bool, mathematics_error.MathError> = "lmx_computer_algebra_is_analytic_by_symbol"
-func implicit_differentiate(value expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_implicit_differentiate_by_names"
-func implicit_differentiate(value expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_implicit_differentiate_by_symbols"
-func gradient(value expr, variables array<text>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_computer_algebra_calculus_gradient_by_names"
-func gradient(value expr, variables array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_computer_algebra_calculus_gradient_by_symbols"
-func divergence(field array<expr>, variables array<text>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_divergence_by_names"
-func divergence(field array<expr>, variables array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_divergence_by_symbols"
-func curl(field array<expr>, variables array<text>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_computer_algebra_calculus_curl_by_names"
-func curl(field array<expr>, variables array<expr>) -> Result<array<expr>, mathematics_error.MathError> = "lmx_computer_algebra_calculus_curl_by_symbols"
-func laplacian(value expr, variables array<text>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_laplacian_by_names"
-func laplacian(value expr, variables array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_laplacian_by_symbols"
-func jacobian(functions array<expr>, variables array<text>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_jacobian_by_names"
-func jacobian(functions array<expr>, variables array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_jacobian_by_symbols"
-func hessian(value expr, variables array<text>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_hessian_by_names"
-func hessian(value expr, variables array<expr>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_hessian_by_symbols"
-func volume_revolution_x(value expr, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_volume_revolution_x"
-func arc_length_x(value expr, lower expr, upper expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_calculus_arc_length_x"
-func solve(equation expr, variable text) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_solve_by_name"
-func solve(equation expr, variable expr) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_solve_by_symbol"
-func roots(value expr, variable text) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_roots_by_name"
-func roots(value expr, variable expr) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_roots_by_symbol"
-func solve_set(equation expr, variable text) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_cas_solve_set_by_name"
-func solve_set(equation expr, variable expr) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_cas_solve_set_by_symbol"
-func roots_set(value expr, variable text) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_cas_roots_set_by_name"
-func roots_set(value expr, variable expr) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_cas_roots_set_by_symbol"
-func to_text(value expr) -> text = "lmx_computer_algebra_to_text"
-func set_to_array(values set<expr>) -> array<expr> = "lmx_cas_set_to_array"
+func symbol(name text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_symbol"
+func parse(source text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_parse"
+func serialize_expr(value num) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_serialize_expr"
+func parse_serialized_expr(source text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_parse_serialized_expr"
+func pi() -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_pi"
+func euler_number() -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_euler_number"
+func golden_ratio() -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_golden_ratio"
+func simplify(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_simplify"
+func expand(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_expand"
+func derivative(value num, variable num, point num, domain text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_derivative"
+func primitive(value num, variable num, point num, domain text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_primitive"
+func integral(value num, variable num, lower num, upper num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_integral"
+func limit_expression(value num, variable num, point num, domain text, direction text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_limit_expression"
+func differentiate(value num, variable text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_differentiate_by_name"
+func differentiate(value num, variable num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_differentiate_by_symbol"
+func integrate(value num, variable text) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_by_name"
+func integrate(value num, variable num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_by_symbol"
+# Context overloads preserve conditions, unevaluated results, and the supplied assumptions.
+# Without a context, differentiation retains its default complex domain.
+func differentiate(context assumptions, value num, variable text) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_differentiate_with_assumptions_by_name"
+func differentiate(context assumptions, value num, variable num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_differentiate_with_assumptions_by_symbol"
+func integrate(context assumptions, value num, variable text) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_with_assumptions_by_name"
+func integrate(context assumptions, value num, variable num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_with_assumptions_by_symbol"
+func integrate(context assumptions, value num, variable text, lower num, upper num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_definite_integral_by_name"
+func integrate(context assumptions, value num, variable num, lower num, upper num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_definite_integral_by_symbol"
+func integrate_simpson(value num, variable text, lower num, upper num, intervals int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_simpson_by_name"
+func integrate_simpson(value num, variable num, lower num, upper num, intervals int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_simpson_by_symbol"
+func integrate_gaussian(value num, variable text, lower num, upper num, points int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_gaussian_by_name"
+func integrate_gaussian(value num, variable num, lower num, upper num, points int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_gaussian_by_symbol"
+func integrate_adaptive(value num, variable text, lower num, upper num, tolerance num, max_depth int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_adaptive_by_name"
+func integrate_adaptive(value num, variable num, lower num, upper num, tolerance num, max_depth int, precision int) -> Result<(real, real), mathematics_error.MathError> = "lmx_kernel_computer_algebra_integrate_adaptive_by_symbol"
+func limit(value num, variable text, point num, direction text) -> Result<LimitResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_limit_by_name"
+func limit(value num, variable num, point num, direction text) -> Result<LimitResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_limit_by_symbol"
+func limit(context assumptions, value num, variable text, point num, direction text) -> Result<LimitResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_limit_with_assumptions_by_name"
+func limit(context assumptions, value num, variable num, point num, direction text) -> Result<LimitResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_limit_with_assumptions_by_symbol"
+func series(value num, variable text, point num, order int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_series_by_name"
+func series(value num, variable num, point num, order int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_series_symbol"
+func substitute(expr num, replacement rule) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_substitute"
+func substitute_named(value num, variable text, replacement num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_substitute_named_by_name"
+func substitute_named(value num, variable num, replacement num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_substitute_named_by_symbol"
+func substitute_many(value num, variables array<text>, replacements array<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_substitute_many"
+func finite_set(elements array<num>) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_finite_set"
+func interval(lower num, upper num, lower_closed bool, upper_closed bool) -> Result<interval<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_interval"
+func square_root(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_square_root"
+func sine(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_sine"
+func cosine(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_cosine"
+func tangent(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_tangent"
+func inverse_sine(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_inverse_sine"
+func inverse_cosine(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_inverse_cosine"
+func inverse_tangent(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_inverse_tangent"
+func exponential(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_exponential"
+func natural_logarithm(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_natural_logarithm"
+func common_logarithm(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_common_logarithm"
+func floor(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_floor"
+func ceil(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ceil"
+func round(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_round"
+func clamp(value num, lower num, upper num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_clamp"
+func real_part(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_real_part"
+func imaginary_part(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_imaginary_part"
+func conjugate(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_conjugate"
+func absolute_value(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_absolute_value"
+func evaluate_real(context assumptions, value num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_computer_algebra_evaluate_real_with_assumptions"
+func evaluate_real(value num, precision int) -> Result<real, mathematics_error.MathError> = "lmx_kernel_computer_algebra_evaluate_real"
+func evaluate_real_with(value num, variables array<text>, values array<num>, precision int) -> Result<real, mathematics_error.MathError> = "lmx_kernel_computer_algebra_evaluate_real_with"
+func evaluate_complex(value num, precision int) -> Result<complex, mathematics_error.MathError> = "lmx_kernel_computer_algebra_evaluate_complex"
+func evaluate_complex_with(value num, variables array<text>, values array<num>, precision int) -> Result<complex, mathematics_error.MathError> = "lmx_kernel_computer_algebra_evaluate_complex_with"
+func same_structure(a num, b num) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_structurally_equal"
+func equivalent(lhs num, rhs num) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent"
+func equivalent(lhs num, rhs num, profile text, steps int, depth int, growth int) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent_with_options"
+func set_contains(set array<num>, element num) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_set_contains"
+func set_subset(lhs array<num>, rhs array<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_set_subset"
+func set_union(lhs array<num>, rhs array<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_set_union"
+func set_intersection(lhs array<num>, rhs array<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_set_intersection"
+func set_difference(lhs array<num>, rhs array<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_set_difference"
+func set_symmetric_difference(lhs array<num>, rhs array<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_set_symmetric_difference"
+func domain_contains(domain text, element num) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_domain_contains"
+func domain_subset(lhs text, rhs text) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_domain_subset"
+func set_subset_domain(set array<num>, domain text) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_set_subset_domain"
+func match_expr(expr num, pattern num, variables set<num>) -> Result<table<text, num>?, mathematics_error.MathError> = "lmx_kernel_computer_algebra_match"
+func table_size(value table) -> Result<int, mathematics_error.MathError> = "lmx_kernel_computer_algebra_table_size"
+func table_has(value table, key text) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_table_has"
+func table_expr(value table, key text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_table_expr"
+func table_vector(value table, key text) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_table_vector"
+func table_matrix(value table, key text) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_table_matrix"
+func solve(equation num, variable text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_solve_by_name"
+func solve(equation num, variable num) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_solve_by_symbol"
+func roots(value num, variable text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_roots_by_name"
+func roots(value num, variable num) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_roots_by_symbol"
+func solve_set(equation num, variable text) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_solve_set_by_name"
+func solve_set(equation num, variable num) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_solve_set_by_symbol"
+func solve_set(context assumptions, equation num, variable text) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_solve_set_with_assumptions_by_name"
+func solve_set(context assumptions, equation num, variable num) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_solve_set_with_assumptions_by_symbol"
+func roots_set(value num, variable text) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_roots_set_by_name"
+func roots_set(value num, variable num) -> Result<SolutionSet, mathematics_error.MathError> = "lmx_kernel_cas_roots_set_by_symbol"
+func to_text(value num) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_to_text"
+func set_to_array(values set<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_set_to_array"
+func symbolic_function(name text, arity int) -> Result<func, mathematics_error.MathError> = "lmx_kernel_cas_symbolic_function_result"
+func symbolic_arity(value func) -> Result<int, mathematics_error.MathError> = "lmx_kernel_cas_symbolic_arity"
+func simplify_formal(value num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_simplify_formal"
+func free_variables(value num) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_free_variables"
+func equivalence_proof(lhs num, rhs num) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof"
+# Retains proof conditions and the supplied assumptions.
+func equivalence_proof(context assumptions, lhs num, rhs num) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof_with_assumptions"
+func substitute(expr num, replacements set<rule>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_substitute_rules"
+func rewrite(expr num, replacement rule, variables set<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_rewrite"
+func same_structure(a vector<num>, b vector<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_structurally_equal"
+func same_structure(a matrix<num>, b matrix<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_structurally_equal"
+func same_structure(a set<num>, b set<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_structurally_equal"
+func same_structure(a interval<num>, b interval<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_computer_algebra_structurally_equal"
+
+
+func parse_set(source text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_set"
+
+func parse_serialized_set(source text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_serialized_set"
+
+func to_text(value set<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_to_text"
+
+func serialize_expr(value set<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_serialize_expr"
+
+func free_variables(value set<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_free_variables"
+
+func equivalent(lhs set<num>, rhs set<num>) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent"
+
+func equivalent(lhs set<num>, rhs set<num>, profile text, steps int, depth int, growth int) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent_with_options"
+
+func equivalence_proof(lhs set<num>, rhs set<num>) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof"
+
+func parse_interval(source text) -> Result<interval<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_interval"
+
+func parse_serialized_interval(source text) -> Result<interval<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_serialized_interval"
+
+func to_text(value interval<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_to_text"
+
+func serialize_expr(value interval<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_serialize_expr"
+
+func free_variables(value interval<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_free_variables"
+
+func equivalent(lhs interval<num>, rhs interval<num>) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent"
+
+func equivalent(lhs interval<num>, rhs interval<num>, profile text, steps int, depth int, growth int) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent_with_options"
+
+func equivalence_proof(lhs interval<num>, rhs interval<num>) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof"
+
+func parse_vector(source text) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_vector"
+
+func parse_serialized_vector(source text) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_serialized_vector"
+
+func to_text(value vector<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_to_text"
+
+func serialize_expr(value vector<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_serialize_expr"
+
+func free_variables(value vector<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_free_variables"
+
+func equivalent(lhs vector<num>, rhs vector<num>) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent"
+
+func equivalent(lhs vector<num>, rhs vector<num>, profile text, steps int, depth int, growth int) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent_with_options"
+
+func equivalence_proof(lhs vector<num>, rhs vector<num>) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof"
+
+func parse_matrix(source text) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_matrix"
+
+func parse_serialized_matrix(source text) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_cas_parse_serialized_matrix"
+
+func to_text(value matrix<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_to_text"
+
+func serialize_expr(value matrix<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_serialize_expr"
+
+func free_variables(value matrix<num>) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_free_variables"
+
+func equivalent(lhs matrix<num>, rhs matrix<num>) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent"
+
+func equivalent(lhs matrix<num>, rhs matrix<num>, profile text, steps int, depth int, growth int) -> Result<Equivalence, mathematics_error.MathError> = "lmx_kernel_computer_algebra_equivalent_with_options"
+
+func equivalence_proof(lhs matrix<num>, rhs matrix<num>) -> Result<Proof, mathematics_error.MathError> = "lmx_kernel_cas_equivalence_proof"

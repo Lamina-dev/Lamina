@@ -22,10 +22,10 @@ Use the checked entry points and share a context across multi-step work:
 | assumption mutation/query helpers | the corresponding `*_checked` member |
 | calculus, matrix, geometry, ODE, and complex-analysis helpers | the corresponding `*_checked(..., context)` overload |
 
-The unchecked `ExprSet` members retain their legacy failure behavior: an
-underlying failed result causes `Result::value()` to throw
-`std::logic_error("Result does not contain a value")`. The checked `expr_set_*`
-functions return the underlying `CasError` through `Result<ExprSet>`.
+The convenience `ExprSet` members throw the original `CasError` from a failed
+operation. The checked `expr_set_*` functions return that error through
+`Result<ExprSet>`. Interval and IntervalUnion convenience methods follow the
+same checked/error-preserving rule.
 
 The unchecked `Value` compatibility methods were removed. Replace
 `as_number`, `as_rational`, `as_irrational`, and `as_symbolic` with their
@@ -47,6 +47,21 @@ public transformations for expression traversal, `is_number` plus
 `symbol_name(expression)` for a borrowed `optional<string_view>`. Recompile
 C++ consumers after migrating these source-level API changes.
 
+`SymbolicExpr::get_number()` returns a borrowed `const NumberValue&`.
+`Rational::get_numerator()` and `get_denominator()` return borrowed
+`const BigInt&` values. Keep the owning expression or Rational alive while using
+these references; copy explicitly when the numeric value must outlive its owner.
+`NumberValue` now includes `Binary64Approx {value, working_precision}` alongside
+BigInt and Rational. Visit all three cases and use exact-only extractors for
+exact algebra.
+
+`equivalent(...)` returns `Result<Equivalence>`. Handle failure through
+`error()`, then inspect `Equivalent`, `Different`, or `Unknown`.
+Identity consumers accept `result.value() == Equivalence::Equivalent`;
+pointwise boolean consumers call `AssumptionContext::evaluate_condition`.
+Local proof-budget exhaustion is a successful Unknown result, while cancellation
+and operational resource failure remain errors.
+
 The expression-transform overloads without an explicit context create one context
 at the outer boundary. Multi-step work shares an explicit context so cancellation
 and cumulative step accounting cover the complete computation. Binding lists use
@@ -57,6 +72,9 @@ an empty list.
 checked candidate. Reusing a context preserves that allowance; `max_steps`
 records cumulative work. The retired cumulative node-reservation counter and
 member transform entry points have been removed.
+`approximate(..., context)` applies these checks to its input and each candidate
+result, including retained symbolic requests. Preserve exact power exponents;
+partial approximation checks their definedness with the context's assumptions.
 
 Integration execution takes an explicit context through
 `Integrator::integrate_checked` or `integrate_def_checked`.
@@ -116,13 +134,17 @@ projections.
 
 Do not catch `std::exception` and relabel it as invalid input. Input validation reports `CasErrc::InvalidArgument`; domain, dimensional, unsupported, inconclusive, cancellation, resource, numeric, and invariant failures retain their specific codes. Unexpected C++ exceptions are internal failures.
 
-The Lamina bridge converts checked failures directly to `Result.Err(MathError)` and preserves the error code, operation, and message. Every bridge export has a `noexcept` C ABI boundary. Result-returning exports classify exceptions as follows:
+The Lamina mathematical bridge preserves the error code, operation, and message through owned `LmValue` carriers. Raw Result entry points return `Result.Err(MathError)` as ordinary ADT data; high-level functions match that result and raise the original error. C boundaries classify exceptions as follows:
 
 - `std::bad_alloc` becomes `MathErrorCode::ResourceLimit`;
 - propagated `CasError` values keep their original classification;
 - other standard and unknown exceptions become `MathErrorCode::InternalError`.
 
-If constructing the error object itself cannot allocate, the boundary returns `nullptr`; no C++ exception crosses the C ABI. Legacy scalar and raw-object accessors return their documented sentinel (`nullptr`, `false`, `0`, `-1`, or NaN) when an unexpected exception reaches the boundary.
+If constructing an error carrier cannot allocate, the boundary returns nullptr,
+which the VM treats as ResourceLimit. The VM takes ownership before inspecting
+an error or checking a native return constraint. Native extensions use
+`lmx_valueError` for an owned failure result and preserve the distinction between
+that failure carrier and an ordinary raw `Result.Err`.
 
 ## Proof obligations and lexical scope
 
@@ -143,6 +165,45 @@ wrapper; copy it when longer ownership is needed.
 The language `solve` entry points still require an equality relation, whereas
 `roots` accepts an expression interpreted as zero. Public inspection replaces
 private AST casts without removing this language-level validation.
+
+## Num and native ABI version 3
+
+Lamina source annotations use num for exact, approximate, and symbolic scalars.
+int/frac/real/complex express mathematical constraints. Native int and real
+declarations additionally require concrete int64 and checked binary64
+materialization. Native frac requires a concrete exact rational; native complex
+requires concrete defined components and retains their exact/approximate data.
+Ordinary language wrappers can return arbitrarily wide integers and exact real
+expressions through a handle-carried Result.
+
+Index, shape, and iteration-count consumers use checked concrete integer
+materialization for every scalar carrier. Source unit contracts check the
+coefficient in the declared unit while retaining the current display unit.
+Named type parameters keep the baseline matching-domain rule; bind an element
+to `num` before constructing a generic value that requires a `num` parameter.
+Use `InferenceEngine::query_scalar_shape_checked` for shape-only filtering and
+`query_domain_of_checked(..., Domain::Complex, ...)` for defined complex values.
+Numeric evaluation applies working precision locally after evaluating children;
+stored leaves preserve their bits and metadata.
+
+The primitive `lmx_nonlinear_equations_root` ABI still returns double. Missing
+or failed real extraction returns NaN, which the VM reports as
+`NumericalFailure`; Result-returning entrypoints retain their typed errors.
+
+Rebuild C extensions and recompile source modules for bytecode version 3.
+Use only the installed `lmx.h` at the public C boundary. num/frac/complex and
+container parameters are borrowed `const LmValue*`; their results are owned
+`LmValue*`. `lmx_valueCopy` creates a retained snapshot and `lmx_valueRelease`
+releases it. Successful status-returning APIs commit out parameters once;
+failure leaves their previous contents unchanged.
+
+Use `lmx_valueToInt64` and `lmx_valueToDouble` for checked concrete extraction.
+Use `lmx_valueSize`, `lmx_valueAt`, `lmx_valueMatrixShape`,
+`lmx_valueMatrixAt`, and `lmx_valueTableGet` for read-only container access.
+Element access returns an owned snapshot. LmStatus has explicit values 0–22
+and preserves mathematical, range, resource, cancellation, and callback errors.
+The [bytecode reference](binary.md) records native ABI tags and recursive
+numeric-contract encoding.
 
 ## Lamina bridge 命名迁移
 
@@ -240,8 +301,8 @@ Use the checked presets from the repository root:
 
 ```text
 cmake --preset strict-debug
-cmake --build --preset strict-debug --target lamina test_bridge_error_boundary test_runtime_values test_expr_math
-ctest --preset strict-debug -R "^(bridge_error_boundary$|runtime_values$|test_expr_math[.])"
+cmake --build --preset strict-debug --target lamina test_bridge_error_boundary test_runtime_values
+ctest --preset strict-debug -R "^(bridge_error_boundary|runtime_values)$"
 ```
 
 All root development presets share the Ninja tree `build/strict-debug`, with
@@ -249,26 +310,19 @@ parallelism 2. Rebuild selected targets directly during source iteration.
 Linux sanitizer presets are `linux-asan-ubsan` and `linux-tsan`.
 Standalone presets live in `external/LMCAS/CMakePresets.json` and
 `external/LMCAS/LMMC/CMakePresets.json`; embedded libraries reuse the parent tree.
-Framework versions, offline setup, test selection, and package commands are in
-[LMCAS development and tests](../external/LMCAS/README.md#开发与测试) and
-[LMMC development tests](../external/LMCAS/LMMC/README.md#development-tests).
+Standalone test and package commands are in the
+[LMCAS README](../external/LMCAS/README.md) and
+[LMMC README](../external/LMCAS/LMMC/README.md).
 
-Source-quality and package jobs export a Git-visible source tree, including the required LMMC tooling, then configure and build the exported tree.
-For a local POSIX-shell check:
+To check an installed SDK from the current checkout:
 
 ```sh
 work=$(mktemp -d)
-python external/LMCAS/LMMC/cmake/check_package.py \
-  --project lmcas --source-root . --snapshot-dir "$work/source"
+trap 'rm -rf "$work"' EXIT
+cmake -S external/LMCAS -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+python3 external/LMCAS/LMMC/cmake/check_package.py \
+  --project kernel --build-dir "$work/build" --work-dir "$work/package" \
+  --config Release --parallel 2
 ```
 
-Configure the producer from `$work/source/external/LMCAS` (or its `LMMC`
-subdirectory for a standalone LMMC build). Invoke the exported
-`LMMC/cmake/check_package.py` with the matching `--project`, `--build-dir`,
-`--work-dir`, and `--config` to build, install, relocate, and run the installed
-consumer and standalone-header checks.
-
-Snapshots include current tracked file contents and nonignored untracked files,
-recursively including initialized dependency repositories. They exclude Git
-metadata, ignored untracked helpers, and in-source build products, and reject
-missing required tools. Snapshots make current working-tree changes testable without hidden local files. Before publishing, add new files, commit each changed dependency repository, and update its parent gitlink.
+The package check installs and relocates the SDK, then builds and runs its consumer.
