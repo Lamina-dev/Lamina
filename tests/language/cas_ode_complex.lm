@@ -2,25 +2,185 @@ import std
 import std.mathematics_error
 import std.cas.complex_analysis
 import std.cas.ordinary_differential_equations
+import std.cas.conditions
+import std.cas.assumptions
+import condition_support
 
 let one = std.cas.parse("1")
 let zero = std.cas.parse("0")
 
 {
     let value = complex_analysis.is_analytic(std.cas.parse("z^2"), "z")
-    std.printf("%d|", value)
+    if value.2.length != 0 { raise("expected unconditional entire polynomial") }
+    std.printf("%d|", value.1 == std.cas.assumptions.Proven)
 }
 
 {
     let solution = ordinary_differential_equations.solve_first_order_linear(one, zero, "x", "y")
-let equal = std.cas.equivalent(solution, std.cas.parse("(exp(x)^-1)*C"))
+    let equal = match solution {
+        ordinary_differential_equations.LinearSolution(basis, particular, parameters, premises) =>
+            std.cas.equivalent(basis[0], std.cas.parse("exp(-x)")) == std.cas.Equivalent
+                and std.cas.equivalent(particular, zero) == std.cas.Equivalent
+                and condition_support.contains(premises, conditions.Condition(parameters[0], "Finite", true)),
+        _ => false
+    }
     std.printf("%d|", equal)
 }
 match std.cas.raw.ordinary_differential_equations.solve_second_order_linear(1.0, 0.0, 1.0, one, "x", "y") {
-    Result.Ok(_) => std.printf("0"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.Inconclusive =>
-            std.printf("%d", mathematics_error.operation(error) == "solve_linear2_ode"),
-        _ => std.printf("0")
+    Result.Ok(solution) => match solution {
+        ordinary_differential_equations.LinearSolution(basis, particular, parameters, premises) => {
+            let residual = std.cas.differentiate(std.cas.differentiate(particular, "x"), "x") + particular
+            let first = std.cas.differentiate(std.cas.differentiate(basis[0], "x"), "x") + basis[0]
+            let second = std.cas.differentiate(std.cas.differentiate(basis[1], "x"), "x") + basis[1]
+            std.printf("%d", std.cas.equivalent(residual, one) == std.cas.Equivalent
+                and std.cas.equivalent(first, zero) == std.cas.Equivalent
+                and std.cas.equivalent(second, zero) == std.cas.Equivalent
+                and condition_support.contains(premises, conditions.Condition(parameters[0], "Finite", true))
+                and condition_support.contains(premises, conditions.Condition(parameters[1], "Finite", true)))
+        },
+        _ => raise("expected linear solution")
+    },
+    Result.Err(error) => mathematics_error.raise(error)
+}
+
+sym x, y
+
+func default_real(solution ordinary_differential_equations.ODESolution) -> bool {
+    match solution {
+        ordinary_differential_equations.ImplicitSolution(value, _, premises, _) =>
+            std.cas.equivalent(value, y - x) == std.cas.Equivalent
+                and condition_support.contains(premises, conditions.Condition(x, "Real", true))
+                and condition_support.contains(premises, conditions.Condition(y, "Real", true)),
+        _ => false
     }
+}
+
+func explicit_complex(solution ordinary_differential_equations.ODESolution) -> bool {
+    match solution {
+        ordinary_differential_equations.ImplicitSolution(value, _, premises, _) => {
+            let at_real = std.cas.substitute(std.cas.substitute(value, x => -2), y => 3)
+            let at_complex = std.cas.substitute(std.cas.substitute(value, x => std.cas.parse("i")), y => std.cas.parse("2*i"))
+            std.cas.equivalent(at_real, 5) == std.cas.Equivalent
+                and std.cas.equivalent(at_complex, std.cas.parse("i")) == std.cas.Equivalent
+                and not condition_support.contains(premises, conditions.Condition(x, "Real", false))
+                and not condition_support.contains(premises, conditions.Condition(y, "Real", false))
+                and not condition_support.contains(premises, conditions.Condition(x, "Real", true))
+                and not condition_support.contains(premises, conditions.Condition(y, "Real", true))
+        },
+        _ => false
+    }
+}
+
+if not default_real(ordinary_differential_equations.solve_separable(one, "x", "y")) {
+    raise("default ODE coordinates must remain real")
+}
+if not default_real(ordinary_differential_equations.solve_separable(one, x, y, "real")) {
+    raise("explicit real ODE coordinates")
+}
+let raw_real = match std.cas.raw.ordinary_differential_equations.solve_separable(one, x, y) {
+    Result.Ok(solution) => default_real(solution),
+    Result.Err(error) => mathematics_error.raise(error)
+}
+if not raw_real { raise("raw ODE convenience coordinates must remain real") }
+if not explicit_complex(ordinary_differential_equations.solve_separable(
+    domain = "complex", dependent = "y", rhs = one, independent = "x")) {
+    raise("complex ODE coordinates must include real points")
+}
+if not explicit_complex(ordinary_differential_equations.solve_separable(one, x, y, "complex")) {
+    raise("complex symbol ODE coordinates")
+}
+
+let complex_linear = ordinary_differential_equations.solve_first_order_linear(
+    domain = "complex", dependent = y, independent = x, forcing = one, coefficient = zero)
+let complex_linear_ok = match complex_linear {
+    ordinary_differential_equations.LinearSolution(basis, particular, _, premises) =>
+        std.cas.equivalent(basis[0], one) == std.cas.Equivalent
+            and std.cas.equivalent(particular, x) == std.cas.Equivalent
+            and not condition_support.contains(premises, conditions.Condition(x, "Real", false)),
+    _ => false
+}
+if not complex_linear_ok { raise("complex linear ODE") }
+
+func invalid_domain(error mathematics_error.MathError, operation text) -> bool {
+    let correct_code = match mathematics_error.code(error) {
+        mathematics_error.InvalidArgument => true,
+        _ => false
+    }
+    correct_code and mathematics_error.operation(error) == operation
+        and mathematics_error.message(error) == "unknown ODE coordinate domain"
+}
+
+let invalid_names = match std.cas.raw.ordinary_differential_equations.solve_separable(
+    domain = "not-a-domain", dependent = "y", independent = "x", rhs = one) {
+    Result.Ok(_) => false,
+    Result.Err(error) => invalid_domain(error,
+        "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_separable_by_names")
+}
+let invalid_symbols = match std.cas.raw.ordinary_differential_equations.classify_first_order(
+    domain = "not-a-domain", dependent = y, rhs = one, independent = x) {
+    Result.Ok(_) => false,
+    Result.Err(error) => invalid_domain(error,
+        "lmx_kernel_computer_algebra_ordinary_differential_equations_classify_first_order_by_symbols")
+}
+if not invalid_names or not invalid_symbols { raise("ODE domain errors lost native metadata") }
+
+func resolved_derivative(value num, domain assumptions) -> num {
+    match std.cas.differentiate(domain, value, x) {
+        conditions.Value(result) => result,
+        _ => raise("forced ODE derivative has unresolved conditions")
+    }
+}
+
+func check_forced_initial(solution ordinary_differential_equations.ODESolution) {
+    match solution {
+        ordinary_differential_equations.LinearSolution(basis, particular, _, premises) => {
+            if basis.length != 2 { raise("forced ODE basis dimension") }
+            var domain = assumptions.with_domain(assumptions.empty(), "x", "Real")
+            var index = 0
+            loop premises.length {
+                domain = assumptions.with_condition(domain, premises[index])
+                index = index + 1
+            }
+            if std.cas.equivalent(particular, std.cas.parse("sin(x)/2")) != std.cas.Equivalent {
+                raise("forced ODE particular solution")
+            }
+            let b0 = std.cas.substitute(basis[0], x => 0)
+            let b1 = std.cas.substitute(basis[1], x => 0)
+            let d0 = std.cas.substitute(resolved_derivative(basis[0], domain), x => 0)
+            let d1 = std.cas.substitute(resolved_derivative(basis[1], domain), x => 0)
+            let p0 = std.cas.substitute(particular, x => 0)
+            let p1 = std.cas.substitute(resolved_derivative(particular, domain), x => 0)
+            let determinant = b0*d1-b1*d0
+            let c0 = (-p0*d1-b1*(3/2-p1))/determinant
+            let c1 = (b0*(3/2-p1)+p0*d0)/determinant
+            let fitted = particular+c0*basis[0]+c1*basis[1]
+            let first = resolved_derivative(fitted, domain)
+            let residual = resolved_derivative(first, domain)+2*first+fitted-std.cas.parse("cos(x)")
+            if std.cas.equivalent(residual, 0) != std.cas.Equivalent { raise("forced ODE residual") }
+            if std.cas.equivalent(std.cas.substitute(fitted, x => 0), 0) != std.cas.Equivalent {
+                raise("forced ODE initial value")
+            }
+            if std.cas.equivalent(std.cas.substitute(first, x => 0), 3/2) != std.cas.Equivalent {
+                raise("forced ODE initial derivative")
+            }
+            if std.cas.equivalent(fitted, std.cas.parse("x*exp(-x)+sin(x)/2")) != std.cas.Equivalent {
+                raise("forced ODE fitted solution")
+            }
+        },
+        _ => raise("expected forced linear ODE family")
+    }
+}
+
+check_forced_initial(ordinary_differential_equations.solve_second_order_linear(
+    1, 2, 1, std.cas.parse("cos(x)"), "x", "y"))
+check_forced_initial(ordinary_differential_equations.solve_second_order_linear(
+    1, 2, 1, std.cas.parse("cos(x)"), x, y))
+match ordinary_differential_equations.solve_higher_order([1, 0, 2, 0, 1],
+    std.cas.parse("cos(x)"), x, y) {
+    ordinary_differential_equations.LinearSolution(_, particular, _, _) => {
+        if std.cas.equivalent(particular, std.cas.parse("-x^2*cos(x)/8")) != std.cas.Equivalent {
+            raise("repeated resonant ODE particular solution")
+        }
+    },
+    _ => raise("expected repeated resonant ODE family")
 }

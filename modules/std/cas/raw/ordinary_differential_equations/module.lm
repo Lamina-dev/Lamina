@@ -1,30 +1,105 @@
 import std.mathematics_error
+import std.cas.conditions
 
-type FrobeniusSolution = FrobeniusSolution(expr, text, array<real>, int)
+type ODEBranch = ODEBranch(num, array<num>, array<conditions.Condition>)
+type ODECurve = ODECurve(num, array<num>, array<conditions.Condition>, bool)
+type ODESolution = LinearSolution(array<num>, num, array<num>, array<conditions.Condition>) | SystemSolution(array<array<num>>, array<num>, array<num>, array<conditions.Condition>) | ImplicitSolution(num, num, array<conditions.Condition>, array<ODEBranch>) | ExplicitSolution(num, array<num>, array<conditions.Condition>) | ExplicitSolutions(array<ODEBranch>) | IntegralCurves(array<ODECurve>) | LaplaceSolution(num, array<conditions.Condition>, array<conditions.Condition>, ODESolution) | IntegratingFactor(num, array<conditions.Condition>) | InconsistentInitialData(array<conditions.Condition>) | ODEUnsolved
+type ODEClassification = ODEClassification(text, array<num>, array<conditions.Condition>)
 
 static "liblamina"
 
-func solve_separable(rhs expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_separable_by_names"
-func solve_separable(rhs expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_separable_by_symbols"
-func solve_first_order_linear(coefficient expr, forcing expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_names"
-func solve_first_order_linear(coefficient expr, forcing expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_symbols"
-func solve_second_order_linear(a frac, b frac, c frac, forcing expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_names"
-func solve_second_order_linear(a frac, b frac, c frac, forcing expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_symbols"
-func solve_bernoulli(p expr, q expr, power int, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_bernoulli_by_names"
-func solve_bernoulli(p expr, q expr, power int, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_bernoulli_by_symbols"
-func solve_exact(m expr, n expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_exact_by_names"
-func solve_exact(m expr, n expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_exact_by_symbols"
-func solve_homogeneous(rhs expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_homogeneous_by_names"
-func solve_homogeneous(rhs expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_homogeneous_by_symbols"
-func solve_higher_order(coefficients array<frac>, forcing expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_higher_order_by_names"
-func solve_higher_order(coefficients array<frac>, forcing expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_higher_order_by_symbols"
-func solve_euler(coefficients array<frac>, forcing expr, independent text, dependent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_euler_by_names"
-func solve_euler(coefficients array<frac>, forcing expr, independent expr, dependent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_euler_by_symbols"
-func solve_variation_of_parameters(y1 expr, y2 expr, forcing expr, independent text) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_name"
-func solve_variation_of_parameters(y1 expr, y2 expr, forcing expr, independent expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_symbol"
-func solve_frobenius(p expr, q expr, point expr, independent text, order int) -> Result<FrobeniusSolution, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_frobenius_by_name"
-func solve_frobenius(p expr, q expr, point expr, independent expr, order int) -> Result<FrobeniusSolution, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_solve_frobenius_by_symbol"
-func classify_first_order(rhs expr, independent text, dependent text) -> Result<text, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_classify_first_order_by_names"
-func classify_first_order(rhs expr, independent expr, dependent expr) -> Result<text, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_classify_first_order_by_symbols"
-func classify_higher_order(coefficients array<expr>, forcing expr, independent text, dependent text) -> Result<text, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_classify_higher_order_by_names"
-func classify_higher_order(coefficients array<expr>, forcing expr, independent expr, dependent expr) -> Result<text, mathematics_error.MathError> = "lmx_computer_algebra_ordinary_differential_equations_classify_higher_order_by_symbols"
+func linear_equation(context assumptions, coefficients array<num>, forcing num, independent num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_linear_equation"
+func linear_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, point num, data array<num>) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_linear_initial_value"
+func fit_linear(context assumptions, family ODESolution, independent num, point num, data array<num>, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_fit_linear"
+func fit_first_integral(context assumptions, family ODESolution, independent num, dependent num, point num, initial num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_fit_first_integral"
+func constant_system(context assumptions, coefficients matrix<num>, independent num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_constant_system"
+func constant_system(context assumptions, coefficients matrix<num>, independent num, point num, state array<num>) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_constant_system_ivp"
+func laplace_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, spectral num, point num, state array<num>) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_laplace_initial_value"
+func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_reduce_autonomous"
+func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num, point num, data array<num>) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_reduce_autonomous_ivp"
+func integral_curves(context assumptions, m num, n num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_integral_curves"
+func integral_curves(context assumptions, m num, n num, independent num, dependent num, point num, initial num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_integral_curves_ivp"
+func bernoulli(context assumptions, p num, q num, exponent int, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_bernoulli"
+func integrating_factor(context assumptions, m num, n num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_cas_ode_integrating_factor"
+func recognize_exact(context assumptions, m num, n num, independent num, dependent num, domain text) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_cas_ode_recognize_exact"
+func recognize_first_order(context assumptions, kind text, rhs num, independent num, dependent num, domain text) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_cas_ode_recognize_first_order"
+func recognize_higher_order(context assumptions, kind text, coefficients array<num>, independent num) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_cas_ode_recognize_higher_order"
+
+func solve_separable(rhs num, independent text, dependent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_separable_by_names"
+func solve_separable(rhs num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_separable_by_symbols"
+func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_names"
+func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_symbols"
+func solve_second_order_linear(a num, b num, c num, forcing num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_names"
+func solve_second_order_linear(a num, b num, c num, forcing num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_symbols"
+func solve_bernoulli(p num, q num, power int, independent text, dependent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_bernoulli_by_names"
+func solve_bernoulli(p num, q num, power int, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_bernoulli_by_symbols"
+func solve_exact(m num, n num, independent text, dependent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_exact_by_names"
+func solve_exact(m num, n num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_exact_by_symbols"
+func solve_homogeneous(rhs num, independent text, dependent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_homogeneous_by_names"
+func solve_homogeneous(rhs num, independent num, dependent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_homogeneous_by_symbols"
+func solve_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_higher_order_by_names"
+func solve_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_higher_order_by_symbols"
+func solve_euler(coefficients array<num>, forcing num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_euler_by_names"
+func solve_euler(coefficients array<num>, forcing num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_euler_by_symbols"
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_name"
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num, domain text) -> Result<ODESolution, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_symbol"
+func classify_first_order(rhs num, independent text, dependent text, domain text) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_classify_first_order_by_names"
+func classify_first_order(rhs num, independent num, dependent num, domain text) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_classify_first_order_by_symbols"
+func classify_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_classify_higher_order_by_names"
+func classify_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> Result<ODEClassification, mathematics_error.MathError> = "lmx_kernel_computer_algebra_ordinary_differential_equations_classify_higher_order_by_symbols"
+
+func solve_separable(rhs num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_separable(rhs, independent, dependent, "real")
+}
+
+func solve_separable(rhs num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_separable(rhs, independent, dependent, "real")
+}
+
+func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_first_order_linear(coefficient, forcing, independent, dependent, "real")
+}
+
+func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_first_order_linear(coefficient, forcing, independent, dependent, "real")
+}
+
+func solve_bernoulli(p num, q num, power int, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_bernoulli(p, q, power, independent, dependent, "real")
+}
+
+func solve_bernoulli(p num, q num, power int, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_bernoulli(p, q, power, independent, dependent, "real")
+}
+
+func solve_exact(m num, n num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_exact(m, n, independent, dependent, "real")
+}
+
+func solve_exact(m num, n num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_exact(m, n, independent, dependent, "real")
+}
+
+func solve_homogeneous(rhs num, independent text, dependent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_homogeneous(rhs, independent, dependent, "real")
+}
+
+func solve_homogeneous(rhs num, independent num, dependent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_homogeneous(rhs, independent, dependent, "real")
+}
+
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_variation_of_parameters(y1, y2, forcing, independent, "real")
+}
+
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num) -> Result<ODESolution, mathematics_error.MathError> {
+    solve_variation_of_parameters(y1, y2, forcing, independent, "real")
+}
+
+func classify_first_order(rhs num, independent text, dependent text) -> Result<ODEClassification, mathematics_error.MathError> {
+    classify_first_order(rhs, independent, dependent, "real")
+}
+
+func classify_first_order(rhs num, independent num, dependent num) -> Result<ODEClassification, mathematics_error.MathError> {
+    classify_first_order(rhs, independent, dependent, "real")
+}

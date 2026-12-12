@@ -1,147 +1,155 @@
 import std.mathematics_error
 import std.cas.raw.symbolic_matrix
+import std.cas.raw.geometry
 
-func from_rows(rows array<array<expr>>) -> expr {
+func from_rows(rows array<array<num>>) -> matrix<num> {
     match symbolic_matrix.from_rows(rows) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func multiply(lhs expr, rhs expr) -> expr {
+func multiply(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
     match symbolic_matrix.multiply(lhs, rhs) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func determinant(value expr) -> expr {
+func determinant(value matrix<num>) -> num {
     match symbolic_matrix.determinant(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse(value expr) -> expr {
+func inverse(value matrix<num>) -> matrix<num> {
     match symbolic_matrix.inverse(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func lower_upper_decomposition(value expr) -> symbolic_matrix.SymbolicLU {
+func lower_upper_decomposition(value matrix<num>) -> symbolic_matrix.SymbolicLU {
     match symbolic_matrix.lower_upper_decomposition(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func orthogonal_triangular_decomposition(value expr) -> symbolic_matrix.SymbolicQR {
+func orthogonal_triangular_decomposition(value matrix<num>) -> symbolic_matrix.SymbolicQR {
     match symbolic_matrix.orthogonal_triangular_decomposition(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func cholesky(value expr) -> symbolic_matrix.SymbolicCholesky {
+func cholesky(value matrix<num>) -> symbolic_matrix.SymbolicCholesky {
     match symbolic_matrix.cholesky(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func singular_value_decomposition(value expr) -> symbolic_matrix.SymbolicSvd {
-    match symbolic_matrix.singular_value_decomposition(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func jordan(value expr) -> symbolic_matrix.JordanForm {
+func jordan(value matrix<num>) -> symbolic_matrix.JordanForm {
     match symbolic_matrix.jordan(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func eigenvalues(value expr) -> set<expr> {
+func characteristic_polynomial(value matrix<num>, variable num) -> num {
+    match symbolic_matrix.characteristic_polynomial(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func eigenvalues(value matrix<num>) -> vector<num> {
     match symbolic_matrix.eigenvalues(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func eigenvectors(value expr) -> array<array<expr>> {
-    match symbolic_matrix.eigenvectors(value) {
+func eigenspaces(value matrix<num>) -> array<symbolic_matrix.Eigenspace> {
+    match symbolic_matrix.eigenspaces(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func rotation(theta frac, dimension int) -> expr {
+func rotation(theta num, dimension int) -> matrix<num> {
     match symbolic_matrix.rotation(theta, dimension) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func reflection(angle frac, dimension int) -> expr {
+func reflection(angle num, dimension int) -> matrix<num> {
     match symbolic_matrix.reflection(angle, dimension) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func scaling(sx frac, sy frac, dimension int) -> expr {
+func scaling(sx num, sy num, dimension int) -> matrix<num> {
     match symbolic_matrix.scaling(sx, sy, dimension) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func trace(value expr) -> expr {
+func trace(value matrix<num>) -> num {
     match symbolic_matrix.trace(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func rank(value expr) -> int {
+func rank(value matrix<num>) -> int {
     match symbolic_matrix.rank(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func exponential(value expr) -> expr {
-    match symbolic_matrix.exponential(value) {
+func rank_cases(value matrix<num>) -> array<symbolic_matrix.RankCase> {
+    match symbolic_matrix.rank_cases(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func natural_logarithm(value expr) -> expr {
-    match symbolic_matrix.natural_logarithm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func kronecker(lhs expr, rhs expr) -> expr {
+func kronecker(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
     match symbolic_matrix.kronecker(lhs, rhs) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func gram_schmidt(vectors array<array<expr>>, normalize bool) -> array<array<expr>> {
+func gram_schmidt(vectors array<array<num>>, normalize bool) -> geometry.GeometryResult<array<array<num>>> {
     match symbolic_matrix.gram_schmidt(vectors, normalize) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func classify_quadratic_form(value expr) -> text {
+func check_product(left matrix<num>, right matrix<num>, expected matrix<num>) -> symbolic_matrix.ProductCheck {
+    match symbolic_matrix.check_product(left, right, expected) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func quadratic_form_matrix(value num, variables array<num>) -> geometry.GeometryResult<matrix<num>> {
+    match symbolic_matrix.quadratic_form_matrix(value, variables) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func classify_quadratic_form(value matrix<num>) -> text {
     match symbolic_matrix.classify_quadratic_form(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)

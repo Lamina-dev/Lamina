@@ -1,14 +1,20 @@
 import std
 import std.cas.symbolic_matrix
+import std.cas.assumptions
+import std.cas.geometry
+import std.cas.conditions
+import condition_support
+import std.linalg
+import std.mathematics_error
 
-func near(value expr, expected expr) -> bool {
-    let delta = std.cas.evaluate_real(value) - std.cas.evaluate_real(expected)
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"))
-    delta >= -tolerance and delta <= tolerance
+func near(value num, expected num) -> bool {
+    let delta = std.cas.evaluate_real(value, 30) - std.cas.evaluate_real(expected, 30)
+    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"), 30)
+    if delta >= -tolerance and delta <= tolerance { true } else { false }
 }
 
 # 矩阵元素满足 trace(A E_ji) = A_ij，以代数运算作为元素比较的依据。
-func diagonal_entries(value expr, first expr, second expr) -> bool {
+func diagonal_entries(value matrix<num>, first num, second num) -> bool {
     let zero = std.cas.parse("0")
     let one = std.cas.parse("1")
     let e11 = symbolic_matrix.from_rows([[one, zero], [zero, zero]])
@@ -21,37 +27,184 @@ func diagonal_entries(value expr, first expr, second expr) -> bool {
         and near(symbolic_matrix.trace(symbolic_matrix.multiply(value, e21)), zero)
 }
 
+func exact_diagonal_entries(value matrix<num>, first num, second num) -> bool {
+    let zero = std.cas.parse("0")
+    let one = std.cas.parse("1")
+    let e11 = symbolic_matrix.from_rows([[one, zero], [zero, zero]])
+    let e22 = symbolic_matrix.from_rows([[zero, zero], [zero, one]])
+    let e12 = symbolic_matrix.from_rows([[zero, one], [zero, zero]])
+    let e21 = symbolic_matrix.from_rows([[zero, zero], [one, zero]])
+    std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(value, e11)), first) == std.cas.Equivalent
+        and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(value, e22)), second) == std.cas.Equivalent
+        and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(value, e12)), zero) == std.cas.Equivalent
+        and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(value, e21)), zero) == std.cas.Equivalent
+}
+
+func check_matrix(value matrix<num>, expected matrix<num>, precision int) -> null {
+    let rows = linalg.row_count(expected)
+    let columns = linalg.column_count(expected)
+    if linalg.row_count(value) != rows or linalg.column_count(value) != columns {
+        raise("matrix result shape changed")
+    }
+    var row = 0
+    loop rows {
+        var column = 0
+        loop columns {
+            var wanted = linalg.element_at(expected, row, column)
+            if precision > 0 { wanted = std.approximate(wanted, precision) }
+            let actual = linalg.element_at(value, row, column)
+            if actual != wanted { raise("matrix entry changed") }
+            if !std.cas.same_structure(actual, wanted) {
+                raise("matrix precision changed")
+            }
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+func check_matrix_error(result Result<matrix<num>, mathematics_error.MathError>,
+    expected mathematics_error.MathErrorCode) -> null {
+    match result {
+        Result.Ok(_) => raise("matrix error became a value"),
+        Result.Err(error) => if mathematics_error.code(error) != expected {
+            raise("matrix error classification changed")
+        }
+    }
+}
+
 let zero = std.cas.parse("0")
 let one = std.cas.parse("1")
 let two = std.cas.parse("2")
 let three = std.cas.parse("3")
 let identity = symbolic_matrix.from_rows([[one, zero], [zero, one]])
 let diagonal = symbolic_matrix.from_rows([[two, zero], [zero, three]])
-let zero_matrix = symbolic_matrix.from_rows([[zero, zero], [zero, zero]])
 let scalar_two = symbolic_matrix.from_rows([[two]])
 
-let numeric_zero = std.cas.evaluate_real(zero) as expr
-let numeric_one = std.cas.evaluate_real(one) as expr
-let numeric_identity = symbolic_matrix.from_rows(
-    [[numeric_one, numeric_zero], [numeric_zero, numeric_one]])
+let four = std.cas.parse("4")
+let six = std.cas.parse("6")
+
+let exact_row = linalg.matrix([[3, 1]])
+check_matrix(linalg.rref(exact_row), linalg.matrix([[1, 1/3]]), 0)
+check_matrix(linalg.nullspace(exact_row), linalg.matrix([[-1/3], [1]]), 0)
+let exact_coefficient = linalg.matrix([[3]])
+check_matrix(linalg.inverse(exact_coefficient), linalg.matrix([[1/3]]), 0)
+check_matrix(linalg.solve_left(exact_coefficient, linalg.matrix([[1, 2]])),
+    linalg.matrix([[1/3, 2/3]]), 0)
+check_matrix(linalg.solve_right(linalg.matrix([[1], [2]]), exact_coefficient),
+    linalg.matrix([[1/3], [2/3]]), 0)
+if linalg.rank(exact_row) != 1 { raise("exact rank changed") }
+
+let approximate_three = std.approximate(3, 15)
+let approximate_row = linalg.matrix([[approximate_three, 1]])
+let approximate_coefficient = linalg.matrix([[approximate_three]])
+let third = std.cas.parse("0.333333333333333")
+check_matrix(linalg.rref(approximate_row), linalg.matrix([[1, third]]), 15)
+check_matrix(linalg.nullspace(approximate_row), linalg.matrix([[-third], [1]]), 15)
+check_matrix(linalg.inverse(approximate_coefficient), linalg.matrix([[third]]), 15)
+check_matrix(symbolic_matrix.inverse(approximate_coefficient), linalg.matrix([[third]]), 15)
+if linalg.rank(approximate_row) != 1 or symbolic_matrix.rank(approximate_row) != 1 {
+    raise("approximate rank changed")
+}
+match symbolic_matrix.check_product(approximate_row, linalg.nullspace(approximate_row), linalg.matrix([[0]])) {
+    symbolic_matrix.ProductCheck(residual, verdict, premises) => {
+        if verdict != assumptions.Disproven or premises.length != 0
+            or not std.cas.same_structure(linalg.element_at(residual, 0, 0), 1/10^15) {
+            raise("rounding concealed the exact nullspace residual")
+        }
+    },
+    _ => raise("missing product certificate")
+}
+sym x, y, a
+match symbolic_matrix.quadratic_form_matrix(x^2+3*x*y+2*y^2, [x, y]) {
+    geometry.GeometryResult(matrix_value, premises) => {
+        if premises.length != 0 or not std.cas.same_structure(matrix_value, linalg.matrix([[1, 3/2], [3/2, 2]])) {
+            raise("incorrect mixed term in quadratic form")
+        }
+    },
+    _ => raise("expected a quadratic form")
+}
+match symbolic_matrix.quadratic_form_matrix(x^2/a, [x, y]) {
+    geometry.GeometryResult(matrix_value, premises) => {
+        if not condition_support.contains(premises, conditions.Condition(a, "Nonzero", true))
+            or std.cas.substitute(linalg.element_at(matrix_value, 0, 0), a => 2) != 1/2 {
+            raise("quadratic form lost its coefficient domain")
+        }
+    },
+    _ => raise("missing guarded quadratic form")
+}
+let precise_one = std.approximate(1, 20)
+let third20 = std.cas.parse("0.33333333333333333333")
+let two_thirds20 = std.cas.parse("0.66666666666666666667")
+check_matrix(linalg.solve_left(approximate_coefficient, linalg.matrix([[precise_one, 2]])),
+    linalg.matrix([[third20, two_thirds20]]), 20)
+check_matrix(linalg.solve_right(linalg.matrix([[precise_one], [2]]), approximate_coefficient),
+    linalg.matrix([[third20], [two_thirds20]]), 20)
+
+# The stored determinant is -1; intermediate rounding must not erase the pivot.
+let cancellation = linalg.matrix([[1001, 1000], [1000, std.approximate(999, 3)]])
+check_matrix(linalg.inverse(cancellation), linalg.matrix([[-999, 1000], [1000, -1000]]), 3)
+check_matrix(linalg.rref(cancellation), identity, 3)
+check_matrix(linalg.solve_left(cancellation, linalg.matrix([[0], [1]])),
+    linalg.matrix([[1000], [-1000]]), 3)
+check_matrix(linalg.solve_right(linalg.matrix([[0, 1]]), cancellation),
+    linalg.matrix([[1000, -1000]]), 3)
+let empty_basis = linalg.nullspace(cancellation)
+if linalg.rank(cancellation) != 2 or linalg.row_count(empty_basis) != 2
+    or linalg.column_count(empty_basis) != 0 { raise("stored-value rank or nullity changed") }
+
+let neighbor = std.approximate(std.cas.parse("1.00000000000001"), 15)
+let close = linalg.matrix([[1, 1], [1, neighbor]])
+if linalg.rank(close) != 2 or linalg.column_count(linalg.nullspace(close)) != 0 {
+    raise("nonzero pivot treated as a tolerance")
+}
+check_matrix(linalg.rref(close), identity, 15)
+let singular = linalg.matrix([[approximate_three, 1], [6, 2]])
+if linalg.rank(singular) != 1 { raise("singular rank changed") }
+check_matrix(linalg.rref(singular), linalg.matrix([[1, third], [0, 0]]), 15)
+check_matrix(linalg.nullspace(singular), linalg.matrix([[-third], [1]]), 15)
+check_matrix_error(linalg.raw.inverse(singular), mathematics_error.SingularMatrix)
+check_matrix_error(linalg.raw.solve_left(singular, identity), mathematics_error.SingularMatrix)
+check_matrix_error(linalg.raw.solve_right(identity, singular), mathematics_error.SingularMatrix)
+let unknown = linalg.matrix([[std.cas.symbol("pivot")]])
+check_matrix_error(linalg.raw.rref(unknown), mathematics_error.Inconclusive)
+check_matrix_error(linalg.raw.nullspace(unknown), mathematics_error.Inconclusive)
+
+let defective = linalg.matrix([[2, -3/2], [0, 2]])
+let spectrum = symbolic_matrix.eigenvalues(defective)
+if linalg.vector_size(spectrum) != 2 or linalg.element_at(spectrum, 0) != 2
+    or linalg.element_at(spectrum, 1) != 2 { raise("algebraic multiplicity lost") }
+let spaces = symbolic_matrix.eigenspaces(defective)
+if spaces.length != 1 { raise("repeated eigenvalue split") }
+match spaces[0] {
+    symbolic_matrix.Eigenspace(value, multiplicity, basis, premises) => {
+        if value != 2 or multiplicity != 2 or premises.length != 0 { raise("defective eigenspace") }
+        check_matrix(basis, linalg.matrix([[1], [0]]), 0)
+        check_matrix(linalg.multiply(defective, basis), linalg.scale(basis, value), 0)
+    }
+}
+match symbolic_matrix.jordan(defective) {
+    symbolic_matrix.JordanForm(basis, form) => {
+        if linalg.rank(basis) != 2 { raise("singular Jordan basis") }
+        check_matrix(form, linalg.matrix([[2, 1], [0, 2]]), 0)
+        check_matrix(linalg.multiply(defective, basis), linalg.multiply(basis, form), 0)
+    }
+}
 
 std.printf("%d|", diagonal_entries(identity, one, one))
-std.printf("%d|", std.cas.equivalent(std.cas.simplify(
-    symbolic_matrix.multiply(identity, diagonal)), diagonal))
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.determinant(diagonal), std.cas.parse("6")))
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.inverse(diagonal),
-    symbolic_matrix.from_rows([[std.cas.simplify(std.cas.parse("1/2")), zero],
-        [zero, std.cas.simplify(std.cas.parse("1/3"))]])))
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.trace(identity), two))
+std.printf("%d|", exact_diagonal_entries(
+    symbolic_matrix.multiply(identity, diagonal), two, three))
+std.printf("%d|", std.cas.equivalent(symbolic_matrix.determinant(diagonal), std.cas.parse("6")) == std.cas.Equivalent)
+std.printf("%d|", exact_diagonal_entries(symbolic_matrix.inverse(diagonal),
+    std.cas.parse("1/2"), std.cas.parse("1/3")))
+std.printf("%d|", std.cas.equivalent(symbolic_matrix.trace(identity), two) == std.cas.Equivalent)
 std.printf("%lld|", symbolic_matrix.rank(identity))
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.exponential(zero_matrix), identity))
-# 输入为 1×1 矩阵，其迹等于唯一元素 log(2)。
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.trace(
-    symbolic_matrix.natural_logarithm(scalar_two)), std.cas.parse("ln(2)")))
-std.printf("%d|", std.cas.equivalent(symbolic_matrix.kronecker(scalar_two, diagonal),
-    symbolic_matrix.from_rows([[std.cas.parse("4"), zero], [zero, std.cas.parse("6")]])))
-std.printf("%d|", std.cas.equivalent(std.cas.simplify(
-    symbolic_matrix.rotation(std.int_to_frac(0), 2)), numeric_identity))
+std.printf("%d|", exact_diagonal_entries(linalg.diagonal_matrix(spectrum), two, two))
+let t = std.cas.symbol("t")
+std.printf("%d|", std.cas.equivalent(symbolic_matrix.characteristic_polynomial(scalar_two, t),
+    two - t) == std.cas.Equivalent)
+std.printf("%d|", exact_diagonal_entries(symbolic_matrix.kronecker(scalar_two, diagonal), four, six))
+std.printf("%d|", diagonal_entries(symbolic_matrix.rotation(0, 2), one, one))
 std.printf("%d|", diagonal_entries(
     symbolic_matrix.scaling(std.int_to_frac(2), std.int_to_frac(3), 2), two, three))
 std.printf("%s", symbolic_matrix.classify_quadratic_form(diagonal))

@@ -1,31 +1,37 @@
 import std.mathematics_error
+import std.cas.raw.assumptions
+import std.cas.conditions
+import std.cas.raw.geometry
 
-type SymbolicLU = SymbolicLU(expr, expr, expr)
-type SymbolicQR = SymbolicQR(expr, expr)
-type SymbolicCholesky = SymbolicCholesky(expr)
-type SymbolicSvd = SymbolicSvd(expr, expr, expr)
-type JordanForm = JordanForm(expr, expr)
+type SymbolicLU = SymbolicLU(matrix<num>, matrix<num>, matrix<num>)
+type SymbolicQR = SymbolicQR(matrix<num>, matrix<num>)
+type SymbolicCholesky = SymbolicCholesky(matrix<num>)
+type Eigenspace = Eigenspace(num, int, matrix<num>, array<conditions.Condition>)
+type ProductCheck = ProductCheck(matrix<num>, assumptions.Truth, array<conditions.Condition>) | ProductUnresolved
+type RankCase = RankCase(int, array<conditions.Condition>)
+type JordanForm = JordanForm(matrix<num>, matrix<num>)
 
 static "liblamina"
 
-func from_rows(rows array<array<expr>>) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_from_rows"
-func multiply(lhs expr, rhs expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_multiply"
-func determinant(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_determinant"
-func inverse(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_inverse"
-func lower_upper_decomposition(value expr) -> Result<SymbolicLU, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_lower_upper_decomposition"
-func orthogonal_triangular_decomposition(value expr) -> Result<SymbolicQR, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_orthogonal_triangular_decomposition"
-func cholesky(value expr) -> Result<SymbolicCholesky, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_cholesky"
-func singular_value_decomposition(value expr) -> Result<SymbolicSvd, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_singular_value_decomposition"
-func jordan(value expr) -> Result<JordanForm, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_jordan"
-func eigenvalues(value expr) -> Result<set<expr>, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_eigenvalues"
-func eigenvectors(value expr) -> Result<array<array<expr>>, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_eigenvectors"
-func rotation(theta frac, dimension int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_rotation"
-func reflection(angle frac, dimension int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_reflection"
-func scaling(sx frac, sy frac, dimension int) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_scaling"
-func trace(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_trace"
-func rank(value expr) -> Result<int, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_rank"
-func exponential(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_exponential"
-func natural_logarithm(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_natural_logarithm"
-func kronecker(lhs expr, rhs expr) -> Result<expr, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_kronecker"
-func gram_schmidt(vectors array<array<expr>>, normalize bool) -> Result<array<array<expr>>, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_gram_schmidt"
-func classify_quadratic_form(value expr) -> Result<text, mathematics_error.MathError> = "lmx_computer_algebra_symbolic_matrix_classify_quadratic_form"
+func from_rows(rows array<array<num>>) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_linear_algebra_matrix"
+func multiply(lhs matrix<num>, rhs matrix<num>) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_linear_algebra_multiply"
+func determinant(value matrix<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_linear_algebra_det"
+func inverse(value matrix<num>) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_linear_algebra_inverse"
+func lower_upper_decomposition(value matrix<num>) -> Result<SymbolicLU, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_lower_upper_decomposition"
+func orthogonal_triangular_decomposition(value matrix<num>) -> Result<SymbolicQR, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_orthogonal_triangular_decomposition"
+func cholesky(value matrix<num>) -> Result<SymbolicCholesky, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_cholesky"
+func jordan(value matrix<num>) -> Result<JordanForm, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_jordan"
+func characteristic_polynomial(value matrix<num>, variable num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_characteristic_polynomial"
+func eigenvalues(value matrix<num>) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_eigenvalues"
+func eigenspaces(value matrix<num>) -> Result<array<Eigenspace>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_eigenspaces"
+func rotation(theta num, dimension int) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_rotation"
+func reflection(angle num, dimension int) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_reflection"
+func scaling(sx num, sy num, dimension int) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_scaling"
+func trace(value matrix<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_linear_algebra_trace"
+func rank(value matrix<num>) -> Result<int, mathematics_error.MathError> = "lmx_kernel_linear_algebra_rank"
+func rank_cases(value matrix<num>) -> Result<array<RankCase>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_rank_cases"
+func kronecker(lhs matrix<num>, rhs matrix<num>) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_kronecker"
+func gram_schmidt(vectors array<array<num>>, normalize bool) -> Result<geometry.GeometryResult<array<array<num>>>, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_gram_schmidt"
+func check_product(left matrix<num>, right matrix<num>, expected matrix<num>) -> Result<ProductCheck, mathematics_error.MathError> = "lmx_kernel_cas_check_product"
+func quadratic_form_matrix(value num, variables array<num>) -> Result<geometry.GeometryResult<matrix<num>>, mathematics_error.MathError> = "lmx_kernel_cas_quadratic_form_matrix"
+func classify_quadratic_form(value matrix<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_computer_algebra_symbolic_matrix_classify_quadratic_form"

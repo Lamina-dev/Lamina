@@ -1,0 +1,220 @@
+import std
+import std.mathematics_error
+import std.cas.assumptions
+import std.cas.conditions
+import std.cas.ordinary_differential_equations
+import std.cas.symbolic_matrix
+import condition_support
+
+sym t, u, v, s, a, C
+let context = assumptions.empty()
+let before = assumptions.serialize(context)
+let zero = std.cas.parse("0")
+match ordinary_differential_equations.recognize_first_order(context, "bernoulli",
+    std.cas.parse("t*u^9223372036854775808-2*u"), t, u, "real") {
+    ordinary_differential_equations.ODEClassification(name, coefficients, _) => {
+        if name != "bernoulli" or not std.cas.same_structure(coefficients[2], std.cas.parse("9223372036854775808")) {
+            raise("Bernoulli exponent lost precision")
+        }
+    }
+}
+match ordinary_differential_equations.recognize_exact(context, u, t, t, u, "real") {
+    ordinary_differential_equations.ODEClassification(name, _, _) => {
+        if name != "exact" { raise("exact form recognition") }
+    }
+}
+
+let one = std.cas.parse("1")
+
+func equal(left num, right num) -> bool {
+    std.cas.equivalent(left, right) == std.cas.Equivalent
+}
+
+func unique(solution ordinary_differential_equations.ODESolution) -> num {
+    match solution {
+        ordinary_differential_equations.LinearSolution(basis, particular, parameters, _) => {
+            if basis.length != 0 or parameters.length != 0 { raise("expected a unique solution") }
+            particular
+        },
+        _ => raise("expected fitted linear family")
+    }
+}
+
+let family = ordinary_differential_equations.linear_equation(context, [one, zero], 3*t^2, t)
+let fitted = unique(ordinary_differential_equations.fit_linear(context, family, t, 0, [2], "real"))
+let direct = unique(ordinary_differential_equations.linear_initial_value(context, [one, zero], 3*t^2, t, 0, [2]))
+if not equal(fitted, direct) or not equal(direct, t^3+2) or not equal(std.cas.substitute(direct, t => 2), 10) {
+    raise("polynomial initial value")
+}
+let second = ordinary_differential_equations.linear_equation(context, [one, zero, zero], 6*t, t)
+match ordinary_differential_equations.fit_linear(context, second, t, 0, [1], "real") {
+    ordinary_differential_equations.LinearSolution(basis, particular, parameters, premises) => {
+        if basis.length != 1 or parameters.length != 1 or not equal(std.cas.substitute(particular, t => 0), 1)
+            or not equal(std.cas.substitute(basis[0], t => 0), 0)
+            or not condition_support.contains(premises, conditions.Condition(parameters[0], "Finite", true)) {
+            raise("partial fit lost the remaining degree of freedom")
+        }
+    },
+    _ => raise("partial initial data")
+}
+let curve = unique(ordinary_differential_equations.fit_linear(context, second, t, 0, [1, 2], "real"))
+if not equal(curve, t^3+2*t+1) or not equal(std.cas.substitute(curve, t => 2), 13) {
+    raise("higher derivative initial condition mapping")
+}
+match ordinary_differential_equations.fit_linear(context, second, t, 0, [1, 2, 3], "real") {
+    ordinary_differential_equations.InconsistentInitialData(_) => 0,
+    _ => raise("inconsistent data is not an unresolved fit")
+}
+
+func fresh(domain assumptions, variable num, reserved num) -> bool {
+    let snapshot = assumptions.serialize(domain)
+    let solution = ordinary_differential_equations.linear_equation(domain, [1, 0], 3*variable^2, variable)
+    match solution {
+        ordinary_differential_equations.LinearSolution(_, _, parameters, premises) =>
+            not std.cas.same_structure(parameters[0], reserved) and assumptions.serialize(domain) == snapshot
+                and condition_support.contains(premises, conditions.Condition(parameters[0], "Finite", true)),
+        _ => false
+    }
+}
+let reserved = assumptions.with_condition(context, conditions.Condition(C, "Finite", true))
+let scoped = assumptions.with_condition(context,
+    conditions.ScopedCondition(t, "Continuous", true, t, std.cas.interval(0, C, true, true)))
+if not fresh(reserved, t, C) or not fresh(scoped, t, C) { raise("ODE parameter captured an assumption") }
+
+let growth = ordinary_differential_equations.solve_separable(u, t, u)
+match growth {
+    ordinary_differential_equations.ImplicitSolution(_, _, _, branches) => {
+        if branches.length != 1 { raise("lost equilibrium") }
+        match branches[0] {
+            ordinary_differential_equations.ODEBranch(value, parameters, premises) => {
+                if not equal(value, 0) or parameters.length != 0
+                    or condition_support.contains(premises, conditions.Condition(u, "Nonzero", true)) {
+                    raise("equilibrium inherited the divided family's restrictions")
+                }
+            }
+        }
+    },
+    _ => raise("expected a first integral")
+}
+match ordinary_differential_equations.fit_first_integral(context, growth, t, u, 1, 0, "real") {
+    ordinary_differential_equations.IntegralCurves(branches) => {
+        if branches.length != 1 { raise("equilibrium fit") }
+        match branches[0] {
+            ordinary_differential_equations.ODECurve(relation, parameters, _, vertical) => {
+                if vertical or parameters.length != 0 or not std.cas.same_structure(relation, u == 0) {
+                    raise("wrong fitted equilibrium")
+                }
+            }
+        }
+    },
+    _ => raise("lost fitted first integral")
+}
+match ordinary_differential_equations.integral_curves(context, u^3, 2*(t^2-t*u^2), t, u, 1, 1, "real") {
+    ordinary_differential_equations.IntegralCurves(branches) => match branches[0] {
+        ordinary_differential_equations.ODECurve(relation, parameters, premises, vertical) => {
+            let initial = std.cas.substitute(std.cas.substitute(relation, t => 1), u => 1)
+            if not vertical or parameters.length != 0 or premises.length == 0
+                or assumptions.query(context, initial, "Truth") != assumptions.Proven { raise("vertical integral curve") }
+        }
+    },
+    _ => raise("expected a vertical tangent")
+}
+match ordinary_differential_equations.integral_curves(context, t*u, u^4-3*t^2, t, u, "real") {
+    ordinary_differential_equations.IntegralCurves(branches) => {
+        if branches.length != 2 { raise("lost an integral curve") }
+    },
+    _ => raise("unfitted integral curves")
+}
+match ordinary_differential_equations.reduce_autonomous(context, a*v^2, t, u, v, 0, [0, -1]) {
+    ordinary_differential_equations.ExplicitSolutions(branches) => {
+        var linear = false
+        var logarithmic = false
+        var index = 0
+        loop branches.length {
+            match branches[index] {
+                ordinary_differential_equations.ODEBranch(value, parameters, premises) => {
+                    if parameters.length != 0 { raise("autonomous IVP retained parameters") }
+                    var domain = context
+                    var k = 0
+                    loop premises.length {
+                        domain = assumptions.with_condition(domain, premises[k])
+                        k = k + 1
+                    }
+                    if assumptions.query(domain, a, "Zero") == assumptions.Proven {
+                        linear = equal(value, -t)
+                    } else {
+                        logarithmic = assumptions.query(domain, a, "Nonzero") == assumptions.Proven
+                            and assumptions.query(domain, 1+a*t, "Positive") == assumptions.Proven
+                            and (match std.cas.equivalence_proof(domain, value, -std.cas.parse("ln(1+a*t)")/a) {
+                                std.cas.raw.Proof(verdict, guards) => verdict == std.cas.Equivalent and guards.length == 0
+                            })
+                    }
+                }
+            }
+            index = index + 1
+        }
+        if not linear or not logarithmic { raise("autonomous parameter strata") }
+    },
+    _ => raise("expected explicit autonomous solutions")
+}
+
+let oscillator = symbolic_matrix.from_rows([[zero, one], [-one, zero]])
+match ordinary_differential_equations.constant_system(context, oscillator, t) {
+    ordinary_differential_equations.SystemSolution(basis, _, parameters, _) => {
+        if parameters.length != 2 or not equal(basis[0][1], std.cas.parse("-sin(t)"))
+            or not equal(basis[1][0], std.cas.parse("sin(t)")) { raise("system basis orientation") }
+    },
+    _ => raise("constant system family")
+}
+match ordinary_differential_equations.constant_system(context, oscillator, t, 0, [1, 0]) {
+    ordinary_differential_equations.SystemSolution(basis, values, parameters, _) => {
+        if basis.length != 0 or parameters.length != 0 or not equal(values[0], std.cas.parse("cos(t)"))
+            or not equal(values[1], std.cas.parse("-sin(t)")) { raise("constant system solution") }
+    },
+    _ => raise("constant system IVP")
+}
+let laplace = ordinary_differential_equations.laplace_initial_value(context, [1, 2], std.cas.parse("exp(-t)"), t, s, 0, [3])
+match laplace {
+    ordinary_differential_equations.LaplaceSolution(transform, _, region, solution) => {
+        if not equal(std.cas.substitute(transform, s => 1), 7/6)
+            or not condition_support.contains(region, conditions.Condition(std.cas.parse("real_part(s)+1"), "Positive", true))
+            or not equal(unique(solution), std.cas.parse("exp(-t)+2*exp(-2*t)")) { raise("Laplace IVP and region") }
+    },
+    _ => raise("expected Laplace solution")
+}
+match ordinary_differential_equations.recognize_first_order(context, "bernoulli", -2*u+t*u^4, t, u, "real") {
+    ordinary_differential_equations.ODEClassification(name, coefficients, _) => {
+        if name != "bernoulli" or not equal(coefficients[0], 2) or not equal(coefficients[1], t)
+            or not equal(coefficients[2], 4) { raise("Bernoulli recognition") }
+    }
+}
+match ordinary_differential_equations.recognize_higher_order(context, "euler", [t^2, -t, one], t) {
+    ordinary_differential_equations.ODEClassification(name, coefficients, premises) => {
+        if name != "euler" or not equal(coefficients[0], 1) or not equal(coefficients[1], -1)
+            or not condition_support.contains(premises, conditions.Condition(t, "Nonzero", true)) { raise("Euler recognition") }
+    }
+}
+match ordinary_differential_equations.integrating_factor(context, 2*u, t, t, u, "real") {
+    ordinary_differential_equations.IntegratingFactor(value, premises) => {
+        if not equal(value, t) or premises.length == 0 { raise("integrating factor and domain") }
+    },
+    _ => raise("expected integrating factor")
+}
+match ordinary_differential_equations.solve_separable(t+u, t, u) {
+    ordinary_differential_equations.ODEUnsolved => 0,
+    _ => raise("unrecognized separable form")
+}
+match ordinary_differential_equations.reduce_autonomous(context, u^3, t, u, v, 0, [5, 1]) {
+    ordinary_differential_equations.ODEUnsolved => 0,
+    _ => raise("unsupported initial data cannot prove inconsistency")
+}
+let invalid = match std.cas.raw.ordinary_differential_equations.reduce_autonomous(context, u, t, u, v, 0, [1]) {
+    Result.Err(error) => match mathematics_error.code(error) {
+        mathematics_error.InvalidArgument => true,
+        _ => false
+    },
+    _ => false
+}
+if not invalid { raise("incomplete autonomous initial data") }
+if assumptions.serialize(context) != before { raise("ODE call mutated assumptions") }
+std.printf("ok")
