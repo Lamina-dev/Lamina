@@ -1,0 +1,10 @@
+import std
+
+let equal Equivalence = 1.25e2 === 125
+let different Equivalence = 1 === 2
+
+std.printf("%s,%s,%s,%s",
+    if equal == (1 === 1) { "ok" } else { "bad" },
+    if different != equal { "ok" } else { "bad" },
+    if (2 === 2) == (3 === 3) { "ok" } else { "bad" },
+    if (2 === 3) == (4 === 5) { "ok" } else { "bad" })

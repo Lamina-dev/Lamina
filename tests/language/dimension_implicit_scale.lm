@@ -1,1 +1,4 @@
-let invalid = 1<km> + 1<m>
+import std
+
+let value = 1<km> + 1<m>
+std.printf("%d", if value == 1001<m> { true } else { false })

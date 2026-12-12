@@ -15,7 +15,6 @@ std::string MirPrinter::opcode_name(const runtime::Opcode::Opcode op) {
     case runtime::Opcode::GetTrue:    return "get_true";
     case runtime::Opcode::GetFalse:   return "get_false";
     case runtime::Opcode::GetNull:    return "get_null";
-    case runtime::Opcode::IConst:     return "iconst";
     case runtime::Opcode::NewTuple:     return "new_tuple";
     case runtime::Opcode::NewArray:        return "new_array";
     case runtime::Opcode::Halt:       return "halt";
@@ -26,8 +25,10 @@ std::string MirPrinter::opcode_name(const runtime::Opcode::Opcode op) {
     case runtime::Opcode::IMod:       return "imod";
     case runtime::Opcode::IPow:       return "ipow";
     case runtime::Opcode::INeg:       return "ineg";
+    case runtime::Opcode::ArrayLength: return "array_length";
     case runtime::Opcode::FuncCreate: return "func_create";
     case runtime::Opcode::ArrStore: return "arr_store";
+    case runtime::Opcode::PathStore: return "path_store";
     case runtime::Opcode::CCall:       return "ccall";
     case runtime::Opcode::CallFast:    return "call_fast";
     case runtime::Opcode::Ret:         return "ret";
@@ -62,6 +63,7 @@ std::string MirPrinter::opcode_name(const runtime::Opcode::Opcode op) {
     case runtime::Opcode::TupleSet:       return "tuple_set";
     case runtime::Opcode::MovRR:       return "movrr";
     case runtime::Opcode::Call:        return "call";
+    case runtime::Opcode::CallVariadic: return "call_variadic";
     case runtime::Opcode::And:         return "and";
     case runtime::Opcode::Or:          return "or";
     case runtime::Opcode::FCmpEq:      return "fcmp_eq";
@@ -72,6 +74,23 @@ std::string MirPrinter::opcode_name(const runtime::Opcode::Opcode op) {
     case runtime::Opcode::FCmpGe:      return "fcmp_ge";
     case runtime::Opcode::GetModule:        return "get_module";
     case runtime::Opcode::GetModuleAttr:    return "get_module_attr";
+    case runtime::Opcode::GetModuleNativeAttr: return "get_module_native_attr";
+    case runtime::Opcode::EqvConst: return "eqv_const";
+    case runtime::Opcode::Equivalent: return "equivalent";
+    case runtime::Opcode::RuleNew: return "rule_new";
+    case runtime::Opcode::CheckNumeric: return "check_numeric";
+    case runtime::Opcode::CheckInt64: return "check_int64";
+    case runtime::Opcode::CheckCondition: return "check_condition";
+    case runtime::Opcode::Approximate: return "approximate";
+    case runtime::Opcode::CountInit: return "count_init";
+    case runtime::Opcode::CountNext: return "count_next";
+    case runtime::Opcode::Not: return "not";
+    case runtime::Opcode::Symbol: return "symbol";
+    case runtime::Opcode::ImaginaryUnit: return "imaginary_unit";
+    case runtime::Opcode::GetNativeFunc: return "get_native_func";
+    case runtime::Opcode::CheckContract: return "check_contract";
+    case runtime::Opcode::DeclareType: return "declare_type";
+    case runtime::Opcode::ConvertNumericContract: return "convert_numeric_contract";
     default:                           return "unknown";
     }
 }
@@ -84,9 +103,12 @@ void MirPrinter::format_expr(std::ostringstream &ss, const MirExpr &expr) {
         switch (lit.literal_kind) {
         case MirLiteralKind::Integer: ss << "int";   break;
         case MirLiteralKind::Float:   ss << "float"; break;
+        case MirLiteralKind::ExactRecord: ss << "exact-record"; break;
+        case MirLiteralKind::MathRecord: ss << "math-record"; break;
         case MirLiteralKind::String:  ss << "str";   break;
         case MirLiteralKind::Boolean: ss << "bool";  break;
         case MirLiteralKind::Null:    ss << "null";  break;
+        case MirLiteralKind::Equivalence: ss << "equivalence"; break;
         }
         ss << " \"" << lit.data << "\"";
         break;
@@ -172,61 +194,60 @@ void MirPrinter::format_operate(std::ostringstream &ss, const MirOperateExpr &op
     case runtime::Opcode::New:
         DISPATCH(MirNewExpr, format_unary(ss, name, d.expr));
     case runtime::Opcode::IAdd:
-        DISPATCH(MirIAddExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::ISub:
-        DISPATCH(MirISubExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::IMul:
-        DISPATCH(MirIMulExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::IDiv:
-        DISPATCH(MirIDivExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::IMod:
-        DISPATCH(MirIModExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::IPow:
-        DISPATCH(MirIPowExpr, format_binary(ss, name, d.lhs, d.rhs));
+    case runtime::Opcode::ICmpEq:
+    case runtime::Opcode::ICmpNe:
+    case runtime::Opcode::ICmpLt:
+    case runtime::Opcode::ICmpLe:
+    case runtime::Opcode::ICmpGt:
+    case runtime::Opcode::ICmpGe:
+    case runtime::Opcode::Equivalent:
+    case runtime::Opcode::RuleNew:
+    case runtime::Opcode::Approximate:
+    case runtime::Opcode::And:
+    case runtime::Opcode::Or:
     case runtime::Opcode::SetUnion:
     case runtime::Opcode::SetIntersection:
     case runtime::Opcode::SetDifference:
     case runtime::Opcode::SetSymmetricDifference:
     case runtime::Opcode::SetSubset:
-        DISPATCH(MirSetBinaryExpr, format_binary(ss, name, d.lhs, d.rhs));
+        DISPATCH(MirBinaryExpr, format_binary(ss, name, d.lhs, d.rhs));
     case runtime::Opcode::INeg:
-        DISPATCH(MirINegExpr, format_unary(ss, name, d.e));
-    case runtime::Opcode::FAdd:
-        DISPATCH(MirFAddExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FSub:
-        DISPATCH(MirFSubExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FMul:
-        DISPATCH(MirFMulExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FDiv:
-        DISPATCH(MirFDivExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FMod:
-        DISPATCH(MirFModExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpEq:
-        DISPATCH(MirFCmpEqExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpNe:
-        DISPATCH(MirFCmpNeExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpLt:
-        DISPATCH(MirFCmpLtExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpLe:
-        DISPATCH(MirFCmpLeExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpGt:
-        DISPATCH(MirFCmpGtExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FCmpGe:
-        DISPATCH(MirFCmpGeExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::FNeg:
-        DISPATCH(MirFNegExpr, format_unary(ss, name, d.e));
-    case runtime::Opcode::ICmpEq:
-        DISPATCH(MirICmpEqExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::ICmpNe:
-        DISPATCH(MirICmpNeExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::ICmpLt:
-        DISPATCH(MirICmpLtExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::ICmpLe:
-        DISPATCH(MirICmpLeExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::ICmpGt:
-        DISPATCH(MirICmpGtExpr, format_binary(ss, name, d.lhs, d.rhs));
-    case runtime::Opcode::ICmpGe:
-        DISPATCH(MirICmpGeExpr, format_binary(ss, name, d.lhs, d.rhs));
+    case runtime::Opcode::ArrayLength:
+    case runtime::Opcode::Not:
+    case runtime::Opcode::CheckNumeric:
+    case runtime::Opcode::CheckInt64:
+    case runtime::Opcode::CheckCondition:
+    case runtime::Opcode::CountInit:
+    case runtime::Opcode::Symbol:
+    case runtime::Opcode::ImaginaryUnit: {
+        const auto& d = static_cast<const MirUnaryExpr&>(op);
+        format_unary(ss, name, d.expr);
+        ss << " " << static_cast<unsigned>(d.parameter);
+        break;
+    }
+    case runtime::Opcode::DeclareType:
+    case runtime::Opcode::CheckContract: {
+        const auto& d = static_cast<const MirCheckContractExpr&>(op);
+        format_unary(ss, name, d.expr);
+        ss << " " << Type::to_string(d.type.get());
+        break;
+    }
+    case runtime::Opcode::ConvertNumericContract: {
+        const auto& d = static_cast<const MirConvertNumericExpr&>(op);
+        format_unary(ss, name, d.expr);
+        ss << " " << Type::to_string(d.source.get()) << " -> " << Type::to_string(d.target.get());
+        break;
+    }
+    case runtime::Opcode::CountNext: {
+        const auto& d = static_cast<const MirCountNextExpr&>(op);
+        ss << name << " $" << d.counter << " -> " << d.label;
+        break;
+    }
     case runtime::Opcode::Goto: {
         auto &g = static_cast<const MirGotoExpr &>(op);
         ss << name << " " << g.label;
@@ -256,6 +277,7 @@ void MirPrinter::format_operate(std::ostringstream &ss, const MirOperateExpr &op
         ss << ")";
         break;
     }
+    case runtime::Opcode::CallVariadic:
     case runtime::Opcode::Call: {
         auto &c = static_cast<const MirCallExpr &>(op);
         ss << name << " ";
@@ -273,16 +295,11 @@ void MirPrinter::format_operate(std::ostringstream &ss, const MirOperateExpr &op
         ss << name << " \"" << m.name << "\"";
         break;
     }
-    case runtime::Opcode::GetModuleAttr: {
+    case runtime::Opcode::GetModuleAttr:
+    case runtime::Opcode::GetModuleNativeAttr: {
         auto &m = static_cast<const MirGetModuleAttrExpr &>(op);
         ss << name << " \"" << m.mod_name << "\".\"" << m.name << "\"";
         break;
-    }
-    case runtime::Opcode::And: {
-        DISPATCH(MirCmpAndExpr, format_binary(ss, name, d.lhs, d.rhs));
-    }
-    case runtime::Opcode::Or: {
-        DISPATCH(MirCmpOrExpr, format_binary(ss, name, d.lhs, d.rhs));
     }
     case runtime::Opcode::ArrLoad: {
         DISPATCH(MirArrLoadExpr, format_binary(ss, name, d.target, d.index));
@@ -328,21 +345,15 @@ void MirPrinter::format_node(std::ostringstream &ss, const MirNode &node) {
         if (a.expr) format_expr(ss, *a.expr);
         break;
     }
-    case MirNodeKind::ArrStore: {
-        auto &a = static_cast<const MirArrStore &>(node);
-        ss << "arr_store ";
-        if (a.target) format_expr(ss, *a.target);
-        ss << "[";
-        if (a.index) format_expr(ss, *a.index);
-        ss << "] = ";
-        if (a.value) format_expr(ss, *a.value);
-        break;
-    }
-    case MirNodeKind::TupleStore: {
-        auto &a = static_cast<const MirTupleStore &>(node);
-        ss << "tuple_store ";
-        if (a.target) format_expr(ss, *a.target);
-        ss << "[" << static_cast<int>(a.index) << "] = ";
+    case MirNodeKind::PathStore: {
+        auto &a = static_cast<const MirPathStore &>(node);
+        ss << "path_store $" << a.root;
+        for (const auto& index : a.indices) {
+            ss << "[";
+            format_expr(ss, *index);
+            ss << "]";
+        }
+        ss << " = ";
         if (a.value) format_expr(ss, *a.value);
         break;
     }
@@ -373,8 +384,11 @@ void MirPrinter::format_node(std::ostringstream &ss, const MirNode &node) {
         for (size_t i = 0; i < n.params.size(); ++i) {
             if (i > 0) ss << ", ";
             ss << static_cast<int>(n.params[i]);
+            if (i < n.param_contracts.size())
+                ss << ":" << Type::to_string(n.param_contracts[i].get());
         }
         ss << ") -> " << static_cast<int>(n.ret_ty);
+        if (n.return_contract) ss << ":" << Type::to_string(n.return_contract.get());
         break;
     }
     }

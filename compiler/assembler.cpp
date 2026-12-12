@@ -1,13 +1,219 @@
 
 #include "assembler.hpp"
 #include "lmx.h"
+#include "error.hpp"
 
 #include <algorithm>
 #include <assert.h>
 #include <cstring>
+#include <cstdio>
+#include <new>
+#include <stdexcept>
 #include <ranges>
+#include <lmcas/text.hpp>
 
 namespace lmx {
+namespace {
+std::optional<std::string> exact_literal(const std::string& text) {
+    try {
+        runtime::MathScope scope;
+        const auto value = exact_literal_value(text);
+        return compiler_math(lmcas::encode(value, scope.context()));
+    } catch (const std::length_error& error) {
+        throw_error(ErrorType::Generate, error.what(), 0, 0);
+    } catch (const std::invalid_argument& error) {
+        throw_error(ErrorType::Generate, error.what(), 0, 0);
+    } catch (const runtime::VmFault& error) {
+        throw_error(ErrorType::Generate, error.what(), 0, 0);
+    } catch (const std::bad_alloc&) {
+        errd = true;
+        std::fputs("GenerateError: ResourceLimit while parsing numeric literal\n", stderr);
+    }
+    return std::nullopt;
+}
+runtime::Opcode::Opcode write_instructions(std::vector<uint8_t>& bytes,
+                                         const InstEmitter::InstSeq& instructions) {
+    auto last = runtime::Opcode::Nop;
+    bool operand_word = false;
+    for (const auto& instruction : instructions) {
+        if (operand_word) {
+            operand_word = false;
+        } else {
+            last = static_cast<runtime::Opcode::Opcode>(instruction.bytes[0]);
+            operand_word = last == runtime::Opcode::CallVariadic;
+        }
+        bytes.insert(bytes.end(), instruction.bytes, instruction.bytes + 4);
+    }
+    return last;
+}
+void append_contract_size(std::vector<uint8_t>& bytes, const size_t size) {
+    if (size > UINT32_MAX) {
+        throw_error(ErrorType::Generate, "type contract too large", 0, 0);
+        return;
+    }
+    for (unsigned shift = 0; shift < 32; shift += 8)
+        bytes.push_back(static_cast<uint8_t>(static_cast<uint32_t>(size) >> shift));
+}
+
+struct ContractSchemas {
+    const std::unordered_map<std::string, std::shared_ptr<TypeDeclNode>>& declarations;
+    std::vector<const TypeDeclNode*> definitions;
+
+    void include(const NamedType& type) {
+        const auto found = declarations.find(type.name);
+        if (found == declarations.end()) {
+            if (type.name != "set" && type.name != "interval" && type.name != "table" &&
+                type.name != "vector" && type.name != "matrix" && type.name != "tensor" &&
+                type.name != "quantity")
+                throw_error(ErrorType::Generate, "missing type declaration `" + type.name + "`", 0, 0);
+            return;
+        }
+        const auto* declaration = found->second.get();
+        if (std::ranges::find(definitions, declaration) == definitions.end())
+            definitions.push_back(declaration);
+    }
+};
+
+void append_contract(std::vector<uint8_t>& bytes, const Type* type, ContractSchemas& schemas,
+                     const bool native = false, const bool scalar = true,
+                     const std::vector<std::string>* parameters = nullptr) {
+    if (!type) {
+        bytes.push_back(0);
+        return;
+    }
+    const auto append_child = [&](const Type* child) {
+        const auto offset = bytes.size();
+        append_contract_size(bytes, 0);
+        append_contract(bytes, child, schemas, false, true, parameters);
+        const auto size = bytes.size() - offset - 4;
+        if (size > UINT32_MAX) {
+            throw_error(ErrorType::Generate, "type contract too large", 0, 0);
+            return;
+        }
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            bytes[offset + shift / 8] = static_cast<uint8_t>(static_cast<uint32_t>(size) >> shift);
+    };
+    switch (type->kind) {
+    case TypeKind::Numeric: {
+        const auto* numeric = static_cast<const NumericType*>(type);
+        if (numeric->has_unit) {
+            bytes.push_back(5);
+            const auto& unit = numeric->unit;
+            if (unit.display_unit.size() > UINT32_MAX) {
+                throw_error(ErrorType::Generate, "unit label too large", 0, 0);
+                return;
+            }
+            for (unsigned shift = 0; shift < 32; shift += 8)
+                bytes.push_back(static_cast<uint8_t>(static_cast<uint32_t>(unit.display_unit.size()) >> shift));
+            bytes.insert(bytes.end(), unit.display_unit.begin(), unit.display_unit.end());
+            const auto record = unit.encode();
+            bytes.insert(bytes.end(), record.begin(), record.end());
+        }
+        bytes.push_back(1);
+        const auto constraint = static_cast<const NumericType*>(type)->constraint;
+        auto encoded = static_cast<uint8_t>(constraint);
+        if (native && scalar && (constraint == runtime::NumericConstraint::Rational ||
+                              constraint == runtime::NumericConstraint::Complex))
+            encoded |= 0x80;
+        bytes.push_back(encoded);
+        break;
+    }
+    case TypeKind::Array:
+        bytes.push_back(2);
+        append_contract(bytes, static_cast<const ArrayType*>(type)->type.get(),
+            schemas, native, false, parameters);
+        break;
+    case TypeKind::Tuple: {
+        const auto& elements = static_cast<const TupleType*>(type)->tys;
+        if (elements.size() > UINT8_MAX) {
+            throw_error(ErrorType::Generate, "too many tuple contract elements", 0, 0);
+            return;
+        }
+        bytes.push_back(3);
+        bytes.push_back(static_cast<uint8_t>(elements.size()));
+        for (const auto& element : elements)
+            append_contract(bytes, element.get(), schemas, native, false, parameters);
+        break;
+    }
+    case TypeKind::Nullable:
+        bytes.push_back(4);
+        append_contract(bytes, static_cast<const NullableType*>(type)->value_type.get(),
+            schemas, native, scalar, parameters);
+        break;
+    case TypeKind::Basic: {
+        const auto kind = static_cast<const BasicType*>(type)->type;
+        bytes.push_back(6);
+        bytes.push_back(static_cast<uint8_t>(kind));
+        bytes.push_back(kind == runtime::ValueKind::Rule ? runtime::ObjectKind::Rule : UINT8_MAX);
+        break;
+    }
+    case TypeKind::String:
+        bytes.insert(bytes.end(), {6, static_cast<uint8_t>(runtime::ValueKind::Obj),
+            static_cast<uint8_t>(runtime::ObjectKind::String)});
+        break;
+    case TypeKind::Equivalence:
+        bytes.insert(bytes.end(), {6, static_cast<uint8_t>(runtime::ValueKind::Equivalence), UINT8_MAX});
+        break;
+    case TypeKind::Named: {
+        const auto* named = static_cast<const NamedType*>(type);
+        if (parameters && named->args.empty()) {
+            const auto found = std::ranges::find(*parameters, named->name);
+            if (found != parameters->end()) {
+                bytes.push_back(12);
+                append_contract_size(bytes, static_cast<size_t>(found - parameters->begin()));
+                break;
+            }
+        }
+        schemas.include(*named);
+        bytes.push_back(7);
+        append_contract_size(bytes, named->name.size());
+        bytes.insert(bytes.end(), named->name.begin(), named->name.end());
+        append_contract_size(bytes, named->args.size());
+        for (const auto& argument : named->args) append_child(argument.get());
+        break;
+    }
+    case TypeKind::Function: {
+        const auto* function = static_cast<const FunctionType*>(type);
+        bytes.push_back(8);
+        if (function->dynamic_arity) {
+            bytes.push_back(function->ret_ty->kind == TypeKind::Unknown ? 2 : 1);
+            break;
+        }
+        bytes.push_back(0);
+        append_contract_size(bytes, function->params_ty.size());
+        for (const auto& parameter : function->params_ty) append_child(parameter.get());
+        append_child(function->ret_ty.get());
+        break;
+    }
+    case TypeKind::NativeFunction: {
+        const auto* function = static_cast<const NativeFunctionType*>(type);
+        const bool variadic = function->have_va_list();
+        const auto count = function->params_ty.size() - (variadic ? 1 : 0);
+        bytes.push_back(8);
+        bytes.push_back(variadic ? 3 : 0);
+        append_contract_size(bytes, count);
+        for (size_t i = 0; i < count; ++i) append_child(function->params_ty[i].get());
+        append_child(function->ret_ty.get());
+        break;
+    }
+    case TypeKind::Never:
+        bytes.push_back(9);
+        break;
+    case TypeKind::None:
+        bytes.push_back(10);
+        break;
+    case TypeKind::Unknown:
+        bytes.push_back(0);
+        break;
+    case TypeKind::ErasedValue:
+        bytes.push_back(13);
+        break;
+    default:
+        throw_error(ErrorType::Generate, "type has no value contract", 0, 0);
+        break;
+    }
+}
+}
 std::vector<uint8_t> RegAllocator::get_all_using() noexcept {
     std::vector<uint8_t> rs;
     rs.reserve(COMMON_REG_COUNT);
@@ -64,7 +270,11 @@ bool InstEmitter::inst_is_ret_reg(const runtime::Opcode::Opcode op) noexcept {
     case runtime::Opcode::IfTrue:
     case runtime::Opcode::IfFalse:
     case runtime::Opcode::Call:
+    case runtime::Opcode::CallVariadic:
     case runtime::Opcode::TupleSet:
+    case runtime::Opcode::PathStore:
+    case runtime::Opcode::ArrStore:
+    case runtime::Opcode::CountNext:
         return false;
     case runtime::Opcode::Raise:
         return false;
@@ -80,7 +290,7 @@ bool InstEmitter::inst_is_ret_reg(const runtime::Opcode::Opcode op) noexcept {
     case runtime::Opcode::IMod:
     case runtime::Opcode::IPow:
     case runtime::Opcode::INeg:
-    case runtime::Opcode::IConst:
+    case runtime::Opcode::ArrayLength:
     case runtime::Opcode::NewTuple:
     case runtime::Opcode::ICmpEq:
     case runtime::Opcode::ICmpNe:
@@ -109,10 +319,10 @@ bool InstEmitter::inst_is_ret_reg(const runtime::Opcode::Opcode op) noexcept {
     case runtime::Opcode::FCmpGe:
     case runtime::Opcode::GetModule:
     case runtime::Opcode::GetModuleAttr:
+    case runtime::Opcode::GetModuleNativeAttr:
     case runtime::Opcode::GetFunc:
     case runtime::Opcode::NewArray:
     case runtime::Opcode::ArrLoad:
-    case runtime::Opcode::ArrStore:
     case runtime::Opcode::TupleGet:
     case runtime::Opcode::AdtNew:
     case runtime::Opcode::AdtIs:
@@ -125,6 +335,21 @@ bool InstEmitter::inst_is_ret_reg(const runtime::Opcode::Opcode op) noexcept {
     case runtime::Opcode::SetDifference:
     case runtime::Opcode::SetSymmetricDifference:
     case runtime::Opcode::SetSubset:
+    case runtime::Opcode::EqvConst:
+    case runtime::Opcode::Equivalent:
+    case runtime::Opcode::CheckNumeric:
+    case runtime::Opcode::CheckInt64:
+    case runtime::Opcode::CheckCondition:
+    case runtime::Opcode::Approximate:
+    case runtime::Opcode::CountInit:
+    case runtime::Opcode::Not:
+    case runtime::Opcode::Symbol:
+    case runtime::Opcode::ImaginaryUnit:
+    case runtime::Opcode::GetNativeFunc:
+    case runtime::Opcode::CheckContract:
+    case runtime::Opcode::DeclareType:
+    case runtime::Opcode::ConvertNumericContract:
+    case runtime::Opcode::RuleNew:
         return true;
 
     }
@@ -136,6 +361,7 @@ bool InstEmitter::inst_is_call(const runtime::Opcode::Opcode op) noexcept {
     case runtime::Opcode::CCall:
     case runtime::Opcode::CallFast:
     case runtime::Opcode::Call:
+    case runtime::Opcode::CallVariadic:
         return true;
     default:
         return false;
@@ -149,12 +375,14 @@ std::optional<uint8_t> RegAllocator::alloc() noexcept {
             return static_cast<uint8_t>(i + 1);
         }
     }
-    return std::nullopt;
+    throw_error(ErrorType::Generate, "too many live registers", 0, 0);
+    return uint8_t{0};
 }
 
-void RegAllocator::free(const uint8_t reg) noexcept {
+void RegAllocator::free(const uint8_t reg) {
     if (reg == 0) return;
     regs.reset(reg - 1);
+    if (insts) InstEmitter::emit(*insts, runtime::Opcode::GetNull, reg);
 }
 
 
@@ -194,26 +422,125 @@ std::optional<Assembler::Val*> Assembler::find_var(const std::string& name) noex
 }
 
 
-uint16_t Assembler::write_cp_frac(const int32_t num, const int32_t frac) {
-    using namespace lmx::runtime;
-    cp.push_back(static_cast<uint8_t>(ConstantId::Frac));
-    write_n(cp, reinterpret_cast<const uint8_t *>(&num), sizeof(num));
-    write_n(cp, reinterpret_cast<const uint8_t *>(&frac), sizeof(frac));
-    return cp_cnt++;
-}
-
-uint16_t Assembler::write_cp_i64(const int64_t num) {
-    using namespace lmx::runtime;
-    cp.push_back(static_cast<uint8_t>(ConstantId::Int));
-    write_n(cp, reinterpret_cast<const uint8_t *>(&num), sizeof(num));
-    return cp_cnt++;
-}
 
 uint16_t Assembler::write_cp_str(const uint32_t len, const std::string& str) {
     using namespace lmx::runtime;
     cp.push_back(static_cast<uint8_t>(ConstantId::Str));
     write_u32(cp, len);
     write_n(cp, reinterpret_cast<const uint8_t *>(str.c_str()), str.size());
+    return cp_cnt++;
+}
+uint16_t Assembler::write_cp_number(const std::string& text, runtime::ConstantId kind) {
+    if (text.size() > UINT32_MAX) {
+        throw_error(ErrorType::Generate, "mathematical constant too large", 0, 0);
+        return 0;
+    }
+    cp.push_back(static_cast<uint8_t>(kind));
+    write_u32(cp, static_cast<uint32_t>(text.size()));
+    write_n(cp, reinterpret_cast<const uint8_t*>(text.data()), text.size());
+    return cp_cnt++;
+}
+uint16_t Assembler::write_cp_native_arguments(const std::vector<runtime::NativeAbiKind>& kinds) {
+    cp.push_back(static_cast<uint8_t>(runtime::ConstantId::NativeArgumentKinds));
+    write_u32(cp, static_cast<uint32_t>(kinds.size()));
+    if (!kinds.empty())
+        write_n(cp, reinterpret_cast<const uint8_t*>(kinds.data()), kinds.size());
+    return cp_cnt++;
+}
+uint16_t Assembler::write_cp_contract(const Type* type, const bool native_scalar) {
+    auto& cache = native_scalar ? native_contracts : contracts;
+    if (const auto found = cache.find(type); found != cache.end()) return found->second;
+    ContractSchemas schemas{contract_declarations, {}};
+    std::vector<uint8_t> descriptor;
+    append_contract(descriptor, type, schemas, native_scalar);
+    if (!schemas.definitions.empty()) {
+        std::vector<uint8_t> definitions;
+        const auto append_text = [&](const std::string& text) {
+            append_contract_size(definitions, text.size());
+            definitions.insert(definitions.end(), text.begin(), text.end());
+        };
+        for (size_t i = 0; i < schemas.definitions.size(); ++i) {
+            const auto* declaration = schemas.definitions[i];
+            append_text(declaration->qualified_name);
+            append_contract_size(definitions, declaration->type_params.size());
+            append_contract_size(definitions, declaration->constructors.size());
+            for (const auto& constructor : declaration->constructors) {
+                append_text(constructor.name);
+                append_contract_size(definitions, constructor.fields.size());
+                for (const auto& field : constructor.fields) {
+                    std::vector<uint8_t> bytes;
+                    append_contract(bytes, field.get(), schemas, false, true, &declaration->type_params);
+                    append_contract_size(definitions, bytes.size());
+                    definitions.insert(definitions.end(), bytes.begin(), bytes.end());
+                }
+            }
+        }
+        std::vector<uint8_t> envelope;
+        envelope.reserve(9 + definitions.size() + descriptor.size());
+        envelope.push_back(11);
+        append_contract_size(envelope, schemas.definitions.size());
+        envelope.insert(envelope.end(), definitions.begin(), definitions.end());
+        append_contract_size(envelope, descriptor.size());
+        envelope.insert(envelope.end(), descriptor.begin(), descriptor.end());
+        descriptor = std::move(envelope);
+    }
+    if (errd) return 0;
+    if (descriptor.size() > UINT32_MAX) {
+        throw_error(ErrorType::Generate, "numeric contract too large", 0, 0);
+        return 0;
+    }
+    cp.push_back(static_cast<uint8_t>(runtime::ConstantId::NumericContract));
+    write_u32(cp, static_cast<uint32_t>(descriptor.size()));
+    cp.insert(cp.end(), descriptor.begin(), descriptor.end());
+    cache.emplace(type, cp_cnt);
+    return cp_cnt++;
+}
+
+uint16_t Assembler::write_cp_conversion(const Type* source, const Type* target) {
+    runtime::MathScope scope;
+    std::vector<uint8_t> descriptor;
+    const auto append_size = [&](size_t size) {
+        if (size > UINT32_MAX)
+            throw runtime::VmFault({runtime::MathErrorCode::ResourceLimit,
+                "compiler", "numeric conversion too large"});
+        write_u32(descriptor, static_cast<uint32_t>(size));
+    };
+    const auto append = [&](const auto& self, const Type* from, const Type* to) -> void {
+        if (!numeric_conversion_required(from, to)) {
+            descriptor.push_back(0);
+        } else if (to->kind == TypeKind::Nullable) {
+            descriptor.push_back(2);
+            self(self, from->kind == TypeKind::Nullable
+                ? static_cast<const NullableType*>(from)->value_type.get() : from,
+                static_cast<const NullableType*>(to)->value_type.get());
+        } else if (to->kind == TypeKind::Array) {
+            descriptor.push_back(3);
+            self(self, static_cast<const ArrayType*>(from)->type.get(),
+                 static_cast<const ArrayType*>(to)->type.get());
+        } else if (to->kind == TypeKind::Tuple) {
+            descriptor.push_back(4);
+            const auto& inputs = static_cast<const TupleType*>(from)->tys;
+            const auto& outputs = static_cast<const TupleType*>(to)->tys;
+            append_size(outputs.size());
+            for (size_t i = 0; i < outputs.size(); ++i)
+                self(self, inputs[i].get(), outputs[i].get());
+        } else {
+            descriptor.push_back(1);
+            const auto ratio = compiler_math(lmcas::divide(
+                static_cast<const NumericType*>(from)->unit.value.scale_to_base(),
+                static_cast<const NumericType*>(to)->unit.value.scale_to_base(), scope.context()));
+            const auto encoded = compiler_math(lmcas::encode(ratio, scope.context()));
+            append_size(encoded.size());
+            descriptor.insert(descriptor.end(), encoded.begin(), encoded.end());
+        }
+    };
+    append(append, source, target);
+    if (descriptor.size() > UINT32_MAX)
+        throw runtime::VmFault({runtime::MathErrorCode::ResourceLimit,
+            "compiler", "numeric conversion too large"});
+    cp.push_back(static_cast<uint8_t>(runtime::ConstantId::NumericConversion));
+    write_u32(cp, static_cast<uint32_t>(descriptor.size()));
+    cp.insert(cp.end(), descriptor.begin(), descriptor.end());
     return cp_cnt++;
 }
 
@@ -238,25 +565,106 @@ uint16_t Assembler::write_cp_arr(const uint8_t elem_tag,
     using namespace lmx::runtime;
     cp.push_back(static_cast<uint8_t>(ConstantId::Arr));
     write_u32(cp, static_cast<uint32_t>(elems.size()));
-    const bool inline_val = elem_tag == static_cast<uint8_t>(ConstantId::Int);
-    for (const auto& element : elems) {
+    for (size_t i = 0; i < elems.size(); ++i) {
         cp.push_back(elem_tag);
-        if (inline_val) {
-            cp.insert(cp.end(), element.begin(), element.end());
-        } else {
-            cp.insert(cp.end(), sizeof(uint64_t), 0);
-        }
+        cp.insert(cp.end(), sizeof(uint64_t), 0);
     }
-    if (!inline_val) {
-        for (const auto& element : elems) {
-            cp.insert(cp.end(), element.begin(), element.end());
-        }
+    for (const auto& element : elems) {
+        cp.insert(cp.end(), element.begin(), element.end());
     }
     return cp_cnt++;
 }
 
 
-uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node) noexcept {
+uint8_t Assembler::alloc_local() noexcept {
+    if (next_local_var > UINT8_MAX) {
+        throw_error(ErrorType::Generate, "too many local variables", 0, 0);
+        return 0;
+    }
+    return static_cast<uint8_t>(next_local_var++);
+}
+
+Assembler::StagedValues Assembler::stage_values(
+    InstEmitter::InstSeq& insts,
+    const std::vector<std::shared_ptr<mir::MirExpr>>& values) {
+    StagedValues staged{next_local_var, values.size(), {}};
+    if (values.size() > UINT8_MAX) {
+        throw_error(ErrorType::Generate, "too many staged values", 0, 0);
+        staged.count = 0;
+        return staged;
+    }
+    for (const auto& value : values) {
+        const auto r = asm_mir_expr(insts, value.get());
+        const auto local = alloc_local();
+        InstEmitter::emit(insts, runtime::Opcode::LSet, r, local);
+        reg.free(r);
+        if (r == 0) InstEmitter::emit(insts, runtime::Opcode::GetNull, uint8_t{0});
+    }
+    for (const auto r : reg.get_all_using()) {
+        if (r < LMX_VM_REG_COUNT - staged.count) continue;
+        staged.saved_regs.push_back(r);
+        InstEmitter::emit(insts, runtime::Opcode::LSet, r, alloc_local());
+    }
+    InstEmitter::emit(insts, runtime::Opcode::GetNull, uint8_t{0});
+    for (size_t i = 0; i < staged.count; ++i) {
+        const auto local = static_cast<uint8_t>(staged.first_local + i);
+        InstEmitter::emit(insts, runtime::Opcode::LGet,
+                          static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i), local);
+        InstEmitter::emit(insts, runtime::Opcode::LSet, uint8_t{0}, local);
+    }
+    return staged;
+}
+
+void Assembler::finish_values(InstEmitter::InstSeq& insts,
+                              const StagedValues& staged, const uint8_t result) noexcept {
+    for (size_t i = 0; i < staged.count; ++i) {
+        const auto r = static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i);
+        if (r != result) InstEmitter::emit(insts, runtime::Opcode::GetNull, r);
+    }
+    if (staged.saved_regs.empty()) {
+        next_local_var = staged.first_local;
+        return;
+    }
+    const auto clear = result == 0 ? uint8_t{1} : uint8_t{0};
+    uint8_t null_reg = clear;
+    if (result == 0) {
+        const auto available = reg.alloc();
+        if (!available) {
+            throw_error(ErrorType::Generate, "too many live registers", 0, 0);
+            return;
+        }
+        null_reg = *available;
+    }
+    InstEmitter::emit(insts, runtime::Opcode::GetNull, null_reg);
+    for (size_t i = 0; i < staged.saved_regs.size(); ++i) {
+        const auto local = static_cast<uint8_t>(staged.first_local + staged.count + i);
+        InstEmitter::emit(insts, runtime::Opcode::LGet, staged.saved_regs[i], local);
+        InstEmitter::emit(insts, runtime::Opcode::LSet, null_reg, local);
+    }
+    if (result == 0) reg.free(null_reg);
+    next_local_var = staged.first_local;
+}
+
+void Assembler::check_contracts(
+    InstEmitter::InstSeq& insts, const std::vector<std::shared_ptr<Type>>& contracts,
+    const size_t count) {
+    for (size_t i = 0; i < contracts.size() && i < count; ++i) {
+        const auto* type = contracts[i].get();
+        if (!type || type->kind == TypeKind::Unknown || type->kind == TypeKind::ErasedValue) continue;
+        const auto value = static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i);
+        if (type->kind == TypeKind::Numeric && !static_cast<const NumericType*>(type)->has_unit) {
+            const auto constraint = static_cast<const NumericType*>(type)->constraint;
+            auto encoded = static_cast<uint8_t>(constraint);
+            InstEmitter::emit(insts, runtime::Opcode::CheckNumeric, value, value, encoded);
+        } else {
+            InstEmitter::emit(insts, runtime::Opcode::CheckContract, value,
+                write_cp_contract(type));
+        }
+    }
+}
+
+uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node) {
+    reg.insts = &insts;
     switch (node->kind) {
     case mir::MirExprKind::Ref: {
         const auto e = reinterpret_cast<mir::MirRefExpr*>(node);
@@ -275,36 +683,42 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             InstEmitter::emit(insts, runtime::Opcode::GetFunc, r, func_idx);
             return r;
         }
+        if (const auto found = native_funcs.find(e->name); found != native_funcs.end()) {
+            const auto r = *reg.alloc();
+            InstEmitter::emit(insts, runtime::Opcode::GetNativeFunc, r,
+                static_cast<uint16_t>(found->second));
+            return r;
+        }
         break;
     }
 
     case mir::MirExprKind::Literal: {
         const auto e = reinterpret_cast<mir::MirLiteralExpr*>(node);
         switch (e->literal_kind) {
-        case mir::MirLiteralKind::Integer: {
+        case mir::MirLiteralKind::Integer:
+        case mir::MirLiteralKind::Float: {
+            const auto literal = exact_literal(e->data);
+            if (!literal) return 0;
+            const auto idx = write_cp_number(*literal, runtime::ConstantId::ExactNumber);
+            if (errd) return 0;
             const auto r = *reg.alloc();
-            const auto val = static_cast<int64_t>(std::stoi(e->data));
-            if (val <= INT16_MAX) {
-                const auto v = static_cast<int16_t>(val);
-                InstEmitter::emit(insts, runtime::Opcode::IConst, r, std::bit_cast<uint16_t>(v));
-            } else {
-                const auto idx = write_cp_i64(val);
-                InstEmitter::emit(insts, runtime::Opcode::New, r, idx);
-            }
-
+            InstEmitter::emit(insts, runtime::Opcode::New, r, idx);
             return r;
         }
-        case mir::MirLiteralKind::Float: {
-            const runtime::Fraction f(e->data);
-            const auto r1 = *reg.alloc();
-            const auto r2 = *reg.alloc();
-            const auto r3 = *reg.alloc();
-            InstEmitter::emit(insts, runtime::Opcode::IConst, r1, static_cast<uint16_t>(f.denominator()));
-            InstEmitter::emit(insts, runtime::Opcode::IConst, r2, static_cast<uint16_t>(f.numerator()));
-            InstEmitter::emit(insts, runtime::Opcode::IDiv, r3, r2, r1);
-            reg.free(r1);
-            reg.free(r2);
-            return r3;
+        case mir::MirLiteralKind::ExactRecord:
+        case mir::MirLiteralKind::MathRecord: {
+            const auto index = write_cp_number(e->data, e->literal_kind == mir::MirLiteralKind::ExactRecord
+                ? runtime::ConstantId::ExactNumber : runtime::ConstantId::MathConstant);
+            if (errd) return 0;
+            const auto result = *reg.alloc();
+            InstEmitter::emit(insts, runtime::Opcode::New, result, index);
+            return result;
+        }
+        case mir::MirLiteralKind::Equivalence: {
+            const auto r = *reg.alloc();
+            InstEmitter::emit(insts, runtime::Opcode::EqvConst, r,
+                static_cast<uint8_t>(e->data[0] - '0'), uint8_t{0});
+            return r;
         }
         case mir::MirLiteralKind::Boolean: {
             const auto r = *reg.alloc();
@@ -358,19 +772,29 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
                 uint8_t tag = 0;
                 std::vector<uint8_t> d;
                 switch (lit.literal_kind) {
-                case mir::MirLiteralKind::Integer: {
-                    tag = static_cast<uint8_t>(runtime::ConstantId::Int);
-                    const auto v = static_cast<int64_t>(std::stoll(lit.data));
-                    write_n(d, reinterpret_cast<const uint8_t*>(&v), sizeof(v));
+                case mir::MirLiteralKind::Integer:
+                case mir::MirLiteralKind::Float: {
+                    tag = static_cast<uint8_t>(runtime::ConstantId::ExactNumber);
+                    const auto literal = exact_literal(lit.data);
+                    if (!literal) return 0;
+                    if (literal->size() > UINT32_MAX) {
+                        throw_error(ErrorType::Generate, "mathematical constant too large", 0, 0);
+                        return 0;
+                    }
+                    write_u32(d, static_cast<uint32_t>(literal->size()));
+                    write_n(d, reinterpret_cast<const uint8_t*>(literal->data()), literal->size());
                     break;
                 }
-                case mir::MirLiteralKind::Float: {
-                    tag = static_cast<uint8_t>(runtime::ConstantId::Frac);
-                    const runtime::Fraction f(lit.data);
-                    const auto numerator = f.numerator();
-                    const auto denominator = f.denominator();
-                    write_n(d, reinterpret_cast<const uint8_t*>(&numerator), sizeof(numerator));
-                    write_n(d, reinterpret_cast<const uint8_t*>(&denominator), sizeof(denominator));
+                case mir::MirLiteralKind::ExactRecord:
+                case mir::MirLiteralKind::MathRecord: {
+                    tag = static_cast<uint8_t>(lit.literal_kind == mir::MirLiteralKind::ExactRecord
+                        ? runtime::ConstantId::ExactNumber : runtime::ConstantId::MathConstant);
+                    if (lit.data.size() > UINT32_MAX) {
+                        throw_error(ErrorType::Generate, "mathematical constant too large", 0, 0);
+                        return 0;
+                    }
+                    write_u32(d, static_cast<uint32_t>(lit.data.size()));
+                    write_n(d, reinterpret_cast<const uint8_t*>(lit.data.data()), lit.data.size());
                     break;
                 }
                 case mir::MirLiteralKind::String: {
@@ -400,8 +824,13 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
         InstEmitter::emit(insts, runtime::Opcode::NewArray, r, static_cast<uint16_t>(arr.elements.size()));
         for (size_t i = 0; i < arr.elements.size(); i++) {
             const auto rv = asm_mir_expr(insts, arr.elements[i].get());
+            if (errd) return 0;
+            const auto literal = exact_literal(std::to_string(i));
+            if (!literal) return 0;
+            const auto idx = write_cp_number(*literal, runtime::ConstantId::ExactNumber);
+            if (errd) return 0;
             const auto ri = *reg.alloc();
-            InstEmitter::emit(insts, runtime::Opcode::IConst, ri, static_cast<uint16_t>(i));
+            InstEmitter::emit(insts, runtime::Opcode::New, ri, idx);
             InstEmitter::emit(insts, runtime::Opcode::ArrStore, r, ri, rv);
             reg.free(ri);
             reg.free(rv);
@@ -413,6 +842,7 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
         const auto e = reinterpret_cast<mir::MirOperateExpr*>(node);
 
         if (e->operate_kind == mir::MirOperateKind::RetVoid) {
+            InstEmitter::emit(insts, runtime::Opcode::GetNull, uint8_t{0});
             InstEmitter::emit(insts, runtime::Opcode::Ret);
             return 0;
         }
@@ -430,44 +860,17 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
         case runtime::Opcode::ICmpLe:
         case runtime::Opcode::ICmpGt:
         case runtime::Opcode::ICmpGe:
-        case runtime::Opcode::And:
-        case runtime::Opcode::Or: {
-            const auto& op = *reinterpret_cast<mir::MirIAddExpr*>(node);
-            const auto rl = asm_mir_expr(insts, op.lhs.get());
-            const auto rr = asm_mir_expr(insts, op.rhs.get());
-            const auto rd = *reg.alloc();
-            InstEmitter::emit(insts, e->opcode, rd, rl, rr);
-            reg.free(rl);
-            reg.free(rr);
-            return rd;
-        }
+        case runtime::Opcode::Equivalent:
+        case runtime::Opcode::RuleNew:
+        case runtime::Opcode::Approximate:
         case runtime::Opcode::SetUnion:
         case runtime::Opcode::SetIntersection:
         case runtime::Opcode::SetDifference:
         case runtime::Opcode::SetSymmetricDifference:
-        case runtime::Opcode::SetSubset: {
-            const auto& op = *reinterpret_cast<mir::MirSetBinaryExpr*>(node);
-            const auto lhs = asm_mir_expr(insts, op.lhs.get());
-            const auto rhs = asm_mir_expr(insts, op.rhs.get());
-            const auto result = *reg.alloc();
-            InstEmitter::emit(insts, e->opcode, result, lhs, rhs);
-            reg.free(lhs);
-            reg.free(rhs);
-            return result;
-        }
-
-        case runtime::Opcode::FAdd:
-        case runtime::Opcode::FSub:
-        case runtime::Opcode::FMul:
-        case runtime::Opcode::FDiv:
-        case runtime::Opcode::FMod:
-        case runtime::Opcode::FCmpEq:
-        case runtime::Opcode::FCmpNe:
-        case runtime::Opcode::FCmpLt:
-        case runtime::Opcode::FCmpLe:
-        case runtime::Opcode::FCmpGt:
-        case runtime::Opcode::FCmpGe: {
-            const auto& op = *reinterpret_cast<mir::MirFAddExpr*>(node);
+        case runtime::Opcode::SetSubset:
+        case runtime::Opcode::And:
+        case runtime::Opcode::Or: {
+            const auto& op = *static_cast<mir::MirBinaryExpr*>(node);
             const auto rl = asm_mir_expr(insts, op.lhs.get());
             const auto rr = asm_mir_expr(insts, op.rhs.get());
             const auto rd = *reg.alloc();
@@ -476,22 +879,44 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             reg.free(rr);
             return rd;
         }
-
-        case runtime::Opcode::INeg: {
-            const auto& op = *reinterpret_cast<mir::MirINegExpr*>(node);
-            const auto r = asm_mir_expr(insts, op.e.get());
-            const auto rd = *reg.alloc();
-            InstEmitter::emit(insts, runtime::Opcode::INeg, rd, r);
-            reg.free(r);
-            return rd;
+        case runtime::Opcode::INeg:
+        case runtime::Opcode::ArrayLength:
+        case runtime::Opcode::Not:
+        case runtime::Opcode::CheckNumeric:
+        case runtime::Opcode::CheckInt64:
+        case runtime::Opcode::CheckCondition:
+        case runtime::Opcode::CountInit:
+        case runtime::Opcode::Symbol:
+        case runtime::Opcode::ImaginaryUnit: {
+            const auto& op = *static_cast<mir::MirUnaryExpr*>(node);
+            const auto source = op.expr ? asm_mir_expr(insts, op.expr.get()) : uint8_t{0};
+            const auto result = *reg.alloc();
+            InstEmitter::emit(insts, e->opcode, result, source, op.parameter);
+            reg.free(source);
+            return result;
         }
-        case runtime::Opcode::FNeg: {
-            const auto& op = *reinterpret_cast<mir::MirFNegExpr*>(node);
-            const auto r = asm_mir_expr(insts, op.e.get());
-            const auto rd = *reg.alloc();
-            InstEmitter::emit(insts, runtime::Opcode::FNeg, rd, r);
-            reg.free(r);
-            return rd;
+        case runtime::Opcode::DeclareType:
+        case runtime::Opcode::CheckContract: {
+            const auto& op = *static_cast<mir::MirCheckContractExpr*>(node);
+            const auto source = asm_mir_expr(insts, op.expr.get());
+            InstEmitter::emit(insts, e->opcode, source,
+                write_cp_contract(op.type.get()));
+            return source;
+        }
+        case runtime::Opcode::ConvertNumericContract: {
+            const auto& op = *static_cast<mir::MirConvertNumericExpr*>(node);
+            const auto source = asm_mir_expr(insts, op.expr.get());
+            InstEmitter::emit(insts, runtime::Opcode::ConvertNumericContract, source,
+                write_cp_conversion(op.source.get(), op.target.get()));
+            return source;
+        }
+        case runtime::Opcode::CountNext: {
+            const auto& op = *static_cast<mir::MirCountNextExpr*>(node);
+            const auto local = find_var(op.counter);
+            const auto pos = insts.size() * 4;
+            InstEmitter::emit(insts, runtime::Opcode::CountNext, (*local)->var, uint16_t{0});
+            pending_fixups.push_back({pos, runtime::Opcode::CountNext, op.label});
+            return 0;
         }
 
         case runtime::Opcode::Ret: {
@@ -541,61 +966,53 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             const auto& c = *reinterpret_cast<mir::MirCallFastExpr*>(node);
 
 
+            const auto staged = stage_values(insts, {c.args.begin(), c.args.end()});
             const auto argc = static_cast<uint8_t>(c.args.size());
-            // Evaluate each arg and place in regs[255 - i]
-            for (size_t i = 0; i < c.args.size(); ++i) {
-                const auto rr = asm_mir_expr(insts, c.args[i].get());
-                if (rr != static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i)) {
-                    InstEmitter::emit(insts, runtime::Opcode::MovRR,
-                        static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i), rr);
-                }
-                reg.free(rr);
-            }
 
             const auto func_it = funcs.find(c.name);
             if (func_it == funcs.end()) return 0;
             const auto func_idx = static_cast<uint16_t>(func_it->second);
 
             InstEmitter::emit(insts, runtime::Opcode::CallFast, func_idx, argc);
+            finish_values(insts, staged);
 
             return 0;
         }
         case runtime::Opcode::CCall: {
             const auto& c = *reinterpret_cast<mir::MirCCallExpr*>(node);
+            const auto staged = stage_values(insts, {c.args.begin(), c.args.end()});
             const auto argc = static_cast<uint8_t>(c.args.size());
-            // Evaluate each arg and place in regs[255 - i]
-            for (size_t i = 0; i < c.args.size(); ++i) {
-                const auto rr = asm_mir_expr(insts, c.args[i].get());
-                if (rr != static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i)) {
-                    InstEmitter::emit(insts, runtime::Opcode::MovRR,
-                        static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i), rr);
-                }
-                reg.free(rr);
-            }
 
             const auto func_it = native_funcs.find(c.name);
             const auto func_idx = static_cast<uint16_t>(func_it->second);
 
             InstEmitter::emit(insts, runtime::Opcode::CCall, func_idx, argc);
+            finish_values(insts, staged);
             return 0;
         }
+        case runtime::Opcode::CallVariadic:
         case runtime::Opcode::Call: {
             const auto& c = *reinterpret_cast<mir::MirCallExpr*>(node);
 
-            const auto argc = static_cast<uint8_t>(c.args.size());
-            // Evaluate each arg and place in regs[255 - i]
-            for (size_t i = 0; i < c.args.size(); ++i) {
-                const auto rr = asm_mir_expr(insts, c.args[i].get());
-                if (rr != static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i)) {
-                    InstEmitter::emit(insts, runtime::Opcode::MovRR,
-                        static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i), rr);
-                }
-                reg.free(rr);
-            }
-
             const auto func_it = asm_mir_expr(insts, c.func.get());
+            const auto staged = stage_values(insts, {c.args.begin(), c.args.end()});
+            const auto argc = static_cast<uint8_t>(c.args.size());
 
-            InstEmitter::emit(insts, runtime::Opcode::Call, func_it, argc);
+            auto call_reg = func_it;
+            if (func_it >= LMX_VM_REG_COUNT - staged.count) {
+                const auto saved = std::find(staged.saved_regs.begin(), staged.saved_regs.end(), func_it);
+                const auto local = static_cast<uint8_t>(staged.first_local + staged.count +
+                                                        (saved - staged.saved_regs.begin()));
+                InstEmitter::emit(insts, runtime::Opcode::LGet, uint8_t{0}, local);
+                call_reg = 0;
+            }
+            InstEmitter::emit(insts, e->opcode, call_reg, argc);
+            if (e->opcode == runtime::Opcode::CallVariadic) {
+                const auto index = write_cp_native_arguments(c.argument_kinds);
+                insts.push_back({{static_cast<uint8_t>(index),
+                                  static_cast<uint8_t>(index >> 8), 0, 0}});
+            }
+            finish_values(insts, staged);
 
 
             reg.free(func_it);
@@ -619,36 +1036,38 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             InstEmitter::emit(insts, runtime::Opcode::GetModule, r, static_cast<uint16_t>(it->second.first));
             return r;
         }
-        case runtime::Opcode::GetModuleAttr: {
+        case runtime::Opcode::GetModuleAttr:
+        case runtime::Opcode::GetModuleNativeAttr: {
             const auto& n = *reinterpret_cast<mir::MirGetModuleAttrExpr*>(node);
-            auto mod_reg = *find_var(n.mod->name);
-            if (!mod_reg) return 0;
-
             const auto it = imports.find(n.mod_name);
-            if (it == imports.end()) return 0;
-            const auto attr_idx = it->second.second->find_func_idx(n.name);
-            if (!attr_idx) return 0;
-
+            if (it == imports.end()) {
+                throw_error(ErrorType::Generate, "unknown module `" + n.mod_name + "`", 0, 0);
+                return 0;
+            }
+            const auto attr_idx = n.opcode == runtime::Opcode::GetModuleNativeAttr
+                ? it->second.second->find_native_idx(n.name)
+                : it->second.second->find_func_idx(n.name);
+            if (!attr_idx || *attr_idx > UINT16_MAX) {
+                throw_error(ErrorType::Generate, "invalid module function `" + n.name + "`", 0, 0);
+                return 0;
+            }
+            const auto mod_reg = asm_mir_expr(insts, n.mod.get());
             const auto r = *reg.alloc();
-            InstEmitter::emit(insts, runtime::Opcode::MovRR, static_cast<uint8_t>(0), mod_reg->reg);
-            reg.free(mod_reg->reg);
-            InstEmitter::emit(insts, runtime::Opcode::GetModuleAttr, r, static_cast<uint16_t>(*attr_idx));
+            InstEmitter::emit(insts, runtime::Opcode::MovRR, uint8_t{0}, mod_reg);
+            reg.free(mod_reg);
+            InstEmitter::emit(insts, n.opcode, r, static_cast<uint16_t>(*attr_idx));
+            InstEmitter::emit(insts, runtime::Opcode::GetNull, uint8_t{0});
             return r;
-            break;
         }
         case runtime::Opcode::AdtNew: {
             const auto& adt = *reinterpret_cast<mir::MirAdtNewExpr*>(node);
-            if (adt.fields.size() > UINT8_MAX) return 0;
-            for (size_t i = 0; i < adt.fields.size(); ++i) {
-                const auto rr = asm_mir_expr(insts, adt.fields[i].get());
-                const auto target = static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i);
-                if (rr != target) InstEmitter::emit(insts, runtime::Opcode::MovRR, target, rr);
-                reg.free(rr);
-            }
+            const auto staged = stage_values(insts, {adt.fields.begin(), adt.fields.end()});
+            check_contracts(insts, adt.argument_contracts, adt.fields.size());
             const auto rd = *reg.alloc();
             const auto idx = write_cp_adt_constructor(adt.type_name, adt.constructor,
                                                       static_cast<uint8_t>(adt.fields.size()));
             InstEmitter::emit(insts, runtime::Opcode::AdtNew, rd, idx);
+            finish_values(insts, staged, rd);
             return rd;
         }
         case runtime::Opcode::AdtIs: {
@@ -661,6 +1080,7 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             const auto rd = *reg.alloc();
             InstEmitter::emit(insts, runtime::Opcode::AdtIs, rd, value, constructor);
             reg.free(constructor);
+            reg.free(value);
             return rd;
         }
         case runtime::Opcode::AdtGet: {
@@ -668,24 +1088,22 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             const auto value = asm_mir_expr(insts, adt.value.get());
             const auto rd = *reg.alloc();
             InstEmitter::emit(insts, runtime::Opcode::AdtGet, rd, value, adt.index);
+            reg.free(value);
             return rd;
         }
         case runtime::Opcode::LiteralNew: {
             const auto& literal = *reinterpret_cast<mir::MirLiteralNewExpr*>(node);
-            if (literal.elements.size() > UINT8_MAX) return 0;
-            for (size_t i = 0; i < literal.elements.size(); ++i) {
-                const auto rr = asm_mir_expr(insts, literal.elements[i].get());
-                const auto target = static_cast<uint8_t>(LMX_VM_REG_COUNT - 1 - i);
-                if (rr != target) InstEmitter::emit(insts, runtime::Opcode::MovRR, target, rr);
-                reg.free(rr);
-            }
+            const auto staged = stage_values(insts, {literal.elements.begin(), literal.elements.end()});
             const auto rd = *reg.alloc();
             const uint8_t flags =
                 (literal.literal_kind == LiteralPayloadNode::Kind::Interval ? 1U : 0U) |
                 (literal.lower_closed ? 2U : 0U) |
-                (literal.upper_closed ? 4U : 0U);
+                (literal.upper_closed ? 4U : 0U) |
+                (literal.generic_set ? 8U : 0U) |
+                (literal.literal_kind == LiteralPayloadNode::Kind::Table ? 16U : 0U);
             InstEmitter::emit(insts, runtime::Opcode::LiteralNew, rd,
                               static_cast<uint8_t>(literal.elements.size()), flags);
+            finish_values(insts, staged, rd);
             return rd;
         }
         case runtime::Opcode::Contains:
@@ -695,6 +1113,8 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
             const auto container = asm_mir_expr(insts, membership.container.get());
             const auto rd = *reg.alloc();
             InstEmitter::emit(insts, membership.opcode, rd, element, container);
+            reg.free(element);
+            reg.free(container);
             return rd;
         }
         case runtime::Opcode::ArrLoad: {
@@ -725,7 +1145,8 @@ uint8_t Assembler::asm_mir_expr(InstEmitter::InstSeq& insts, mir::MirExpr* node)
 }
 
 
-void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) noexcept {
+void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) {
+    reg.insts = &result;
     switch (node->kind) {
     case mir::MirNodeKind::Label: {
         const auto n = reinterpret_cast<mir::MirLabel*>(node);
@@ -741,11 +1162,13 @@ void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) n
             if ((*found)->reg != r) {
                 InstEmitter::emit(result, runtime::Opcode::MovRR, (*found)->reg, r);
                 reg.free(r);
+                if (r == 0) InstEmitter::emit(result, runtime::Opcode::GetNull, uint8_t{0});
             }
         } else {
             if (r == 0) {
                 r = *reg.alloc();
                 InstEmitter::emit(result, runtime::Opcode::MovRR, r, uint8_t{0});
+                InstEmitter::emit(result, runtime::Opcode::GetNull, uint8_t{0});
             }
             vals[n->name] = Val(r, true);
         }
@@ -758,7 +1181,7 @@ void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) n
 
         const auto v_opt = find_var(n->name);
         if (!v_opt) {
-            const auto var_idx = next_local_var++;
+            const auto var_idx = alloc_local();
             vals[n->name] = Val(var_idx);
             InstEmitter::emit(result, runtime::Opcode::LSet, r, var_idx);
         } else {
@@ -766,28 +1189,35 @@ void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) n
             InstEmitter::emit(result, runtime::Opcode::LSet, r, v->var);
         }
         reg.free(r);
+        if (r == 0) InstEmitter::emit(result, runtime::Opcode::GetNull, uint8_t{0});
         break;
     }
 
-    case mir::MirNodeKind::ArrStore: {
-        const auto n = reinterpret_cast<mir::MirArrStore*>(node);
-        const auto ra = asm_mir_expr(result, n->target.get());
-        const auto ri = asm_mir_expr(result, n->index.get());
-        const auto rv = asm_mir_expr(result, n->value.get());
-        InstEmitter::emit(result, runtime::Opcode::ArrStore, ra, ri, rv);
-        reg.free(ra);
-        reg.free(ri);
-        reg.free(rv);
-        break;
-    }
-
-    case mir::MirNodeKind::TupleStore: {
-        const auto n = reinterpret_cast<mir::MirTupleStore*>(node);
-        const auto rt = asm_mir_expr(result, n->target.get());
-        const auto rv = asm_mir_expr(result, n->value.get());
-        InstEmitter::emit(result, runtime::Opcode::TupleSet, rt, n->index, rv);
-        reg.free(rt);
-        reg.free(rv);
+    case mir::MirNodeKind::PathStore: {
+        const auto& n = *static_cast<mir::MirPathStore*>(node);
+        const auto root = find_var(n.root);
+        if (!root || (*root)->kind != Val::Kind::Var) {
+            throw_error(ErrorType::Generate, "array path root is not a local variable", 0, 0);
+            break;
+        }
+        const auto root_local = (*root)->var;
+        if (n.indices.size() > UINT8_MAX) {
+            throw_error(ErrorType::Generate, "too many array path indices", 0, 0);
+            break;
+        }
+        const auto first_local = next_local_var;
+        const auto value_reg = asm_mir_expr(result, n.value.get());
+        const auto value_local = alloc_local();
+        InstEmitter::emit(result, runtime::Opcode::LSet, value_reg, value_local);
+        reg.free(value_reg);
+        const auto staged = stage_values(result, n.indices);
+        InstEmitter::emit(result, runtime::Opcode::LGet, uint8_t{0}, value_local);
+        InstEmitter::emit(result, runtime::Opcode::PathStore, root_local,
+                          static_cast<uint8_t>(n.indices.size()), uint8_t{0});
+        InstEmitter::emit(result, runtime::Opcode::GetNull, uint8_t{0});
+        InstEmitter::emit(result, runtime::Opcode::LSet, uint8_t{0}, value_local);
+        finish_values(result, staged);
+        next_local_var = first_local;
         break;
     }
 
@@ -811,7 +1241,7 @@ void Assembler::asm_mir_node(InstEmitter::InstSeq& result, mir::MirNode* node) n
 }
 
 
-std::vector<uint8_t> Assembler::asm_func(mir::MirFuncDefine* def) noexcept {
+std::vector<uint8_t> Assembler::asm_func(mir::MirFuncDefine* def) {
     vals.clear();
     reg = RegAllocator{};
     label_positions.clear();
@@ -821,30 +1251,30 @@ std::vector<uint8_t> Assembler::asm_func(mir::MirFuncDefine* def) noexcept {
     InstEmitter::InstSeq insts;
     insts.reserve(128);
 
-    for (size_t i = 0; i < def->params.size(); ++i) {
-        vals[def->params[i]] = Val(static_cast<uint8_t>(i));
-        if (next_local_var <= i) next_local_var = static_cast<uint8_t>(i + 1);
+    if (def->params.size() > UINT8_MAX) {
+        throw_error(ErrorType::Generate, "too many function parameters", 0, 0);
+        return {};
+    }
+    for (const auto& param : def->params) {
+        vals[param] = Val(alloc_local());
+    }
+    const auto* signature = static_cast<const FunctionType*>(def->signature.get());
+    for (size_t i = 0; i < signature->params_ty.size(); ++i) {
+        InstEmitter::emit(insts, runtime::Opcode::LGet, uint8_t{0}, static_cast<uint8_t>(i));
+        InstEmitter::emit(insts, runtime::Opcode::CheckContract, uint8_t{0},
+            write_cp_contract(signature->params_ty[i].get()));
     }
 
     for (auto& n : def->body) {
         asm_mir_node(insts, n.get());
-    }
-
-    const auto terminal = !insts.empty() &&
-        (insts.back().bytes[0] == static_cast<uint8_t>(runtime::Opcode::Ret) ||
-         insts.back().bytes[0] == static_cast<uint8_t>(runtime::Opcode::Raise));
-    if (!terminal) {
-        InstEmitter::emit(insts, runtime::Opcode::Ret);
+        if (errd) return {};
     }
 
     std::vector<uint8_t> code;
-    code.reserve(insts.size() * 4);
-    for (const auto&[bytes] : insts) {
-        code.push_back(bytes[0]);
-        code.push_back(bytes[1]);
-        code.push_back(bytes[2]);
-        code.push_back(bytes[3]);
-    }
+    code.reserve((insts.size() + 1) * 4);
+    const auto terminal = write_instructions(code, insts);
+    if (terminal != runtime::Opcode::Ret && terminal != runtime::Opcode::Raise)
+        code.insert(code.end(), {static_cast<uint8_t>(runtime::Opcode::Ret), 0, 0, 0});
 
     resolve_fixups(code);
 
@@ -869,6 +1299,7 @@ void Assembler::resolve_fixups(std::vector<uint8_t>& code) noexcept {
             break;
         case runtime::Opcode::IfTrue:
         case runtime::Opcode::IfFalse:
+        case runtime::Opcode::CountNext:
             // offset at bytes 2-3 (byte 1 is the register)
             code[inst_pos + 2] = static_cast<uint8_t>(offset & 0xFF);
             code[inst_pos + 3] = static_cast<uint8_t>((offset >> 8) & 0xFF);
@@ -887,7 +1318,7 @@ std::shared_ptr<ModuleType> Assembler::get_module_type(const size_t idx) noexcep
 }
 
 
-std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
+std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) {
     std::vector<uint8_t> result;
     result.reserve(512);
 
@@ -896,14 +1327,17 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
 
     struct CompiledFunc {
         std::string name;
+        uint8_t arity;
+        uint16_t callable_contract;
         std::vector<uint8_t> code;
     };
     std::vector<CompiledFunc> compiled_funcs;
 
     struct EncodeNativeFunc {
         std::string name;
-        std::vector<runtime::ValueKind> arg_ty;
-        runtime::ValueKind ret_ty;
+        std::vector<runtime::NativeAbiKind> arg_ty;
+        runtime::NativeAbiKind ret_ty;
+        std::vector<uint16_t> contracts;
     };
     static auto encoder_native = [](EncodeNativeFunc& n) -> std::vector<uint8_t> {
         std::vector<uint8_t> n_re;
@@ -911,9 +1345,12 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
         n_re.insert(n_re.end(), n.name.begin(), n.name.end());
         n_re.push_back(0);
         n_re.push_back(static_cast<uint8_t>(n.arg_ty.size()));
-        auto* arg_ty_ref = reinterpret_cast<std::vector<uint8_t>*>(&n.arg_ty);
-        n_re.insert(n_re.end(), arg_ty_ref->begin(), arg_ty_ref->end());
+        for (const auto kind : n.arg_ty) n_re.push_back(static_cast<uint8_t>(kind));
         n_re.push_back(static_cast<uint8_t>(n.ret_ty));
+        for (const auto index : n.contracts) {
+            n_re.push_back(static_cast<uint8_t>(index));
+            n_re.push_back(static_cast<uint8_t>(index >> 8));
+        }
         return n_re;
     };
     std::vector<EncodeNativeFunc> encode_native_funcs;
@@ -922,6 +1359,11 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
     native_funcs.clear();
     cp.clear();
     imports.clear();
+    contracts.clear();
+    native_contracts.clear();
+    contract_declarations.clear();
+    for (const auto& declaration : mod->contract_declarations)
+        contract_declarations.emplace(declaration->qualified_name, declaration);
     cp_cnt = 0;
     size_t native_func_idx = 0;
     size_t func_idx = 0;
@@ -937,15 +1379,25 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
         if (node->kind == mir::MirNodeKind::Func) {
             const auto* f = reinterpret_cast<mir::MirFuncDefine*>(node.get());
             funcs[f->name] = func_idx++;
-            compiled_funcs.push_back({.name = f->name, .code = std::vector<uint8_t>{}});
+            compiled_funcs.push_back({.name = f->name,
+                .arity = static_cast<uint8_t>(f->params.size()),
+                .callable_contract = write_cp_contract(f->signature.get()),
+                .code = std::vector<uint8_t>{}});
         } else if (node->kind == mir::MirNodeKind::NativeFunc) {
             const auto* f = reinterpret_cast<mir::MirNativeFuncDefine*>(node.get());
             native_funcs[f->name] = native_func_idx++;
-            encode_native_funcs.push_back({.name = f->symbol, .arg_ty = f->params, .ret_ty = f->ret_ty});
+            EncodeNativeFunc encoded{.name = f->symbol, .arg_ty = f->params,
+                .ret_ty = f->ret_ty, .contracts = {}};
+            for (size_t i = 0; i < f->params.size(); ++i)
+                encoded.contracts.push_back(write_cp_contract(
+                    i < f->param_contracts.size() ? f->param_contracts[i].get() : nullptr, true));
+            encoded.contracts.push_back(write_cp_contract(f->return_contract.get(), true));
+            encode_native_funcs.push_back(std::move(encoded));
         }
         else {
             top_level_nodes.push_back(node);
         }
+        if (errd) return {};
     }
 
     vals.clear();
@@ -957,28 +1409,23 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
     InstEmitter::InstSeq entry_insts;
     for (auto& n : top_level_nodes) {
         asm_mir_node(entry_insts, n.get());
+        if (errd) return {};
     }
-    if (entry_insts.empty() || entry_insts.back().bytes[0] != static_cast<uint8_t>(runtime::Opcode::Ret)) {
-        InstEmitter::emit(entry_insts, runtime::Opcode::Halt);
-    }
-
     std::vector<uint8_t> entry_code;
-    entry_code.reserve(entry_insts.size() * 4);
-    for (auto& w : entry_insts) {
-        entry_code.push_back(w.bytes[0]);
-        entry_code.push_back(w.bytes[1]);
-        entry_code.push_back(w.bytes[2]);
-        entry_code.push_back(w.bytes[3]);
-    }
+    entry_code.reserve((entry_insts.size() + 1) * 4);
+    if (write_instructions(entry_code, entry_insts) != runtime::Opcode::Ret)
+        entry_code.insert(entry_code.end(), {static_cast<uint8_t>(runtime::Opcode::Halt), 0, 0, 0});
     resolve_fixups(entry_code);
 
-    for (auto&[name, code] : compiled_funcs) {
+    for (auto&[name, arity, callable_contract, code] : compiled_funcs) {
         for (auto& node : mod->nodes) {
             if (node->kind == mir::MirNodeKind::Func) {
                 if (auto* f = reinterpret_cast<mir::MirFuncDefine*>(node.get());
                     f->name == name) {
 
-                    code = asm_func(f);
+                    auto func_code = asm_func(f);
+                    if (errd) return {};
+                    code = std::move(func_code);
                     break;
                 }
             }
@@ -986,12 +1433,15 @@ std::vector<uint8_t> Assembler::asm_module(mir::MirModule* mod) noexcept {
     }
 
     std::vector<uint8_t> func_section;
-    for (auto&[name, code] : compiled_funcs) {
+    for (auto&[name, arity, callable_contract, code] : compiled_funcs) {
         const auto func_len = static_cast<uint32_t>(code.size());
         func_section.push_back(static_cast<uint8_t>(func_len & 0xFF));
         func_section.push_back(static_cast<uint8_t>((func_len >> 8) & 0xFF));
         func_section.push_back(static_cast<uint8_t>((func_len >> 16) & 0xFF));
         func_section.push_back(static_cast<uint8_t>((func_len >> 24) & 0xFF));
+        func_section.push_back(arity);
+        func_section.push_back(static_cast<uint8_t>(callable_contract));
+        func_section.push_back(static_cast<uint8_t>(callable_contract >> 8));
         func_section.insert(func_section.end(), code.begin(), code.end());
     }
 

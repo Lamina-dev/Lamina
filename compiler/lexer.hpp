@@ -17,7 +17,7 @@ enum class TokenType {
 
     LPAREN, RPAREN, LBRACK, RBRACK, LBRACE, RBRACE,
 
-    EQ, NE, LT, GT, LE, GE, PIPE, BAR, AMP, ARROW, DOUBLE_ARROW,
+    EQ, EQUIVALENT, NE, LT, GT, LE, GE, PIPE, BAR, AMP, ARROW, DOUBLE_ARROW,
 
     NUM_LITERAL, STRING_LITERAL, TRUE_LITERAL, FALSE_LITERAL, NULL_LITERAL, IDENTIFIER,
 
@@ -63,6 +63,7 @@ inline std::string to_string(const TokenType& type) {
         case TokenType::OPER_DIV: return "OPER_DIV";
         case TokenType::OPER_MOD: return "OPER_MOD";
         case TokenType::EQ: return "EQ";
+        case TokenType::EQUIVALENT: return "EQUIVALENT";
         case TokenType::GE: return "GE";
         case TokenType::GT: return "GT";
         case TokenType::LE: return "LE";
@@ -103,7 +104,7 @@ class LM_API Lexer {
     size_t pos{0}, line{1}, col{1};
     std::string& content, filename;
 
-    Token next();
+    Token next(bool after_dot = false);
     void advance();
     [[nodiscard]] bool valid_pos() const;
     void advance_and_newline();

@@ -1,0 +1,31 @@
+import std
+
+func optional(value num?) -> num? {
+    value
+}
+
+func optional_length(value real<m>?) -> real<m>? {
+    value
+}
+
+let numeric num? = null
+let integer int? = null
+let rational frac? = null
+let real_value real? = null
+let complex_value complex? = null
+let length num<m>? = null
+let present real<m>? = 2<m>
+let nested array<num<m>?>? = null
+let pair (num, int)? = null
+
+std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+    if numeric == null { "ok" } else { "bad" },
+    if integer == null { "ok" } else { "bad" },
+    if rational == null { "ok" } else { "bad" },
+    if real_value == null { "ok" } else { "bad" },
+    if complex_value == null { "ok" } else { "bad" },
+    if length == null { "ok" } else { "bad" },
+    if optional(null) == null { "ok" } else { "bad" },
+    if optional_length(present) != null { "ok" } else { "bad" },
+    if nested == null { "ok" } else { "bad" },
+    if pair == null { "ok" } else { "bad" })

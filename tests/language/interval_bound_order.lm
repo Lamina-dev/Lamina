@@ -1,2 +1,23 @@
 import std
-std.interval_closed(true, false)
+import std.mathematics_error
+
+sym x
+match std.cas.raw.interval(x, 1, true, true) {
+    Result.Ok(value) => {
+        if !std.cas.same_structure(std.cas.free_variables(value)[0], x) {
+            raise("symbolic interval lost its endpoint")
+        }
+        match (0 in value) === (0 == 0) {
+            std.cas.Unknown => std.printf("unknown|"),
+            _ => std.printf("unexpected|")
+        }
+    },
+    Result.Err(_) => std.printf("unexpected|")
+}
+match std.cas.raw.interval(I, 1, true, true) {
+    Result.Ok(_) => std.printf("unexpected"),
+    Result.Err(error) => match mathematics_error.code(error) {
+        mathematics_error.DomainError => std.printf("complex"),
+        _ => std.printf("unexpected")
+    }
+}

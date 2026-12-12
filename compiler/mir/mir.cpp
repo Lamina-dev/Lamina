@@ -11,7 +11,8 @@ MirExpr::MirExpr(const MirExprKind kind) noexcept : kind(kind) {}
 MirLiteralExpr::MirLiteralExpr(MirLiteralKind kind, std::string data) noexcept
     : MirExpr(MirExprKind::Literal), literal_kind(kind), data(std::move(data)) {}
 
-MirRefExpr::MirRefExpr(std::string name, bool is_temp) noexcept : MirExpr(MirExprKind::Ref), is_temp(is_temp), name(std::move(name)) {}
+MirRefExpr::MirRefExpr(std::string name, bool is_temp) noexcept
+    : MirExpr(MirExprKind::Ref), is_temp(is_temp), name(std::move(name)) {}
 MirTempAssign::MirTempAssign(std::string name, std::shared_ptr<MirExpr> expr) noexcept
     : MirNode(MirNodeKind::TempAssign), name(std::move(name)), expr(std::move(expr)) {}
 MirExprNode::MirExprNode(std::shared_ptr<MirExpr> expr) noexcept : MirNode(MirNodeKind::Expr), expr(std::move(expr)) {}
@@ -24,18 +25,23 @@ MirArrLoadExpr::MirArrLoadExpr(std::shared_ptr<MirExpr> target, std::shared_ptr<
 MirTupleGetExpr::MirTupleGetExpr(std::shared_ptr<MirExpr> target, const uint8_t index) noexcept
     : MirOperateExpr(runtime::Opcode::TupleGet), target(std::move(target)), index(index) {}
 
-MirArrStore::MirArrStore(std::shared_ptr<MirExpr> target, std::shared_ptr<MirExpr> index, std::shared_ptr<MirExpr> value) noexcept
-    : MirNode(MirNodeKind::ArrStore), target(std::move(target)), index(std::move(index)), value(std::move(value)) {}
+MirPathStore::MirPathStore(std::string root, std::vector<std::shared_ptr<MirExpr>> indices,
+                           std::shared_ptr<MirExpr> value) noexcept
+    : MirNode(MirNodeKind::PathStore), root(std::move(root)),
+      indices(std::move(indices)), value(std::move(value)) {}
 
-MirTupleStore::MirTupleStore(std::shared_ptr<MirExpr> target, const uint8_t index, std::shared_ptr<MirExpr> value) noexcept
-    : MirNode(MirNodeKind::TupleStore), target(std::move(target)), index(index), value(std::move(value)) {}
+MirFuncDefine::MirFuncDefine(std::string name, std::vector<std::string> params,
+    std::vector<std::shared_ptr<MirNode>> body, std::shared_ptr<Type> signature) noexcept
+    : MirNode(MirNodeKind::Func), name(std::move(name)), params(std::move(params)),
+      body(std::move(body)), signature(std::move(signature)) {}
 
-MirFuncDefine::MirFuncDefine(std::string name, std::vector<std::string> params, std::vector<std::shared_ptr<MirNode> > body) noexcept :
-    MirNode(MirNodeKind::Func), name(std::move(name)), params(std::move(params)), body(std::move(body)) {}
-
-MirNativeFuncDefine::MirNativeFuncDefine(std::string name, std::string symbol, std::vector<runtime::ValueKind> params, const runtime::ValueKind ret_ty) noexcept
-    : MirNode(MirNodeKind::NativeFunc), name(std::move(name)), symbol(std::move(symbol)), params(std::move(params)), ret_ty(ret_ty) {
-}
+MirNativeFuncDefine::MirNativeFuncDefine(std::string name, std::string symbol,
+    std::vector<runtime::NativeAbiKind> params, const runtime::NativeAbiKind ret_ty,
+    std::vector<std::shared_ptr<Type>> param_contracts,
+    std::shared_ptr<Type> return_contract) noexcept
+    : MirNode(MirNodeKind::NativeFunc), name(std::move(name)), symbol(std::move(symbol)),
+      params(std::move(params)), ret_ty(ret_ty), param_contracts(std::move(param_contracts)),
+      return_contract(std::move(return_contract)) {}
 
 MirOperateExpr::MirOperateExpr(const runtime::Opcode::Opcode opcode, MirOperateKind kind) noexcept
     : MirExpr(MirExprKind::Operate), opcode(opcode), operate_kind(kind) {}
@@ -47,34 +53,39 @@ MirNewExpr::MirNewExpr(std::shared_ptr<MirExpr> expr) noexcept
 
 MirHaltExpr::MirHaltExpr() noexcept : MirOperateExpr(runtime::Opcode::Opcode::Halt) {}
 
-MirIAddExpr::MirIAddExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-   : MirOperateExpr(runtime::Opcode::Opcode::IAdd), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirISubExpr::MirISubExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-   : MirOperateExpr(runtime::Opcode::Opcode::ISub), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirIMulExpr::MirIMulExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-   : MirOperateExpr(runtime::Opcode::Opcode::IMul), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirIDivExpr::MirIDivExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::IDiv), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirIModExpr::MirIModExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-   : MirOperateExpr(runtime::Opcode::Opcode::IMod), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirIPowExpr::MirIPowExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::IPow), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirSetBinaryExpr::MirSetBinaryExpr(const runtime::Opcode::Opcode opcode,
-                                   std::shared_ptr<MirExpr> lhs,
-                                   std::shared_ptr<MirExpr> rhs) noexcept
+MirBinaryExpr::MirBinaryExpr(const runtime::Opcode::Opcode opcode,
+                             std::shared_ptr<MirExpr> lhs,
+                             std::shared_ptr<MirExpr> rhs) noexcept
     : MirOperateExpr(opcode), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
 
-MirINegExpr::MirINegExpr(std::shared_ptr<MirExpr> e) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::INeg), e(std::move(e)) {}
+MirUnaryExpr::MirUnaryExpr(const runtime::Opcode::Opcode opcode,
+                           std::shared_ptr<MirExpr> expr, const uint8_t parameter) noexcept
+    : MirOperateExpr(opcode), expr(std::move(expr)), parameter(parameter) {}
+MirCheckContractExpr::MirCheckContractExpr(std::shared_ptr<MirExpr> expr,
+                                           std::shared_ptr<Type> type) noexcept
+    : MirOperateExpr(runtime::Opcode::CheckContract), expr(std::move(expr)),
+      type(std::move(type)) {}
+
+MirDeclareTypeExpr::MirDeclareTypeExpr(std::shared_ptr<MirExpr> expr,
+                                     std::shared_ptr<Type> type) noexcept
+    : MirCheckContractExpr(std::move(expr), std::move(type)) {
+    opcode = runtime::Opcode::DeclareType;
+}
+
+MirConvertNumericExpr::MirConvertNumericExpr(std::shared_ptr<MirExpr> expr,
+    std::shared_ptr<Type> source, std::shared_ptr<Type> target) noexcept
+    : MirOperateExpr(runtime::Opcode::ConvertNumericContract), expr(std::move(expr)),
+      source(std::move(source)), target(std::move(target)) {}
+
+MirCountNextExpr::MirCountNextExpr(std::string counter, std::string label) noexcept
+    : MirOperateExpr(runtime::Opcode::CountNext), counter(std::move(counter)),
+      label(std::move(label)) {}
 
 MirCallExpr::MirCallExpr(std::shared_ptr<MirRefExpr> func,
-    std::vector<std::shared_ptr<MirRefExpr>> args) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::Call), func(std::move(func)), args(std::move(args)) {}
+    std::vector<std::shared_ptr<MirRefExpr>> args, const bool variadic,
+    std::vector<runtime::NativeAbiKind> argument_kinds) noexcept
+    : MirOperateExpr(variadic ? runtime::Opcode::CallVariadic : runtime::Opcode::Call),
+      func(std::move(func)), args(std::move(args)), argument_kinds(std::move(argument_kinds)) {}
 
 MirCallFastExpr::MirCallFastExpr(std::string name, std::vector<std::shared_ptr<MirRefExpr>> args) noexcept
     : MirOperateExpr(runtime::Opcode::Opcode::CallFast), name(std::move(name)), args(std::move(args)) {}
@@ -92,36 +103,6 @@ MirRaiseExpr::MirRaiseExpr(std::shared_ptr<MirExpr> value) noexcept
 MirGotoExpr::MirGotoExpr(std::string label) noexcept
     : MirOperateExpr(runtime::Opcode::Opcode::Goto), label(std::move(label)) {}
 
-MirICmpEqExpr::MirICmpEqExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpEq), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirICmpNeExpr::MirICmpNeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpNe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirICmpLtExpr::MirICmpLtExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpLt), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirICmpLeExpr::MirICmpLeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpLe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirICmpGtExpr::MirICmpGtExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpGt), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirICmpGeExpr::MirICmpGeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::ICmpGe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFCmpEqExpr::MirFCmpEqExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpEq), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirFCmpNeExpr::MirFCmpNeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpNe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirFCmpLtExpr::MirFCmpLtExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpLt), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirFCmpLeExpr::MirFCmpLeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpLe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirFCmpGtExpr::MirFCmpGtExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpGt), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirFCmpGeExpr::MirFCmpGeExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FCmpGe), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
 
 MirLabel::MirLabel(std::string name) noexcept
     : MirNode(MirNodeKind::Label), name(std::move(name)) {}
@@ -132,28 +113,6 @@ MirIfTrueExpr::MirIfTrueExpr(std::shared_ptr<MirExpr> cond, std::string label) n
 MirIfFalseExpr::MirIfFalseExpr(std::shared_ptr<MirExpr> cond, std::string label) noexcept
     : MirOperateExpr(runtime::Opcode::Opcode::IfFalse), cond(std::move(cond)), label(std::move(label)) {}
 
-MirFAddExpr::MirFAddExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FAdd), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFSubExpr::MirFSubExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FSub), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFMulExpr::MirFMulExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FMul), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFDivExpr::MirFDivExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FDiv), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFModExpr::MirFModExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FMod), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-
-MirFNegExpr::MirFNegExpr(std::shared_ptr<MirExpr> e) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::FNeg), e(std::move(e)) {}
-
-MirCmpAndExpr::MirCmpAndExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::And), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
-MirCmpOrExpr::MirCmpOrExpr(std::shared_ptr<MirExpr> lhs, std::shared_ptr<MirExpr> rhs) noexcept
-    : MirOperateExpr(runtime::Opcode::Opcode::Or), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
 
 MirGetModuleExpr::MirGetModuleExpr(std::string name) noexcept : MirOperateExpr(runtime::Opcode::GetModule), name(std::move(name)) {}
 
@@ -162,9 +121,11 @@ MirArrayExpr::MirArrayExpr(const bool is_constant,
     : MirExpr(MirExprKind::Array), is_constant(is_constant), elements(std::move(elements)) {}
 
 MirAdtNewExpr::MirAdtNewExpr(std::string type_name, std::string constructor,
-                             std::vector<std::shared_ptr<MirRefExpr>> fields) noexcept
+                             std::vector<std::shared_ptr<MirRefExpr>> fields,
+                             std::vector<std::shared_ptr<Type>> argument_contracts) noexcept
     : MirOperateExpr(runtime::Opcode::AdtNew), type_name(std::move(type_name)),
-      constructor(std::move(constructor)), fields(std::move(fields)) {}
+      constructor(std::move(constructor)), fields(std::move(fields)),
+      argument_contracts(std::move(argument_contracts)) {}
 
 MirAdtIsExpr::MirAdtIsExpr(std::shared_ptr<MirExpr> value,
                            std::string type_name,
@@ -178,9 +139,11 @@ MirAdtGetExpr::MirAdtGetExpr(std::shared_ptr<MirExpr> value, const uint8_t index
 MirLiteralNewExpr::MirLiteralNewExpr(const LiteralPayloadNode::Kind literal_kind,
                                      std::vector<std::shared_ptr<MirRefExpr>> elements,
                                      const bool lower_closed,
-                                     const bool upper_closed) noexcept
+                                     const bool upper_closed,
+                                     const bool generic_set) noexcept
     : MirOperateExpr(runtime::Opcode::LiteralNew), literal_kind(literal_kind),
-      elements(std::move(elements)), lower_closed(lower_closed), upper_closed(upper_closed) {}
+      elements(std::move(elements)), lower_closed(lower_closed), upper_closed(upper_closed),
+      generic_set(generic_set) {}
 
 MirContainsExpr::MirContainsExpr(std::shared_ptr<MirExpr> element,
                                  std::shared_ptr<MirExpr> container,

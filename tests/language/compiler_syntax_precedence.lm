@@ -1,0 +1,29 @@
+import std
+
+func add(left num, right num) -> num {
+    left + right
+}
+
+func invert(value bool) -> bool {
+    not value
+}
+
+let pair = ((2, 3), (4, 5))
+let binding = 2 |> add(3) => 7
+let bound = if std.cas.substitute(5 as num, binding) == 7 { "ok" } else { "bad" }
+
+std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+    if -2^2 == -4 { "ok" } else { "bad" },
+    if 2^-3 == 1/8 { "ok" } else { "bad" },
+    if 2^3^2 == 512 { "ok" } else { "bad" },
+    if 2^-2^2 == 1/16 { "ok" } else { "bad" },
+    if (-2)^2 == 4 { "ok" } else { "bad" },
+    if 2 * -2^2 == -8 { "ok" } else { "bad" },
+    if true or false and false { "ok" } else { "bad" },
+    if false == true in {true, false} { "ok" } else { "bad" },
+    if 1 + 3 as int == 4 { "ok" } else { "bad" },
+    if (true == false) == false { "ok" } else { "bad" },
+    if true == (false == false) { "ok" } else { "bad" },
+    if pair.1.2^2 == 9 { "ok" } else { "bad" },
+    if true or false |> invert { "bad" } else { "ok" },
+    bound)

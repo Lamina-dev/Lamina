@@ -10,6 +10,35 @@ using namespace lmx;
 
 TypePool lmx::type_pool;
 
+bool lmx::static_module_reference(const ExprNode* expression) noexcept {
+    if (!expression || !expression->type || expression->type->kind != TypeKind::Module) return false;
+    if (expression->kind == ASTKind::Identifier) return true;
+    return expression->kind == ASTKind::DotExpr &&
+        static_module_reference(static_cast<const DotExprNode*>(expression)->expr.get());
+}
+
+bool lmx::numeric_conversion_required(const Type* source, const Type* target) noexcept {
+    if (source->kind == TypeKind::Numeric && target->kind == TypeKind::Numeric)
+        return !lmcas::same_structure(
+            static_cast<const NumericType*>(source)->unit.value.scale_to_base(),
+            static_cast<const NumericType*>(target)->unit.value.scale_to_base());
+    if (target->kind == TypeKind::Nullable) {
+        const auto* child = static_cast<const NullableType*>(target)->value_type.get();
+        return numeric_conversion_required(source->kind == TypeKind::Nullable
+            ? static_cast<const NullableType*>(source)->value_type.get() : source, child);
+    }
+    if (source->kind == TypeKind::Array && target->kind == TypeKind::Array)
+        return numeric_conversion_required(static_cast<const ArrayType*>(source)->type.get(),
+                                           static_cast<const ArrayType*>(target)->type.get());
+    if (source->kind == TypeKind::Tuple && target->kind == TypeKind::Tuple) {
+        const auto& from = static_cast<const TupleType*>(source)->tys;
+        const auto& to = static_cast<const TupleType*>(target)->tys;
+        for (size_t i = 0; i < from.size() && i < to.size(); ++i)
+            if (numeric_conversion_required(from[i].get(), to[i].get())) return true;
+    }
+    return false;
+}
+
 std::shared_ptr<Type> TypePool::basic(const runtime::ValueKind v) noexcept {
     for (const auto& t : types)
         if (t->kind == TypeKind::Basic && static_cast<BasicType*>(t.get())->type == v) return t;
@@ -18,26 +47,45 @@ std::shared_ptr<Type> TypePool::basic(const runtime::ValueKind v) noexcept {
     return ty;
 }
 
-std::shared_ptr<Type> TypePool::dimensioned(UnitSpec syntax) noexcept {
+std::shared_ptr<Type> TypePool::numeric(runtime::NumericConstraint constraint) noexcept {
     for (const auto& type : types) {
-        if (type->kind != TypeKind::Dimensioned) continue;
-        const auto* dimensioned = static_cast<const DimensionedType*>(type.get());
-        if (!dimensioned->resolved && dimensioned->syntax.to_string() == syntax.to_string()) return type;
+        if (type->kind != TypeKind::Numeric) continue;
+        const auto* numeric = static_cast<const NumericType*>(type.get());
+        if (!numeric->has_unit && numeric->constraint == constraint) return type;
     }
-    auto type = std::shared_ptr<Type>(new DimensionedType(std::move(syntax)));
+    auto type = std::shared_ptr<Type>(new NumericType(constraint));
     types.push_back(type);
     return type;
 }
 
-std::shared_ptr<Type> TypePool::dimensioned(UnitDefinition unit) noexcept {
+std::shared_ptr<Type> TypePool::numeric(UnitSpec syntax, runtime::NumericConstraint constraint) noexcept {
     for (const auto& type : types) {
-        if (type->kind != TypeKind::Dimensioned) continue;
-        const auto* dimensioned = static_cast<const DimensionedType*>(type.get());
-        if (dimensioned->resolved &&
-            dimensioned->unit.dimension == unit.dimension &&
-            dimensioned->unit.scale_to_base == unit.scale_to_base) return type;
+        if (type->kind != TypeKind::Numeric) continue;
+        const auto* numeric = static_cast<const NumericType*>(type.get());
+        if (numeric->has_unit && !numeric->resolved && numeric->constraint == constraint &&
+            numeric->syntax.to_string() == syntax.to_string()) return type;
     }
-    auto type = std::shared_ptr<Type>(new DimensionedType(std::move(unit)));
+    auto type = std::shared_ptr<Type>(new NumericType(std::move(syntax), constraint));
+    types.push_back(type);
+    return type;
+}
+
+std::shared_ptr<Type> TypePool::numeric(UnitDefinition unit, runtime::NumericConstraint constraint) noexcept {
+    for (const auto& type : types) {
+        if (type->kind != TypeKind::Numeric) continue;
+        const auto* numeric = static_cast<const NumericType*>(type.get());
+        if (numeric->has_unit && numeric->resolved && numeric->constraint == constraint &&
+            numeric->unit == unit) return type;
+    }
+    auto type = std::shared_ptr<Type>(new NumericType(std::move(unit), constraint));
+    types.push_back(type);
+    return type;
+}
+
+std::shared_ptr<Type> TypePool::equivalence() noexcept {
+    for (const auto& type : types)
+        if (type->kind == TypeKind::Equivalence) return type;
+    auto type = std::make_shared<EquivalenceType>();
     types.push_back(type);
     return type;
 }
@@ -61,34 +109,42 @@ std::shared_ptr<Type> TypePool::array(const std::shared_ptr<Type>& type) noexcep
 }
 
 std::shared_ptr<Type> TypePool::function(std::vector<std::shared_ptr<Type>> params,
-                                         std::shared_ptr<Type> ret) noexcept {
+                                         std::shared_ptr<Type> ret, bool dynamic_arity,
+                                         std::vector<std::string> parameter_names) noexcept {
     for (const auto& t : types)
         if (t->kind == TypeKind::Function) {
             const auto* f = static_cast<FunctionType*>(t.get());
-            if (!f->ret_ty->equals(ret.get()) || f->params_ty.size() != params.size()) continue;
+            if (f->dynamic_arity != dynamic_arity || !f->ret_ty->equals(ret.get()) ||
+                f->params_ty.size() != params.size() || f->parameter_names != parameter_names) continue;
             bool ok = true;
             for (size_t i = 0; i < params.size(); i++)
                 if (!f->params_ty[i]->equals(params[i].get())) { ok = false; break; }
             if (ok) return t;
         }
-    auto ty = std::shared_ptr<Type>(new FunctionType(std::move(params), std::move(ret)));
+    auto ty = std::shared_ptr<Type>(new FunctionType(std::move(params), std::move(ret),
+        dynamic_arity, std::move(parameter_names)));
     types.push_back(ty);
     return ty;
 }
 
 std::shared_ptr<Type> TypePool::native_function(std::vector<std::shared_ptr<Type>> params,
                                                 std::shared_ptr<Type> ret,
-                                                std::string name) noexcept {
+                                                std::string name,
+                                                std::vector<std::string> parameter_names,
+                                                KernelNativeTask kernel_task) noexcept {
     for (const auto& t : types)
         if (t->kind == TypeKind::NativeFunction) {
             const auto* f = static_cast<NativeFunctionType*>(t.get());
-            if (f->name != name || !f->ret_ty->equals(ret.get()) || f->params_ty.size() != params.size()) continue;
+            if (f->name != name || !f->ret_ty->equals(ret.get()) ||
+                f->params_ty.size() != params.size() || f->parameter_names != parameter_names ||
+                f->kernel_task != kernel_task) continue;
             bool ok = true;
             for (size_t i = 0; i < params.size(); i++)
                 if (!f->params_ty[i]->equals(params[i].get())) { ok = false; break; }
             if (ok) return t;
         }
-    auto ty = std::shared_ptr<Type>(new NativeFunctionType(std::move(params), std::move(ret), std::move(name)));
+    auto ty = std::shared_ptr<Type>(new NativeFunctionType(std::move(params), std::move(ret),
+        std::move(name), std::move(parameter_names), kernel_task));
     types.push_back(ty);
     return ty;
 }
@@ -162,6 +218,12 @@ std::shared_ptr<Type> TypePool::unknown() noexcept {
     types.push_back(ty);
     return ty;
 }
+std::shared_ptr<Type> TypePool::erased_value() noexcept {
+    for (const auto& t : types) if (t->kind == TypeKind::ErasedValue) return t;
+    auto ty = std::shared_ptr<Type>(new ErasedValueType());
+    types.push_back(ty);
+    return ty;
+}
 std::shared_ptr<Type> TypePool::never() noexcept {
     for (const auto& t : types) if (t->kind == TypeKind::Never) return t;
     auto ty = std::shared_ptr<Type>(new NeverType());
@@ -208,13 +270,14 @@ bool BasicType::equals(Type *other) const noexcept {
     return true;
 }
 
-bool DimensionedType::equals(Type* other) const noexcept {
-    if (!other || other->kind != TypeKind::Dimensioned) return false;
-    const auto* dimensioned = static_cast<const DimensionedType*>(other);
-    if (resolved != dimensioned->resolved) return false;
-    if (!resolved) return syntax.to_string() == dimensioned->syntax.to_string();
-    return unit.dimension == dimensioned->unit.dimension &&
-           unit.scale_to_base == dimensioned->unit.scale_to_base;
+bool NumericType::equals(Type* other) const noexcept {
+    if (!other || other->kind != TypeKind::Numeric) return false;
+    const auto* numeric = static_cast<const NumericType*>(other);
+    if (constraint != numeric->constraint || has_unit != numeric->has_unit) return false;
+    if (!has_unit) return true;
+    if (resolved != numeric->resolved) return false;
+    if (!resolved) return syntax.to_string() == numeric->syntax.to_string();
+    return unit == numeric->unit;
 }
 
 bool ArrayType::equals(Type *other) const noexcept {
@@ -228,6 +291,9 @@ bool ArrayType::equals(Type *other) const noexcept {
 bool UnknownType::equals(Type*) const noexcept {
     return false;
 }
+bool ErasedValueType::equals(Type *other) const noexcept {
+    return other && other->kind == TypeKind::ErasedValue;
+}
 bool NeverType::equals(Type *other) const noexcept {
     return other && other->kind == TypeKind::Never;
 }
@@ -238,14 +304,19 @@ bool StringType::equals(Type *other) const noexcept {
     return true;
 }
 
-FunctionType::FunctionType(std::vector<std::shared_ptr<Type> > params_ty, std::shared_ptr<Type> ret_ty) noexcept
-    : Type(TypeKind::Function), params_ty(std::move(params_ty)), ret_ty(std::move(ret_ty)) {
+FunctionType::FunctionType(std::vector<std::shared_ptr<Type>> params_ty,
+                           std::shared_ptr<Type> ret_ty, bool dynamic_arity,
+                           std::vector<std::string> parameter_names) noexcept
+    : Type(TypeKind::Function), params_ty(std::move(params_ty)),
+      parameter_names(std::move(parameter_names)), ret_ty(std::move(ret_ty)),
+      dynamic_arity(dynamic_arity) {
 }
 
 bool FunctionType::equals(Type *other) const noexcept {
     if (!other) return false;
     if (other->kind != this->kind) return false;
     const auto *o = reinterpret_cast<FunctionType *>(other);
+    if (dynamic_arity != o->dynamic_arity) return false;
     const auto params_len = params_ty.size();
     if (params_len != o->params_ty.size()) return false;
     for (size_t i = 0; i < params_len; i++) {
@@ -268,8 +339,12 @@ std::string Type::to_string(const Type* kind) noexcept {
     return ss.str();
 }
 
-NativeFunctionType::NativeFunctionType(std::vector<std::shared_ptr<Type>> params_ty, std::shared_ptr<Type> ret_ty, std::string name) noexcept
-    : Type(TypeKind::NativeFunction), params_ty(std::move(params_ty)), ret_ty(std::move(ret_ty)), name(std::move(name)) {
+NativeFunctionType::NativeFunctionType(std::vector<std::shared_ptr<Type>> params_ty,
+    std::shared_ptr<Type> ret_ty, std::string name, std::vector<std::string> parameter_names,
+    KernelNativeTask kernel_task) noexcept
+    : Type(TypeKind::NativeFunction), params_ty(std::move(params_ty)),
+      parameter_names(std::move(parameter_names)), ret_ty(std::move(ret_ty)), name(std::move(name)),
+      kernel_task(kernel_task) {
 }
 
 bool NativeFunctionType::equals(Type *other) const noexcept {
@@ -368,6 +443,8 @@ std::string BinaryNode::op_to_string(const Op op) noexcept {
         return "subset";
     case Op::Bind:
         return "=>";
+    case Op::Equivalent:
+        return "===";
     }
     return {};
 }
@@ -405,7 +482,8 @@ ExprsNode::ExprsNode(const size_t line, const size_t col, std::vector<std::share
 }
 
 LiteralNode::LiteralNode(const size_t line, const size_t col, std::string val, const Kind kind) noexcept
-    : ExprNode(ASTKind::Literal, line, col), val(std::move(val)), kind(kind) {
+    : ExprNode(ASTKind::Literal, line, col), val(std::move(val)), kind(kind),
+      end_line(line), end_col(col + this->val.size()) {
 }
 
 IdentifierNode::IdentifierNode(const size_t line, const size_t col, std::string id) noexcept
@@ -540,10 +618,15 @@ AssignStmtNode::AssignStmtNode(const size_t line, const size_t col,
 
 std::shared_ptr<FunctionType> FuncImplNode::make_type() noexcept {
     decltype(FunctionType::params_ty) params_ty;
-    for (auto &type: params->stmts | std::views::values) {
+    std::vector<std::string> names;
+    params_ty.reserve(params->stmts.size());
+    names.reserve(params->stmts.size());
+    for (const auto& [name, type] : params->stmts) {
         params_ty.push_back(type);
+        names.push_back(name);
     }
-    return std::reinterpret_pointer_cast<FunctionType>(type_pool.function(std::move(params_ty), return_type));
+    return std::reinterpret_pointer_cast<FunctionType>(
+        type_pool.function(std::move(params_ty), return_type, false, std::move(names)));
 }
 
 DotExprNode::DotExprNode(const size_t line, const size_t col, std::shared_ptr<ExprNode> expr, std::shared_ptr<IdentifierNode> rhs) noexcept
@@ -558,21 +641,26 @@ NativeFuncDeclNode::NativeFuncDeclNode(
     std::string symbol) noexcept
     : StmtNode(ASTKind::NativeFuncDecl, line, col), func_id(std::move(func_id)), params(std::move(params)), return_type(std::move(return_type)), symbol(std::move(symbol)) {}
 
-std::shared_ptr<NativeFunctionType> NativeFuncDeclNode::make_type() noexcept {
+std::shared_ptr<NativeFunctionType> NativeFuncDeclNode::make_type(KernelNativeTask kernel_task) noexcept {
     decltype(NativeFunctionType::params_ty) params_ty;
-    for (const auto &type: params->stmts | std::views::values) {
+    std::vector<std::string> names;
+    params_ty.reserve(params->stmts.size());
+    names.reserve(params->stmts.size());
+    for (const auto& [name, type] : params->stmts) {
         params_ty.push_back(type);
+        names.push_back(name);
     }
     return std::reinterpret_pointer_cast<NativeFunctionType>(
-        type_pool.native_function(std::move(params_ty), return_type, symbol));
+        type_pool.native_function(std::move(params_ty), return_type, symbol, std::move(names),
+            kernel_task));
 }
 
 NativeFuncCallExpr::NativeFuncCallExpr(const SuffixParenNode *sp) noexcept
     : ExprNode(*sp), expr(sp->expr), suffix(sp->suffix),
-      can_fast(sp->can_fast), allow_symbolic_call(sp->allow_symbolic_call),
-      is_symbolic_call(sp->is_symbolic_call),
+      can_fast(sp->can_fast), pipe_first(sp->pipe_first),
       is_adt_constructor(sp->is_adt_constructor),
-      adt_type_name(sp->adt_type_name), adt_constructor(sp->adt_constructor) {
+      adt_type_name(sp->adt_type_name), adt_constructor(sp->adt_constructor),
+      argument_order(sp->argument_order) {
     kind = ASTKind::NativeFuncCall;
 }
 

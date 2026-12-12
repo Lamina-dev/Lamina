@@ -10,6 +10,9 @@ void AstPrinter::print_type(std::ostringstream &ss, const Type &type) {
     case TypeKind::Unknown:
         ss << "?";
         break;
+    case TypeKind::ErasedValue:
+        ss << "erased value";
+        break;
     case TypeKind::Never:
         ss << "Never";
         break;
@@ -21,40 +24,52 @@ void AstPrinter::print_type(std::ostringstream &ss, const Type &type) {
             case runtime::ValueKind::Null:   ss << "Null"; break;
             case runtime::ValueKind::C_Ptr:  ss << "CPtr"; break;
             case runtime::ValueKind::Obj:    ss << "Object"; break;
-            case runtime::ValueKind::Int:    ss << "Int"; break;
+            case runtime::ValueKind::Math: ss << "Math"; break;
+            case runtime::ValueKind::MathError: ss << "MathError"; break;
+            case runtime::ValueKind::Rule: ss << "rule"; break;
             case runtime::ValueKind::Bool:   ss << "Bool"; break;
-            case runtime::ValueKind::Fraction: ss << "Frac"; break;
-            case runtime::ValueKind::Real: ss << "Real"; break;
-            case runtime::ValueKind::Expr: ss << "Expr"; break;
             case runtime::ValueKind::C_VaList: ss << "..."; break;
             case runtime::ValueKind::C_ValueRef: ss << "ValueRef"; break;
             case runtime::ValueKind::C_TextObj: ss << "TextObj"; break;
             case runtime::ValueKind::Tuple: ss << "Tuple"; break;
             case runtime::ValueKind::Set: ss << "Set"; break;
-            case runtime::ValueKind::Interval: ss << "Interval"; break;
-            case runtime::ValueKind::Complex: ss << "Complex"; break;
-            case runtime::ValueKind::Vector: ss << "Vector"; break;
-            case runtime::ValueKind::Matrix: ss << "Matrix"; break;
             case runtime::ValueKind::Table: ss << "Table"; break;
             case runtime::ValueKind::Random: ss << "Random"; break;
-            case runtime::ValueKind::Quantity: ss << "Quantity"; break;
             case runtime::ValueKind::Sparse: ss << "Sparse"; break;
-            case runtime::ValueKind::Tensor: ss << "Tensor"; break;
             case runtime::ValueKind::Assumptions: ss << "Assumptions"; break;
+            case runtime::ValueKind::Equivalence: ss << "Equivalence"; break;
+            case runtime::ValueKind::NativeFunction: ss << "NativeFunction"; break;
+            case runtime::ValueKind::LoopCounter: ss << "LoopCounter"; break;
+            case runtime::ValueKind::Function: ss << "Function"; break;
         }
         break;
     }
-    case TypeKind::Dimensioned: {
-        const auto& dimensioned = static_cast<const DimensionedType&>(type);
-        ss << "num<" << (dimensioned.resolved
-            ? dimensioned.unit.display_unit : dimensioned.syntax.to_string()) << ">";
+    case TypeKind::Numeric: {
+        const auto& numeric = static_cast<const NumericType&>(type);
+        switch (numeric.constraint) {
+        case runtime::NumericConstraint::Any: ss << "num"; break;
+        case runtime::NumericConstraint::Integer: ss << "int"; break;
+        case runtime::NumericConstraint::Rational: ss << "frac"; break;
+        case runtime::NumericConstraint::Real: ss << "real"; break;
+        case runtime::NumericConstraint::Complex: ss << "complex"; break;
+        }
+        if (numeric.has_unit)
+            ss << "<" << (numeric.resolved ? numeric.unit.display_unit
+                                         : numeric.syntax.to_string()) << ">";
         break;
     }
+    case TypeKind::Equivalence:
+        ss << "Equivalence";
+        break;
     case TypeKind::String:
         ss << "String";
         break;
     case TypeKind::Function: {
         auto &ft = static_cast<const FunctionType &>(type);
+        if (ft.dynamic_arity && ft.ret_ty->kind == TypeKind::Unknown) {
+            ss << "func";
+            break;
+        }
         ss << "func(";
         for (size_t i = 0; i < ft.params_ty.size(); i++) {
             if (i > 0) ss << ", ";
@@ -189,6 +204,7 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
                 case BinaryNode::Op::SetIntersection: ss << "&"; break;
                 case BinaryNode::Op::SetSymmetricDifference: ss << "xor"; break;
                 case BinaryNode::Op::Subset: ss << "subset"; break;
+                case BinaryNode::Op::Equivalent: ss << "==="; break;
             }
             if (node.type) { ss << " : "; print_type(ss, *node.type); }
             ss << "\n";
@@ -277,6 +293,8 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
             auto &payload = static_cast<const LiteralPayloadNode &>(node);
             if (payload.payload_kind == LiteralPayloadNode::Kind::Set) {
                 ss << line_prefix << "Set";
+            } else if (payload.payload_kind == LiteralPayloadNode::Kind::Table) {
+                ss << line_prefix << "Table";
             } else {
                 ss << line_prefix << "Interval " << (payload.lower_closed ? "[" : "(") << (payload.upper_closed ? "]" : ")");
             }
@@ -348,6 +366,26 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
             if (tg.tup) print_expr(ss, *tg.tup, child_prefix + "└── ", child_prefix + "    ");
             break;
         }
+        case ASTKind::Checked: {
+            const auto& checked = static_cast<const CheckedExprNode&>(node);
+            ss << line_prefix << "Checked : ";
+            print_type(ss, *node.type);
+            ss << "\n";
+            print_expr(ss, *checked.expr, child_prefix, child_prefix);
+            break;
+        }
+        case ASTKind::Converted: {
+            const auto& converted = static_cast<const ConvertedExprNode&>(node);
+            ss << line_prefix << "Converted : ";
+            print_type(ss, *node.type);
+            ss << "\n";
+            print_expr(ss, *converted.expr, child_prefix, child_prefix);
+            break;
+        }
+        case ASTKind::EquivalenceLiteral:
+            ss << line_prefix << "Equivalence " <<
+                static_cast<unsigned>(static_cast<const EquivalenceLiteralNode&>(node).state) << "\n";
+            break;
         default:
             ss << line_prefix << "UnknownExpr(" << static_cast<int>(node.kind) << ")\n";
             break;
@@ -427,7 +465,7 @@ void AstPrinter::print_stmt(std::ostringstream &ss, const StmtNode &node,
         case ASTKind::VarDecl: {
             auto &vd = static_cast<const VarDeclNode &>(node);
             ss << line_prefix;
-            if (vd.is_mutable) ss << "var "; else ss << "let ";
+            if (vd.is_constant) ss << "const "; else if (vd.is_mutable) ss << "var "; else ss << "let ";
             ss << vd.id;
             if (vd.type) { ss << " : "; print_type(ss, *vd.type); }
             ss << "\n";
@@ -504,6 +542,9 @@ static bool is_expr_kind(ASTKind kind) {
         case ASTKind::LiteralPayload:
         case ASTKind::MatchExpr:
         case ASTKind::UnitAnnotated:
+        case ASTKind::Converted:
+        case ASTKind::Checked:
+        case ASTKind::EquivalenceLiteral:
             return true;
         default:
             return false;

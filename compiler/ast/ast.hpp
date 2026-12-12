@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../../runtime/object/value.hpp"
+#include "../../runtime/numeric.hpp"
 #include "unit.hpp"
 
 #include <memory>
@@ -14,6 +15,7 @@
 namespace lmx {
 struct Type;
 struct NativeFuncDeclNode;
+enum class MathShape { None, Scalar, Relation };
 struct TypeDeclNode;
 
 namespace hir {
@@ -24,6 +26,10 @@ struct Scope {
         bool is_mut;
         std::string symbol;
         bool is_export{true};
+        runtime::NumericConstraint proven_constraint{runtime::NumericConstraint::Any};
+        MathShape shape{MathShape::None};
+        std::optional<lmcas::Expression> constant_value{};
+        std::optional<size_t> callable_arity{};
     };
     enum class ScopeType {
         Function, Block, Loop
@@ -72,11 +78,12 @@ enum class ASTKind {
     TupleGetExpr,
     UnitAnnotated,
     UnitDecl,
+    Checked, Converted, EquivalenceLiteral,
 };
 
 enum class TypeKind {
     Basic, Array, Named, Unknown, Never, String, Function, None, NativeFunction,
-    Module, AdtConstructor, Nullable, Tuple, Dimensioned
+    Module, AdtConstructor, Nullable, Tuple, Numeric, Equivalence, ErasedValue
 };
 struct Type {
     TypeKind kind;
@@ -105,7 +112,9 @@ struct ModuleType : Type {
     std::string binding_name;
     std::vector<hir::Scope::Var> exports;
     std::vector<std::string> function_slots;
+    std::vector<std::string> native_slots;
     std::vector<std::shared_ptr<TypeDeclNode>> adt_exports;
+    std::vector<std::shared_ptr<TypeDeclNode>> contract_declarations;
     std::vector<std::pair<std::string, UnitDefinition>> unit_exports;
     explicit ModuleType(std::string target_path,
                         std::string load_path,
@@ -131,6 +140,12 @@ public:
     [[nodiscard]] std::optional<size_t> find_func_idx(const std::string& symbol) const noexcept {
         for (size_t i = 0; i < function_slots.size(); ++i) {
             if (function_slots[i] == symbol) return i;
+        }
+        return std::nullopt;
+    }
+    [[nodiscard]] std::optional<size_t> find_native_idx(const std::string& symbol) const noexcept {
+        for (size_t i = 0; i < native_slots.size(); ++i) {
+            if (native_slots[i] == symbol) return i;
         }
         return std::nullopt;
     }
@@ -160,6 +175,14 @@ struct UnknownType : Type {
     friend class TypePool;
 private:
     explicit UnknownType() : Type(TypeKind::Unknown) {}
+
+public:
+    bool equals(Type *other) const noexcept override;
+};
+struct ErasedValueType : Type {
+    friend class TypePool;
+private:
+    explicit ErasedValueType() : Type(TypeKind::ErasedValue) {}
 
 public:
     bool equals(Type *other) const noexcept override;
@@ -195,21 +218,32 @@ public:
     bool equals(Type *other) const noexcept override;
 };
 
-struct DimensionedType : Type {
+struct NumericType : Type {
     friend class TypePool;
-
+    runtime::NumericConstraint constraint;
     UnitSpec syntax;
     UnitDefinition unit;
-    bool resolved{false};
+    bool has_unit{false};
+    bool resolved{true};
 
 private:
-    explicit DimensionedType(UnitSpec syntax) noexcept
-        : Type(TypeKind::Dimensioned), syntax(std::move(syntax)) {}
-    explicit DimensionedType(UnitDefinition unit) noexcept
-        : Type(TypeKind::Dimensioned), unit(std::move(unit)), resolved(true) {}
+    explicit NumericType(runtime::NumericConstraint constraint) noexcept
+        : Type(TypeKind::Numeric), constraint(constraint) {}
+    NumericType(UnitSpec syntax, runtime::NumericConstraint constraint) noexcept
+        : Type(TypeKind::Numeric), constraint(constraint), syntax(std::move(syntax)),
+          has_unit(true), resolved(false) {}
+    NumericType(UnitDefinition unit, runtime::NumericConstraint constraint) noexcept
+        : Type(TypeKind::Numeric), constraint(constraint), unit(std::move(unit)), has_unit(true) {}
 
 public:
     bool equals(Type* other) const noexcept override;
+};
+
+struct EquivalenceType : Type {
+    EquivalenceType() noexcept : Type(TypeKind::Equivalence) {}
+    bool equals(Type* other) const noexcept override {
+        return other && other->kind == TypeKind::Equivalence;
+    }
 };
 
 struct StringType : Type {
@@ -224,20 +258,29 @@ struct FunctionType : Type {
     friend class TypePool;
 
     std::vector<std::shared_ptr<Type>> params_ty;
+    std::vector<std::string> parameter_names;
     std::shared_ptr<Type> ret_ty;
+    bool dynamic_arity{false};
 private:
-    explicit FunctionType(std::vector<std::shared_ptr<Type>> params_ty, std::shared_ptr<Type> ret_ty) noexcept;
+    explicit FunctionType(std::vector<std::shared_ptr<Type>> params_ty, std::shared_ptr<Type> ret_ty,
+                          bool dynamic_arity, std::vector<std::string> parameter_names) noexcept;
 public:
     bool equals(Type *other) const noexcept override;
 };
+enum class KernelNativeTask { None, Constant, SymbolicFunction };
+
 struct NativeFunctionType : Type {
     friend class TypePool;
 
     std::vector<std::shared_ptr<Type>> params_ty;
+    std::vector<std::string> parameter_names;
     std::shared_ptr<Type> ret_ty;
     std::string name;
+    KernelNativeTask kernel_task;
 private:
-    explicit NativeFunctionType(std::vector<std::shared_ptr<Type>> params_ty, std::shared_ptr<Type> ret_ty, std::string name) noexcept;
+    explicit NativeFunctionType(std::vector<std::shared_ptr<Type>> params_ty,
+        std::shared_ptr<Type> ret_ty, std::string name, std::vector<std::string> parameter_names,
+        KernelNativeTask kernel_task) noexcept;
 public:
     bool equals(Type *other) const noexcept override;
 
@@ -289,6 +332,8 @@ public:
     bool equals(Type *other) const noexcept override;
 };
 
+[[nodiscard]] bool numeric_conversion_required(const Type* source, const Type* target) noexcept;
+
 struct ASTNode {
     virtual ~ASTNode() = default;
 
@@ -300,7 +345,12 @@ struct ASTNode {
 };
 struct ExprNode : ASTNode {
     std::shared_ptr<Type> type;
-    std::shared_ptr<Type> promoted_from_type;
+    std::shared_ptr<Type> declared_type;
+    using MathShape = lmx::MathShape;
+    runtime::NumericConstraint proven_constraint{runtime::NumericConstraint::Any};
+    MathShape shape{MathShape::None};
+    std::optional<lmcas::Expression> constant_value;
+    std::optional<size_t> callable_arity;
     explicit ExprNode(ASTKind kind, size_t line, size_t col) noexcept;
 
     [[nodiscard]] LMX_INLINE bool have_ret_value() const noexcept {
@@ -311,7 +361,45 @@ struct ExprNode : ASTNode {
      * 该表达式能否直接编码进常量池。
      * 字面量返回 true，布尔字面量因常量池没有对应 Tag 返回 false。
      */
-    [[nodiscard]] virtual bool is_constant() const noexcept { return false; }
+    [[nodiscard]] virtual bool is_constant() const noexcept { return constant_value.has_value(); }
+};
+
+[[nodiscard]] bool static_module_reference(const ExprNode* expression) noexcept;
+
+struct CheckedExprNode : ExprNode {
+    enum class Check { NumericConstraint, ConcreteInt64, Condition };
+    std::shared_ptr<ExprNode> expr;
+    Check check;
+    runtime::NumericConstraint constraint;
+
+    CheckedExprNode(size_t line, size_t col, std::shared_ptr<ExprNode> expr, Check check,
+                    runtime::NumericConstraint constraint = runtime::NumericConstraint::Any) noexcept
+        : ExprNode(ASTKind::Checked, line, col), expr(std::move(expr)), check(check),
+          constraint(constraint) {
+        type = this->expr->type;
+        shape = this->expr->shape;
+        proven_constraint = constraint;
+    }
+};
+
+struct ConvertedExprNode : ExprNode {
+    std::shared_ptr<ExprNode> expr;
+    bool defer_to_call;
+
+    ConvertedExprNode(std::shared_ptr<ExprNode> expr, std::shared_ptr<Type> target,
+                      bool defer_to_call = false) noexcept
+        : ExprNode(ASTKind::Converted, expr->line, expr->col), expr(std::move(expr)),
+          defer_to_call(defer_to_call) {
+        type = std::move(target);
+        shape = this->expr->shape;
+        proven_constraint = this->expr->proven_constraint;
+    }
+};
+
+struct EquivalenceLiteralNode : ExprNode {
+    uint8_t state;
+    EquivalenceLiteralNode(size_t line, size_t col, uint8_t state) noexcept
+        : ExprNode(ASTKind::EquivalenceLiteral, line, col), state(state) {}
 };
 
 struct StmtNode : ASTNode {
@@ -338,6 +426,7 @@ struct LiteralNode : ExprNode {
 
     std::string val;
     Kind kind;
+    size_t end_line{0}, end_col{0};
 
     explicit LiteralNode(size_t line, size_t col, std::string val, Kind kind) noexcept;
 
@@ -359,11 +448,16 @@ struct SuffixParenNode : ExprNode {
     std::shared_ptr<ExprNode> expr;
     std::shared_ptr<ExprsNode> suffix;
     bool can_fast{false};
-    bool allow_symbolic_call{false};
-    bool is_symbolic_call{false};
+    enum class Intrinsic { None, Approximate };
+    Intrinsic intrinsic{Intrinsic::None};
+    bool pipe_first{false};
     bool is_adt_constructor{false};
     std::string adt_type_name;
     std::string adt_constructor;
+    std::vector<std::shared_ptr<Type>> argument_contracts;
+    std::vector<std::string> argument_names;
+    size_t intrinsic_value_index{0};
+    std::vector<size_t> argument_order;
 
     explicit SuffixParenNode(size_t line, size_t col, std::shared_ptr<ExprNode> expr,
                              std::shared_ptr<ExprsNode> suffix) noexcept;
@@ -372,11 +466,12 @@ struct NativeFuncCallExpr : ExprNode {
     std::shared_ptr<ExprNode> expr;
     std::shared_ptr<ExprsNode> suffix;
     bool can_fast{false};
-    bool allow_symbolic_call{false};
-    bool is_symbolic_call{false};
+    bool pipe_first{false};
     bool is_adt_constructor{false};
     std::string adt_type_name;
     std::string adt_constructor;
+    std::vector<size_t> argument_order;
+    bool kernel_constant_task{false};
 
     explicit NativeFuncCallExpr(const SuffixParenNode* sp) noexcept;
 };
@@ -404,7 +499,7 @@ struct BinaryNode : ExprNode {
     enum class Op {
         Add, Sub, Mul, Div, Mod, Pow,
         Gt, Ge, Lt, Le, Eq, Ne, And, Or, In, NotIn, Bind,
-        SetUnion, SetIntersection, SetSymmetricDifference, Subset
+        SetUnion, SetIntersection, SetSymmetricDifference, Subset, Equivalent
     };
     Op op;
     std::shared_ptr<ExprNode> lhs;
@@ -470,6 +565,7 @@ struct NativeFuncDeclNode : StmtNode {
     std::string func_id;
     std::shared_ptr<ParamsDeclNode> params;
     std::shared_ptr<Type> return_type;
+    std::string compiled_symbol;
 
     std::string symbol;
 
@@ -480,13 +576,15 @@ struct NativeFuncDeclNode : StmtNode {
         std::string symbol
         ) noexcept;
 
-    std::shared_ptr<NativeFunctionType> make_type() noexcept;
+    std::shared_ptr<NativeFunctionType> make_type(KernelNativeTask kernel_task = KernelNativeTask::None) noexcept;
 };
 
 struct VarDeclNode : StmtNode {
     std::string id; // ExprStmt<binary: ::> or identifier
+    std::string compiled_symbol;
     std::shared_ptr<Type> type;
     bool is_mutable;
+    bool is_constant{false};
     std::shared_ptr<ExprNode> init_value{nullptr};
 
     explicit VarDeclNode(size_t line, size_t col, decltype(id) id, std::shared_ptr<Type> type, bool is_mutable) noexcept;
@@ -550,6 +648,7 @@ struct LiteralPayloadNode : ExprNode {
     enum class Kind {
         Set,
         Interval,
+        Table,
     };
 
     Kind payload_kind;
@@ -588,9 +687,11 @@ struct Pattern {
     size_t line;
     size_t col;
     std::string name;
+    std::string compiled_symbol;
     std::shared_ptr<LiteralNode> literal;
     std::vector<Pattern> fields;
     std::string adt_type_name;
+    std::shared_ptr<Type> type;
 
     Pattern(Kind kind, size_t line, size_t col, std::string name = {}) noexcept;
 };
@@ -697,10 +798,12 @@ struct SyntheticBuiltinSpec {
 
 struct Module {
     std::string name;
+    std::string nominal_namespace;
     std::string lib_name;
     std::vector<std::shared_ptr<StmtNode>> decls;
     std::vector<std::shared_ptr<NativeFuncDeclNode>> native_funcs;
     std::vector<std::shared_ptr<TypeDeclNode>> adt_exports;
+    std::vector<std::shared_ptr<TypeDeclNode>> contract_declarations;
     std::vector<std::pair<std::string, UnitDefinition>> unit_exports;
     std::vector<std::string> function_slots;
     std::vector<SyntheticBuiltinSpec> builtin_functions;
@@ -728,15 +831,20 @@ class TypePool {
     std::vector<std::shared_ptr<Type>> types;
 public:
     [[nodiscard]] std::shared_ptr<Type> basic(runtime::ValueKind v) noexcept;
-    [[nodiscard]] std::shared_ptr<Type> dimensioned(UnitSpec syntax) noexcept;
-    [[nodiscard]] std::shared_ptr<Type> dimensioned(UnitDefinition unit) noexcept;
+    [[nodiscard]] std::shared_ptr<Type> numeric(runtime::NumericConstraint constraint = runtime::NumericConstraint::Any) noexcept;
+    [[nodiscard]] std::shared_ptr<Type> numeric(UnitSpec syntax, runtime::NumericConstraint constraint = runtime::NumericConstraint::Any) noexcept;
+    [[nodiscard]] std::shared_ptr<Type> numeric(UnitDefinition unit, runtime::NumericConstraint constraint = runtime::NumericConstraint::Any) noexcept;
+    [[nodiscard]] std::shared_ptr<Type> equivalence() noexcept;
     [[nodiscard]] std::shared_ptr<Type> string() noexcept;
     [[nodiscard]] std::shared_ptr<Type> array(const std::shared_ptr<Type>& type) noexcept;
     [[nodiscard]] std::shared_ptr<Type> function(std::vector<std::shared_ptr<Type>> params,
-                                                 std::shared_ptr<Type> ret) noexcept;
+                                                 std::shared_ptr<Type> ret, bool dynamic_arity = false,
+                                                 std::vector<std::string> parameter_names = {}) noexcept;
     [[nodiscard]] std::shared_ptr<Type> native_function(std::vector<std::shared_ptr<Type>> params,
                                                         std::shared_ptr<Type> ret,
-                                                        std::string name) noexcept;
+                                                        std::string name,
+                                                        std::vector<std::string> parameter_names = {},
+                                                        KernelNativeTask kernel_task = KernelNativeTask::None) noexcept;
     [[nodiscard]] std::shared_ptr<Type> named(std::string name,
                                               std::vector<std::shared_ptr<Type>> args = {}) noexcept;
     [[nodiscard]] std::shared_ptr<Type> nullable(std::shared_ptr<Type> value_type) noexcept;
@@ -753,6 +861,7 @@ public:
                                                std::vector<std::pair<std::string, UnitDefinition>> unit_exports = {}) noexcept;
 
     [[nodiscard]] std::shared_ptr<Type> unknown() noexcept;
+    [[nodiscard]] std::shared_ptr<Type> erased_value() noexcept;
     [[nodiscard]] std::shared_ptr<Type> never() noexcept;
     [[nodiscard]] std::shared_ptr<Type> none() noexcept;
 

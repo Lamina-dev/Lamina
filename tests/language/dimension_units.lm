@@ -26,29 +26,29 @@ let target_base = kilometres_per_hour as num
 let unitless = 5<1>
 let energy = kinetic_energy(2<kg>, 3<m/s>)
 let in_lengths = 2<m> in {1<m>, 2<m>}
-let in_range = 2<m> in std.interval_closed(1<m>, 3<m>)
-let scaled_range = 1500<m> in std.interval_closed(1<km>, 2<km>)
+let in_range = if 2<m> in std.interval_closed(1<m>, 3<m>) { true } else { false }
+let scaled_range = if 1500<m> in std.interval_closed(1<km>, 2<km>) { true } else { false }
 let scaled_ratio = 1<km> / 1<m>
 let inverse_area = 2<m> ^ -2
 let in_kilometres = 1<km> in {1<km>, 2<km>}
 
 std.printf("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
-    meters == 2000<m>,
-    base_value == 2000.0,
-    display_value == 2.0,
-    sum == 7<m>,
-    speed == 5<m/s>,
-    area == 9<m^2>,
-    ratio == 4.0,
-    score_value == 200<score>,
-    kilometres_per_hour == 72<km/h>,
-    target_magnitude == 72.0,
-    target_base == 20.0,
-    unitless == 5.0,
-    energy == 9<J>,
+    if meters == 2000<m> { true } else { false },
+    if base_value == 2000.0 { true } else { false },
+    if display_value == 2.0 { true } else { false },
+    if sum == 7<m> { true } else { false },
+    if speed == 5<m/s> { true } else { false },
+    if area == 9<m^2> { true } else { false },
+    if ratio == 4.0 { true } else { false },
+    if score_value == 200<score> { true } else { false },
+    if kilometres_per_hour == 72<km/h> { true } else { false },
+    if target_magnitude == 72.0 { true } else { false },
+    if target_base == 20.0 { true } else { false },
+    if unitless == 5.0 { true } else { false },
+    if energy == 9<J> { true } else { false },
     in_lengths,
     in_range,
     scaled_range,
-    scaled_ratio == 1000.0,
-    inverse_area == 0.25<m^-2>,
+    if scaled_ratio == 1000.0 { true } else { false },
+    if inverse_area == 0.25<m^-2> { true } else { false },
     in_kilometres)

@@ -1,5 +1,5 @@
 #include "mir_builder.hpp"
-#include "lmx_expr.h"
+#include <lmcas/text.hpp>
 #include <cassert>
 #include <cstdlib>
 #include <functional>
@@ -15,34 +15,6 @@ namespace lmx::mir {
 
 namespace {
 
-bool is_int_type(const Type *type) noexcept {
-    return type && type->kind == TypeKind::Basic &&
-           reinterpret_cast<const BasicType *>(type)->type == runtime::ValueKind::Int;
-}
-
-bool is_float_type(const Type *type) noexcept {
-    if (!type) return false;
-    if (type->kind == TypeKind::Dimensioned) return true;
-    if (type->kind != TypeKind::Basic) return false;
-    const auto kind =
-        reinterpret_cast<const BasicType *>(type)->type;
-    return kind == runtime::ValueKind::Fraction ||
-           kind == runtime::ValueKind::Real;
-}
-
-bool is_comparison_op(const BinaryNode::Op op) noexcept {
-    switch (op) {
-    case BinaryNode::Op::Eq:
-    case BinaryNode::Op::Ne:
-    case BinaryNode::Op::Lt:
-    case BinaryNode::Op::Le:
-    case BinaryNode::Op::Gt:
-    case BinaryNode::Op::Ge:
-        return true;
-    default:
-        return false;
-    }
-}
 
 bool is_named_type(const std::shared_ptr<Type>& type,
                    const std::string_view name) noexcept {
@@ -50,41 +22,83 @@ bool is_named_type(const std::shared_ptr<Type>& type,
            std::static_pointer_cast<NamedType>(type)->name == name;
 }
 
-std::optional<int> signed_integer_literal(const ExprNode* expression) noexcept {
-    if (!expression) return std::nullopt;
-    if (expression->kind == ASTKind::Literal) {
-        const auto* literal = static_cast<const LiteralNode*>(expression);
-        if (literal->kind != LiteralNode::Kind::Integer) return std::nullopt;
-        try {
-            std::size_t used = 0;
-            const auto value = std::stoi(literal->val, &used);
-            return used == literal->val.size()
-                ? std::optional<int>(value) : std::nullopt;
-        } catch (...) {
-            return std::nullopt;
-        }
-    }
-    if (expression->kind != ASTKind::Unary) return std::nullopt;
-    const auto* unary = static_cast<const UnaryNode*>(expression);
-    if (unary->op != UnaryNode::Op::Neg) return std::nullopt;
-    const auto value = signed_integer_literal(unary->expr.get());
-    return value ? std::optional<int>(-*value) : std::nullopt;
+bool kernel_set_element(const std::shared_ptr<Type>& type) noexcept {
+    if (type->kind == TypeKind::Numeric) return true;
+    if (is_named_type(type, "vector") || is_named_type(type, "matrix") ||
+        is_named_type(type, "tensor") || is_named_type(type, "quantity") ||
+        is_named_type(type, "interval")) return true;
+    if (!is_named_type(type, "set")) return false;
+    const auto& arguments = std::static_pointer_cast<NamedType>(type)->args;
+    return arguments.size() == 1 && kernel_set_element(arguments.front());
 }
 
-runtime::ValueKind native_value_kind(const std::shared_ptr<Type>& type) noexcept {
-    if (!type) return runtime::ValueKind::Obj;
+bool has_generic_identity(const Type* type) noexcept {
+    if (!type) return false;
+    switch (type->kind) {
+    case TypeKind::Named:
+        return !static_cast<const NamedType*>(type)->args.empty();
+    case TypeKind::Array:
+        return has_generic_identity(static_cast<const ArrayType*>(type)->type.get());
+    case TypeKind::Tuple:
+        for (const auto& element : static_cast<const TupleType*>(type)->tys)
+            if (has_generic_identity(element.get())) return true;
+        return false;
+    case TypeKind::Nullable:
+        return has_generic_identity(static_cast<const NullableType*>(type)->value_type.get());
+    default:
+        return false;
+    }
+}
+
+std::shared_ptr<MirExpr> declare_type(std::shared_ptr<MirExpr> value,
+                                    const std::shared_ptr<Type>& type) {
+    if (!value || !has_generic_identity(type.get())) return value;
+    if (value->kind == MirExprKind::Operate &&
+        static_cast<const MirOperateExpr*>(value.get())->opcode == runtime::Opcode::DeclareType) {
+        const auto& declared = static_cast<const MirDeclareTypeExpr*>(value.get())->type;
+        if (declared == type || declared->equals(type.get())) return value;
+    }
+    return std::make_shared<MirDeclareTypeExpr>(std::move(value), type);
+}
+
+
+runtime::NativeAbiKind native_abi_kind(const std::shared_ptr<Type>& type) noexcept {
+    using runtime::NativeAbiKind;
+    if (!type || type->kind == TypeKind::None) return NativeAbiKind::Void;
+    if (type->kind == TypeKind::Numeric) {
+        const auto numeric = std::static_pointer_cast<NumericType>(type);
+        if (numeric->constraint == runtime::NumericConstraint::Integer) return NativeAbiKind::Int64;
+        if (numeric->constraint == runtime::NumericConstraint::Real) return NativeAbiKind::Double;
+        return NativeAbiKind::Value;
+    }
+    if (type->kind == TypeKind::String) return NativeAbiKind::Text;
+    if (type->kind == TypeKind::Function) return NativeAbiKind::Value;
     if (type->kind == TypeKind::Basic) {
-        return std::static_pointer_cast<BasicType>(type)->type;
+        switch (std::static_pointer_cast<BasicType>(type)->type) {
+        case runtime::ValueKind::Bool: return NativeAbiKind::Bool;
+        case runtime::ValueKind::C_Ptr: return NativeAbiKind::Pointer;
+        case runtime::ValueKind::C_VaList: return NativeAbiKind::VarArgs;
+        case runtime::ValueKind::C_TextObj: return NativeAbiKind::TextObject;
+        default: return NativeAbiKind::Value;
+        }
     }
-    if (type->kind == TypeKind::Dimensioned) return runtime::ValueKind::Fraction;
-    if (type->kind == TypeKind::Tuple) return runtime::ValueKind::Tuple;
-    if (type->kind == TypeKind::Function) return runtime::ValueKind::C_Ptr;
-    if (type->kind == TypeKind::Named) {
-        const auto& name = std::static_pointer_cast<NamedType>(type)->name;
-        if (name == "set") return runtime::ValueKind::Set;
-        if (name == "interval") return runtime::ValueKind::Interval;
+    return NativeAbiKind::Value;
+}
+
+std::vector<runtime::NativeAbiKind> native_argument_kinds(
+    const ExprsNode* arguments, const std::vector<size_t>& order) {
+    const size_t count = arguments ? arguments->exprs.size() : 0;
+    std::vector<runtime::NativeAbiKind> kinds(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& argument = arguments->exprs[i];
+        auto kind = native_abi_kind(argument->type);
+        if (argument->type->kind == TypeKind::Numeric &&
+            std::static_pointer_cast<NumericType>(argument->type)->constraint == runtime::NumericConstraint::Any &&
+            argument->proven_constraint == runtime::NumericConstraint::Integer)
+            kind = runtime::NativeAbiKind::Int64;
+        kinds[order.empty() ? i : order[i]] = kind;
     }
-    return runtime::ValueKind::Obj;
+    return kinds;
 }
 
 class Builder {
@@ -94,7 +108,6 @@ class Builder {
     std::vector<std::shared_ptr<MirNode>> *emit_target_ = &module_.nodes;
     size_t temp_counter_ = 0;
     size_t label_counter_ = 0;
-    bool expression_runtime_declared_ = false;
 
     std::string new_temp() noexcept {
         return "_" + std::to_string(temp_counter_++);
@@ -135,135 +148,28 @@ class Builder {
         return std::make_shared<MirRefExpr>(name, true);
     }
 
-    void ensure_expression_runtime() noexcept {
-        if (expression_runtime_declared_) return;
-        expression_runtime_declared_ = true;
-        if (module_.lib_name.empty()) {
-            module_.lib_name = "liblamina";
-        }
-        const auto expr = runtime::ValueKind::Expr;
-        const auto text = runtime::ValueKind::Obj;
-        const auto integer = runtime::ValueKind::Int;
-        const auto boolean = runtime::ValueKind::Bool;
-        const auto va_list = runtime::ValueKind::C_VaList;
-        const auto value_ref = runtime::ValueKind::C_ValueRef;
-        const auto declare = [this](std::shared_ptr<MirNativeFuncDefine> definition) {
-            module_.nodes.push_back(std::move(definition));
-        };
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_symbol", "lmx_cas_expr_symbol", std::vector{text}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_imaginary_unit", "lmx_cas_expr_imaginary_unit", std::vector<runtime::ValueKind>{}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_integer", "lmx_cas_expr_integer", std::vector{integer}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_rational", "lmx_cas_expr_rational", std::vector{integer, integer}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_promote_value", "lmx_cas_expr_promote_value", std::vector{value_ref}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_unary", "lmx_cas_expr_unary", std::vector{integer, expr}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_binary", "lmx_cas_expr_binary", std::vector{integer, expr, expr}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_function", "lmx_cas_expr_function", std::vector{text, integer, va_list}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_set", "lmx_cas_expr_set", std::vector{integer, va_list}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_interval", "lmx_cas_expr_interval", std::vector{expr, expr, boolean, boolean}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_attach_unit", "lmx_cas_expr_attach_unit",
-            std::vector{expr, text, text, integer, integer}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_convert_unit", "lmx_cas_expr_convert_unit",
-            std::vector{expr, text, text, integer, integer}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_strip_base_value", "lmx_cas_expr_strip_base_value", std::vector{expr}, expr));
-        declare(std::make_shared<MirNativeFuncDefine>("__lmx_cas_expr_strip_display_value", "lmx_cas_expr_strip_display_value", std::vector{expr}, expr));
-    }
 
-    std::shared_ptr<MirCCallExpr> expression_call(std::string name, std::vector<std::shared_ptr<MirRefExpr>> args) noexcept {
-        ensure_expression_runtime();
-        return std::make_shared<MirCCallExpr>(std::move(name), std::move(args));
-    }
-
-    static std::shared_ptr<MirExpr> eval_binary_arith(const BinaryNode::Op op, std::shared_ptr<MirExpr> lhs,
-                                                std::shared_ptr<MirExpr> rhs, const bool is_float) {
+    static runtime::Opcode::Opcode binary_opcode(const BinaryNode::Op op) {
+        using namespace runtime;
         switch (op) {
-        case BinaryNode::Op::Add:
-            if (is_float) return std::make_shared<MirFAddExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirIAddExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Sub:
-            if (is_float) return std::make_shared<MirFSubExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirISubExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Mul:
-            if (is_float) return std::make_shared<MirFMulExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirIMulExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Div:
-            if (is_float) return std::make_shared<MirFDivExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirIDivExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Mod:
-            if (is_float) return std::make_shared<MirFModExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirIModExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Pow:
-            if (is_float) return std::make_shared<MirFMulExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirIPowExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Lt:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpLtExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpLtExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Gt:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpGtExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpGtExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Ge:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpGeExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpGeExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Le:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpLeExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpLeExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Eq:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpEqExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpEqExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Ne:
-            return is_float
-                ? std::shared_ptr<MirExpr>(std::make_shared<MirFCmpNeExpr>(std::move(lhs), std::move(rhs)))
-                : std::make_shared<MirICmpNeExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::And:{
-            return std::make_shared<MirCmpAndExpr>(std::move(lhs), std::move(rhs));
-        }
-        case BinaryNode::Op::Or:{
-            return std::make_shared<MirCmpOrExpr>(std::move(lhs), std::move(rhs));
-        }
-        case BinaryNode::Op::In:
-        case BinaryNode::Op::NotIn:
-        case BinaryNode::Op::Bind:
-        case BinaryNode::Op::SetUnion:
-        case BinaryNode::Op::SetIntersection:
-        case BinaryNode::Op::SetSymmetricDifference:
-        case BinaryNode::Op::Subset:
-            break;
-        }
-        std::unreachable();
-    }
-
-    static std::shared_ptr<MirExpr> eval_binary_cmp(const BinaryNode::Op op, std::shared_ptr<MirExpr> lhs,
-                                             std::shared_ptr<MirExpr> rhs, const bool is_float) {
-        switch (op) {
-        case BinaryNode::Op::Eq:
-            if (is_float) return std::make_shared<MirFCmpEqExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpEqExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Ne:
-            if (is_float) return std::make_shared<MirFCmpNeExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpNeExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Lt:
-            if (is_float) return std::make_shared<MirFCmpLtExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpLtExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Le:
-            if (is_float) return std::make_shared<MirFCmpLeExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpLeExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Gt:
-            if (is_float) return std::make_shared<MirFCmpGtExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpGtExpr>(std::move(lhs), std::move(rhs));
-        case BinaryNode::Op::Ge:
-            if (is_float) return std::make_shared<MirFCmpGeExpr>(std::move(lhs), std::move(rhs));
-            return std::make_shared<MirICmpGeExpr>(std::move(lhs), std::move(rhs));
+        case BinaryNode::Op::Bind: return Opcode::RuleNew;
+        case BinaryNode::Op::Add: return Opcode::IAdd;
+        case BinaryNode::Op::Sub: return Opcode::ISub;
+        case BinaryNode::Op::Mul: return Opcode::IMul;
+        case BinaryNode::Op::Div: return Opcode::IDiv;
+        case BinaryNode::Op::Mod: return Opcode::IMod;
+        case BinaryNode::Op::Pow: return Opcode::IPow;
+        case BinaryNode::Op::Eq: return Opcode::ICmpEq;
+        case BinaryNode::Op::Ne: return Opcode::ICmpNe;
+        case BinaryNode::Op::Lt: return Opcode::ICmpLt;
+        case BinaryNode::Op::Le: return Opcode::ICmpLe;
+        case BinaryNode::Op::Gt: return Opcode::ICmpGt;
+        case BinaryNode::Op::Ge: return Opcode::ICmpGe;
+        case BinaryNode::Op::Equivalent: return Opcode::Equivalent;
+        case BinaryNode::Op::And: return Opcode::And;
+        case BinaryNode::Op::Or: return Opcode::Or;
         default: std::unreachable();
         }
-    }
-
-    static bool is_expr_type(const std::shared_ptr<Type>& type) noexcept {
-        return type && type->kind == TypeKind::Basic &&
-               std::reinterpret_pointer_cast<BasicType>(type)->type == runtime::ValueKind::Expr;
     }
 
     static std::string dotted_name(const ExprNode *expr) {
@@ -282,6 +188,7 @@ class Builder {
     }
 
     std::shared_ptr<MirExpr> eval(ExprNode *expr);
+    std::shared_ptr<MirExpr> eval_value(ExprNode *expr);
 
     std::shared_ptr<MirExpr> eval_suffix_bracket(SuffixBracketNode* bracket) {
         auto target = ensure_temp(eval(bracket->expr.get()));
@@ -290,9 +197,48 @@ class Builder {
             std::move(target), std::move(index)));
     }
 
-    std::shared_ptr<MirRefExpr> integer_arg(const long long value) {
-        return ensure_temp(std::make_shared<MirLiteralExpr>(
-            MirLiteralKind::Integer, std::to_string(value)));
+    std::shared_ptr<MirExpr> scale_coefficient(std::shared_ptr<MirExpr> value,
+                                             const lmcas::Expression& ratio) {
+        if (lmcas::same_structure(ratio, UnitDefinition{}.value.scale_to_base())) return value;
+        runtime::MathScope scope;
+        auto input = ensure_temp(std::move(value));
+        auto factor = ensure_temp(std::make_shared<MirLiteralExpr>(MirLiteralKind::ExactRecord,
+            compiler_math(lmcas::encode(ratio, scope.context()))));
+        return temp_assign(std::make_shared<MirBinaryExpr>(
+            runtime::Opcode::IMul, std::move(input), std::move(factor)));
+    }
+
+    std::shared_ptr<MirExpr> convert_coefficient(std::shared_ptr<MirExpr> value,
+        const std::shared_ptr<Type>& source, const std::shared_ptr<Type>& target) {
+        if (!numeric_conversion_required(source.get(), target.get())) return value;
+        if (source->kind == TypeKind::Numeric && target->kind == TypeKind::Numeric) {
+            runtime::MathScope scope;
+            const auto ratio = compiler_math(lmcas::divide(
+                std::static_pointer_cast<NumericType>(source)->unit.value.scale_to_base(),
+                std::static_pointer_cast<NumericType>(target)->unit.value.scale_to_base(), scope.context()));
+            return scale_coefficient(std::move(value), ratio);
+        }
+        return temp_assign(std::make_shared<MirConvertNumericExpr>(
+            ensure_temp(std::move(value)), source, target));
+    }
+
+    std::shared_ptr<MirExpr> eval_argument(ExprNode* argument) {
+        return eval(argument->kind == ASTKind::Converted &&
+            static_cast<ConvertedExprNode*>(argument)->defer_to_call
+            ? static_cast<ConvertedExprNode*>(argument)->expr.get() : argument);
+    }
+
+    void convert_arguments(const ExprsNode* suffix, const std::vector<size_t>& order,
+                           std::vector<std::shared_ptr<MirRefExpr>>& arguments) {
+        for (size_t i = 0; i < arguments.size(); ++i) {
+            const auto* argument = suffix->exprs[i].get();
+            if (argument->kind != ASTKind::Converted) continue;
+            const auto* converted = static_cast<const ConvertedExprNode*>(argument);
+            if (!converted->defer_to_call) continue;
+            const auto slot = order.empty() ? i : order[i];
+            arguments[slot] = ensure_temp(convert_coefficient(arguments[slot],
+                converted->expr->type, converted->type));
+        }
     }
 
     std::shared_ptr<MirRefExpr> string_arg(std::string value) {
@@ -300,214 +246,18 @@ class Builder {
             MirLiteralKind::String, std::move(value)));
     }
 
-    std::vector<std::shared_ptr<MirRefExpr>> unit_arguments(
-        std::shared_ptr<MirExpr> value, const UnitDefinition& unit) {
-        return {ensure_temp(std::move(value)), string_arg(unit.display_unit),
-                string_arg(unit.dimension.to_string()),
-                integer_arg(unit.scale_to_base.numerator),
-                integer_arg(unit.scale_to_base.denominator)};
-    }
 
-    std::shared_ptr<MirExpr> promote_runtime_value(
-        std::shared_ptr<MirExpr> value, const std::shared_ptr<Type>& type) {
-        auto promoted = expression_call("__lmx_cas_expr_promote_value", {
-            ensure_temp(std::move(value))});
-        if (!type || type->kind != TypeKind::Dimensioned) return promoted;
-        const auto dimensioned = std::static_pointer_cast<DimensionedType>(type);
-        return expression_call("__lmx_cas_expr_attach_unit",
-                        unit_arguments(std::move(promoted), dimensioned->unit));
-    }
 
-    std::shared_ptr<MirExpr> apply_scale(std::shared_ptr<MirExpr> value,
-                                         const RationalScale& scale) {
-        if (scale.numerator == scale.denominator) return value;
-        auto factor = std::make_shared<MirLiteralExpr>(
-            MirLiteralKind::Float, scale.to_string());
-        return std::make_shared<MirFMulExpr>(
-            ensure_temp(std::move(value)), ensure_temp(std::move(factor)));
-    }
-
-    static LmExprBinaryOp expr_binary_op(const BinaryNode::Op op) {
-        switch (op) {
-        case BinaryNode::Op::Add: return LMX_EXPRESSION_OPERATION_ADD;
-        case BinaryNode::Op::Sub: return LMX_EXPRESSION_OPERATION_SUB;
-        case BinaryNode::Op::Mul: return LMX_EXPRESSION_OPERATION_MUL;
-        case BinaryNode::Op::Div: return LMX_EXPRESSION_OPERATION_DIV;
-        case BinaryNode::Op::Pow: return LMX_EXPRESSION_OPERATION_POW;
-        case BinaryNode::Op::Eq: return LMX_EXPRESSION_OPERATION_EQ;
-        case BinaryNode::Op::Ne: return LMX_EXPRESSION_OPERATION_NE;
-        case BinaryNode::Op::Gt: return LMX_EXPRESSION_OPERATION_GT;
-        case BinaryNode::Op::Ge: return LMX_EXPRESSION_OPERATION_GE;
-        case BinaryNode::Op::Lt: return LMX_EXPRESSION_OPERATION_LT;
-        case BinaryNode::Op::Le: return LMX_EXPRESSION_OPERATION_LE;
-        case BinaryNode::Op::And: return LMX_EXPRESSION_OPERATION_AND;
-        case BinaryNode::Op::Or: return LMX_EXPRESSION_OPERATION_OR;
-        case BinaryNode::Op::In: return LMX_EXPRESSION_OPERATION_IN;
-        case BinaryNode::Op::NotIn: return LMX_EXPRESSION_OPERATION_NOT_IN;
-        case BinaryNode::Op::Mod:
-        case BinaryNode::Op::Bind:
-        case BinaryNode::Op::SetUnion:
-        case BinaryNode::Op::SetIntersection:
-        case BinaryNode::Op::SetSymmetricDifference:
-        case BinaryNode::Op::Subset:
-            std::unreachable();
-        }
-        std::unreachable();
-    }
-
-    std::shared_ptr<MirExpr> eval_as_expr(ExprNode *expr) {
-        switch (expr->kind) {
-        case ASTKind::Identifier: {
-            const auto* id = reinterpret_cast<const IdentifierNode*>(expr);
-            if (id->id == "I")
-                return expression_call("__lmx_cas_expr_imaginary_unit", {});
-            auto value = std::make_shared<MirRefExpr>(
-                id->compiled_symbol.empty() ? id->id : id->compiled_symbol, false);
-            if (is_expr_type(expr->type) && !expr->promoted_from_type) return value;
-            return promote_runtime_value(
-                std::move(value), expr->promoted_from_type
-                    ? expr->promoted_from_type : expr->type);
-        }
-        case ASTKind::Literal: {
-            const auto* literal = reinterpret_cast<const LiteralNode*>(expr);
-            if (literal->kind == LiteralNode::Kind::Integer) {
-                return expression_call("__lmx_cas_expr_integer", {integer_arg(std::stoll(literal->val))});
-            }
-            if (literal->kind == LiteralNode::Kind::Float) {
-                const runtime::Fraction value(literal->val);
-                return expression_call("__lmx_cas_expr_rational",
-                                {integer_arg(value.numerator()), integer_arg(value.denominator())});
-            }
-            std::unreachable();
-        }
-        case ASTKind::Unary: {
-            const auto* unary = reinterpret_cast<const UnaryNode*>(expr);
-            return expression_call("__lmx_cas_expr_unary", {
-                integer_arg(unary->op == UnaryNode::Op::Neg ? LMX_EXPRESSION_OPERATION_NEG : LMX_EXPRESSION_OPERATION_NOT),
-                ensure_temp(eval_as_expr(unary->expr.get()))});
-        }
-        case ASTKind::Binary: {
-            const auto* binary = reinterpret_cast<const BinaryNode*>(expr);
-            return expression_call("__lmx_cas_expr_binary", {
-                integer_arg(expr_binary_op(binary->op)),
-                ensure_temp(eval_as_expr(binary->lhs.get())),
-                ensure_temp(eval_as_expr(binary->rhs.get()))});
-        }
-        case ASTKind::SuffixParen: {
-            const auto* call = reinterpret_cast<const SuffixParenNode*>(expr);
-            if (!call->is_symbolic_call) {
-                std::vector<std::shared_ptr<MirRefExpr>> arguments;
-                if (call->suffix) {
-                    for (const auto& argument : call->suffix->exprs)
-                        arguments.push_back(ensure_temp(eval(argument.get())));
-                }
-                std::shared_ptr<MirExpr> value;
-                if (call->can_fast) {
-                    const auto* identifier =
-                        static_cast<IdentifierNode*>(call->expr.get());
-                    value = std::make_shared<MirCallFastExpr>(
-                        identifier->compiled_symbol.empty()
-                            ? identifier->id : identifier->compiled_symbol,
-                        std::move(arguments));
-                } else {
-                    value = std::make_shared<MirCallExpr>(
-                        temp_assign(eval(call->expr.get())), std::move(arguments));
-                }
-                if (expr->promoted_from_type) {
-                    return promote_runtime_value(
-                        std::move(value), expr->promoted_from_type);
-                }
-                if (is_expr_type(expr->type)) return value;
-                return promote_runtime_value(std::move(value), expr->type);
-            }
-            std::vector<std::shared_ptr<MirRefExpr>> args;
-            args.push_back(ensure_temp(std::make_shared<MirLiteralExpr>(
-                MirLiteralKind::String, dotted_name(call->expr.get()))));
-            const auto count = call->suffix ? call->suffix->exprs.size() : 0;
-            args.push_back(integer_arg(static_cast<long long>(count)));
-            if (call->suffix) {
-                for (const auto& argument : call->suffix->exprs)
-                    args.push_back(ensure_temp(eval_as_expr(argument.get())));
-            }
-            return expression_call("__lmx_cas_expr_function", std::move(args));
-        }
-        case ASTKind::SuffixBracket: {
-            auto value = eval_suffix_bracket(
-                reinterpret_cast<SuffixBracketNode*>(expr));
-            return promote_runtime_value(
-                std::move(value), expr->promoted_from_type);
-        }
-        case ASTKind::LiteralPayload: {
-            const auto* payload = reinterpret_cast<const LiteralPayloadNode*>(expr);
-            if (payload->payload_kind == LiteralPayloadNode::Kind::Interval) {
-                return expression_call("__lmx_cas_expr_interval", {
-                    ensure_temp(eval_as_expr(payload->elements[0].get())),
-                    ensure_temp(eval_as_expr(payload->elements[1].get())),
-                    ensure_temp(std::make_shared<MirLiteralExpr>(
-                        MirLiteralKind::Boolean, payload->lower_closed ? "true" : "false")),
-                    ensure_temp(std::make_shared<MirLiteralExpr>(
-                        MirLiteralKind::Boolean, payload->upper_closed ? "true" : "false"))});
-            }
-            std::vector<std::shared_ptr<MirRefExpr>> args;
-            args.push_back(integer_arg(static_cast<long long>(payload->elements.size())));
-            for (const auto& element : payload->elements)
-                args.push_back(ensure_temp(eval_as_expr(element.get())));
-            return expression_call("__lmx_cas_expr_set", std::move(args));
-        }
-        case ASTKind::NativeFuncCall: {
-            const auto* call = reinterpret_cast<const NativeFuncCallExpr*>(expr);
-            std::vector<std::shared_ptr<MirRefExpr>> arguments;
-            if (call->suffix) {
-                for (const auto& argument : call->suffix->exprs)
-                    arguments.push_back(ensure_temp(eval(argument.get())));
-            }
-            auto name = dotted_name(call->expr.get());
-            if (!call->adt_constructor.empty()) {
-                name += "\x1f";
-                name += call->adt_constructor;
-            }
-            auto value = std::make_shared<MirCCallExpr>(
-                std::move(name), std::move(arguments));
-            if (expr->promoted_from_type)
-                return promote_runtime_value(std::move(value), expr->promoted_from_type);
-            if (is_expr_type(expr->type)) return value;
-            return promote_runtime_value(std::move(value), expr->type);
-        }
-        case ASTKind::UnitAnnotated: {
-            const auto* unit = reinterpret_cast<const UnitAnnotatedExprNode*>(expr);
-            return expression_call("__lmx_cas_expr_attach_unit",
-                            unit_arguments(eval_as_expr(unit->value.get()), unit->resolved_unit));
-        }
-        case ASTKind::AsExpr: {
-            const auto* as = reinterpret_cast<const AsExprNode*>(expr);
-            auto value = eval_as_expr(as->expr.get());
-            switch (as->cast_kind) {
-            case AsExprNode::Kind::Unit:
-                return expression_call("__lmx_cas_expr_convert_unit",
-                                unit_arguments(std::move(value), as->resolved_unit));
-            case AsExprNode::Kind::Num:
-                return expression_call("__lmx_cas_expr_strip_base_value", {ensure_temp(std::move(value))});
-            case AsExprNode::Kind::Scalar:
-                return expression_call("__lmx_cas_expr_strip_display_value", {ensure_temp(std::move(value))});
-            case AsExprNode::Kind::Type:
-                return value;
-            }
-            std::unreachable();
-        }
-        default:
-            std::unreachable();
-        }
-    }
-
-    std::shared_ptr<MirExpr> eval_adt_binding(BinaryNode *node) {
-        std::vector<std::shared_ptr<MirRefExpr>> fields;
-        fields.push_back(ensure_temp(eval(node->lhs.get())));
-        fields.push_back(ensure_temp(eval(node->rhs.get())));
-        return std::make_shared<MirAdtNewExpr>("Binding", "Binding", std::move(fields));
-    }
 
     std::shared_ptr<MirExpr> eval_match(MatchExprNode *node) {
-        const auto target = ensure_temp(eval(node->target.get()));
+        std::vector<std::string> pattern_locals;
+        const auto save_pattern_value = [&](std::shared_ptr<MirExpr> value) {
+            const auto name = new_temp();
+            pattern_locals.push_back(name);
+            emit(std::make_shared<MirAssign>(name, std::move(value)));
+            return std::make_shared<MirRefExpr>(name, false);
+        };
+        const auto target = save_pattern_value(eval(node->target.get()));
         const auto end_label = new_label();
         const auto result_name = new_temp();
 
@@ -517,19 +267,31 @@ class Builder {
             case Pattern::Kind::Wildcard:
                 break;
             case Pattern::Kind::Binding:
-                emit(std::make_shared<MirAssign>(pattern.name, value));
+                emit(std::make_shared<MirAssign>(pattern.compiled_symbol, value));
+                pattern_locals.push_back(pattern.compiled_symbol);
                 break;
             case Pattern::Kind::Literal: {
                 auto literal = eval(pattern.literal.get());
                 emit_expr(std::make_shared<MirIfFalseExpr>(
-                    std::make_shared<MirICmpEqExpr>(value, literal), fail_label));
+                    std::make_shared<MirBinaryExpr>(runtime::Opcode::ICmpEq, value, literal), fail_label));
                 break;
             }
             case Pattern::Kind::Constructor: {
+                if (pattern.adt_type_name == "Equivalence") {
+                    const auto state = pattern.name == "Equivalent" ? "0"
+                        : pattern.name == "Different" ? "1" : "2";
+                    emit_expr(std::make_shared<MirIfFalseExpr>(
+                        std::make_shared<MirBinaryExpr>(runtime::Opcode::ICmpEq, value,
+                            std::make_shared<MirLiteralExpr>(MirLiteralKind::Equivalence, state)),
+                        fail_label));
+                    break;
+                }
                 emit_expr(std::make_shared<MirIfFalseExpr>(
                     std::make_shared<MirAdtIsExpr>(value, pattern.adt_type_name, pattern.name), fail_label));
                 for (size_t i = 0; i < pattern.fields.size(); ++i) {
-                    auto field = temp_assign(std::make_shared<MirAdtGetExpr>(value, static_cast<uint8_t>(i)));
+                    auto field = save_pattern_value(declare_type(
+                        std::make_shared<MirAdtGetExpr>(value, static_cast<uint8_t>(i)),
+                        pattern.fields[i].type));
                     emit_pattern(pattern.fields[i], field, fail_label);
                 }
                 break;
@@ -543,11 +305,18 @@ class Builder {
             if (node->arms[i].guard) {
                 emit_expr(std::make_shared<MirIfFalseExpr>(eval(node->arms[i].guard.get()), next_label));
             }
-            const auto result = emit_to_temp(result_name, eval(node->arms[i].value.get()));
+            auto value = eval(node->arms[i].value.get());
+            // Statement-only arms still contribute a null value to the match.
+            if (!value)
+                value = std::make_shared<MirLiteralExpr>(MirLiteralKind::Null, "");
+            const auto result = emit_to_temp(result_name, std::move(value));
             emit_expr(std::make_shared<MirGotoExpr>(end_label));
             emit_label(next_label);
         }
         emit_label(end_label);
+        for (const auto& name : pattern_locals)
+            emit(std::make_shared<MirAssign>(name,
+                std::make_shared<MirLiteralExpr>(MirLiteralKind::Null, "")));
         return std::make_shared<MirRefExpr>(result_name, true);
     }
 
@@ -567,7 +336,7 @@ class Builder {
 public:
     explicit Builder(MirModule &mod) noexcept : module_(mod)  {}
 
-    void process(StmtNode *stmt) noexcept {
+    void process(StmtNode *stmt) {
         switch (stmt->kind) {
         case ASTKind::ExprStmt: {
             const auto *node = reinterpret_cast<ExprStmtNode *>(stmt);
@@ -596,9 +365,10 @@ public:
             break;
         }
         case ASTKind::VarDecl: {
-            if (auto *node = reinterpret_cast<VarDeclNode *>(stmt); node->init_value) {
+            if (auto *node = reinterpret_cast<VarDeclNode *>(stmt); node->init_value && !node->is_constant) {
                 auto val = eval(node->init_value.get());
-                emit(std::make_shared<MirAssign>(node->id, std::move(val)));
+                emit(std::make_shared<MirAssign>(
+                    node->compiled_symbol.empty() ? node->id : node->compiled_symbol, std::move(val)));
             }
             break;
         }
@@ -606,34 +376,31 @@ public:
             const auto *node = reinterpret_cast<AssignStmtNode *>(stmt);
             auto val = eval(node->rhs.get());
             if (node->lhs->kind == ASTKind::SuffixBracket) {
-                auto *sb = reinterpret_cast<SuffixBracketNode *>(node->lhs.get());
-                emit(std::make_shared<MirArrStore>(
-                    ensure_temp(eval(sb->expr.get())),
-                    ensure_temp(eval(sb->suffix.get())),
-                    std::move(val)));
-            } else if (node->lhs->kind == ASTKind::TupleGetExpr) {
-                auto *tg = reinterpret_cast<TupleGetExprNode *>(node->lhs.get());
-                emit(std::make_shared<MirTupleStore>(
-                    ensure_temp(eval(tg->tup.get())),
-                    tg->i,
-                    std::move(val)));
+                val = ensure_temp(std::move(val));
+                std::vector<SuffixBracketNode*> path;
+                auto* root = node->lhs.get();
+                while (root->kind == ASTKind::SuffixBracket) {
+                    auto* index = static_cast<SuffixBracketNode*>(root);
+                    path.push_back(index);
+                    root = index->expr.get();
+                }
+                std::vector<std::shared_ptr<MirExpr>> indices;
+                for (auto* index : path | std::views::reverse)
+                    indices.push_back(ensure_temp(eval(index->suffix.get())));
+                const auto* id = static_cast<IdentifierNode*>(root);
+                emit(std::make_shared<MirPathStore>(
+                    id->compiled_symbol.empty() ? id->id : id->compiled_symbol,
+                    std::move(indices), std::move(val)));
             } else if (node->lhs->kind == ASTKind::Identifier) {
                 auto *id = reinterpret_cast<IdentifierNode *>(node->lhs.get());
-                emit(std::make_shared<MirAssign>(id->id, std::move(val)));
+                emit(std::make_shared<MirAssign>(
+                    id->compiled_symbol.empty() ? id->id : id->compiled_symbol, std::move(val)));
             } else {
                 eval(node->lhs.get());
             }
             break;
         }
-        case ASTKind::SymDecl: {
-            const auto* node = reinterpret_cast<SymDeclNode *>(stmt);
-            for (const auto& id : node->ids) {
-                std::vector<std::shared_ptr<MirRefExpr>> args;
-                args.push_back(ensure_temp(std::make_shared<MirLiteralExpr>(MirLiteralKind::String, id)));
-                emit(std::make_shared<MirAssign>(id, expression_call("__lmx_cas_expr_symbol", std::move(args))));
-            }
-            break;
-        }
+        case ASTKind::SymDecl:
         case ASTKind::TypeDecl:
             break;
         case ASTKind::FuncImpl: {
@@ -666,58 +433,32 @@ public:
             emit(std::make_shared<MirFuncDefine>(
                 func->compiled_symbol.empty() ? func->func_id
                                               : func->compiled_symbol,
-                std::move(params), std::move(body)));
+                std::move(params), std::move(body), func->make_type()));
             break;
         }
         case ASTKind::LoopStmt: {
-            const auto *node = reinterpret_cast<LoopStmtNode *>(stmt);
-            auto cl = new_label() + "_continue";
-            auto bl = new_label() + "_break";
-            continue_labels.push_back(cl);
-            break_labels.push_back(bl);
-            emit(std::make_shared<MirLabel>(cl));
-
-            std::shared_ptr<MirExpr> left_result = std::make_shared<MirNopExpr>();
+            const auto* node = static_cast<LoopStmtNode*>(stmt);
+            const auto counter = new_temp();
+            const auto start = new_label();
+            const auto next = new_label();
+            const auto end = new_label();
             if (node->expr) {
-                left_result = eval(node->expr.get());
-
-                auto zero = new_temp();
-                auto zero_lit = std::make_shared<MirLiteralExpr>(MirLiteralKind::Integer, "0");
-                emit(std::make_shared<MirTempAssign>(zero, zero_lit));
-
-                auto result_tmp = new_temp();
-                emit(std::make_shared<MirTempAssign>(
-                    result_tmp,
-                    std::make_shared<MirICmpEqExpr>(
-                            left_result, std::make_shared<MirRefExpr>(zero, true)
-                        )
-                ));
-
-                auto if_expr = std::make_shared<MirIfTrueExpr>(std::make_shared<MirRefExpr>(result_tmp, true), bl);
-                emit(std::make_shared<MirExprNode>(if_expr));
+                emit(std::make_shared<MirAssign>(counter,
+                    std::make_shared<MirUnaryExpr>(runtime::Opcode::CountInit,
+                        ensure_temp(eval(node->expr.get())))));
             }
-
-            for (auto& s : node->body) {
-                process(s.get());
-            }
-
-
-            if (node->expr) {
-                auto one = new_temp();
-                auto one_lit = std::make_shared<MirLiteralExpr>(MirLiteralKind::Integer, "1");
-                emit(std::make_shared<MirTempAssign>(one, one_lit));
-
-                emit(std::make_shared<MirTempAssign>(
-                    reinterpret_cast<MirRefExpr*>(left_result.get())->name,
-                    std::make_shared<MirISubExpr>(left_result, one_lit)
-                    ));
-            }
-
-
-            emit(std::make_shared<MirExprNode>(std::make_shared<MirGotoExpr>(cl)));
-
-            emit(std::make_shared<MirLabel>(bl));
-
+            continue_labels.push_back(next);
+            break_labels.push_back(end);
+            emit_label(start);
+            if (node->expr)
+                emit_expr(std::make_shared<MirCountNextExpr>(counter, end));
+            for (const auto& s : node->body) process(s.get());
+            emit_label(next);
+            emit_expr(std::make_shared<MirGotoExpr>(start));
+            emit_label(end);
+            if (node->expr)
+                emit(std::make_shared<MirAssign>(counter,
+                    std::make_shared<MirLiteralExpr>(MirLiteralKind::Null, "")));
             continue_labels.pop_back();
             break_labels.pop_back();
             break;
@@ -728,59 +469,25 @@ public:
     }
 
     void build_native_decl(NativeFuncDeclNode *node) const noexcept {
-        std::vector<runtime::ValueKind> params;
+        std::vector<runtime::NativeAbiKind> params;
+        std::vector<std::shared_ptr<Type>> contracts;
         for (auto &ty: node->params->stmts | std::views::values) {
-            params.push_back(native_value_kind(ty));
+            auto kind = native_abi_kind(ty);
+            if (kind == runtime::NativeAbiKind::Text && node->symbol.starts_with("lmx_kernel_"))
+                kind = runtime::NativeAbiKind::TextObject;
+            params.push_back(kind);
+            contracts.push_back(ty);
         }
-        if (node->symbol == "lmx_cas_parse_serialized_expr" && params.size() == 1)
-            params[0] = runtime::ValueKind::C_TextObj;
-        const auto ret_ty = native_value_kind(node->return_type);
-        emit(std::make_shared<MirNativeFuncDefine>(node->func_id, node->symbol, std::move(params), ret_ty));
+        auto ret_ty = native_abi_kind(node->return_type);
+        if (node->return_type->kind == TypeKind::Basic &&
+            std::static_pointer_cast<BasicType>(node->return_type)->type == runtime::ValueKind::Null)
+            ret_ty = runtime::NativeAbiKind::Void;
+        if (ret_ty == runtime::NativeAbiKind::Text && node->symbol.starts_with("lmx_"))
+            ret_ty = runtime::NativeAbiKind::TextObject;
+        emit(std::make_shared<MirNativeFuncDefine>(node->compiled_symbol, node->symbol,
+            std::move(params), ret_ty, std::move(contracts), node->return_type));
     }
 
-    void build_imported_native_decls(const Module *ast_mod) const noexcept {
-        bool has_imported_native = false;
-        const auto declare_exports = [this, &has_imported_native](
-            const auto& self,
-            const std::string& prefix,
-            const std::shared_ptr<ModuleType>& module_type) -> void {
-            for (const auto& exported : module_type->exports) {
-                const auto qualified_name = prefix + "." + exported.name;
-                if (exported.type->kind == TypeKind::Module) {
-                    self(self, qualified_name,
-                         std::static_pointer_cast<ModuleType>(exported.type));
-                    continue;
-                }
-                if (exported.type->kind != TypeKind::NativeFunction) continue;
-                const auto native_type =
-                    std::static_pointer_cast<NativeFunctionType>(exported.type);
-                std::vector<runtime::ValueKind> params;
-                for (const auto& param : native_type->params_ty) {
-                    params.push_back(native_value_kind(param));
-                }
-                if (native_type->name == "lmx_cas_parse_serialized_expr" && params.size() == 1)
-                    params[0] = runtime::ValueKind::C_TextObj;
-                const auto ret_ty = native_value_kind(native_type->ret_ty);
-                const auto overload_name =
-                    qualified_name + "\x1f" + native_type->name;
-                emit(std::make_shared<MirNativeFuncDefine>(
-                    qualified_name,
-                    native_type->name,
-                    params,
-                    ret_ty));
-                emit(std::make_shared<MirNativeFuncDefine>(
-                    overload_name,
-                    native_type->name,
-                    std::move(params),
-                    ret_ty));
-                has_imported_native = true;
-            }
-        };
-        for (const auto& [path, mod_ty] : ast_mod->imports) {
-            declare_exports(declare_exports, mod_ty->binding_name, mod_ty);
-        }
-        if (has_imported_native && module_.lib_name.empty()) module_.lib_name = "liblamina";
-    }
 
 
     void build(const Module *ast_mod) {
@@ -788,7 +495,6 @@ public:
         for (auto& n : ast_mod->native_funcs) {
             build_native_decl(n.get());
         }
-        build_imported_native_decls(ast_mod);
 
         for (auto &decl : ast_mod->decls) {
             process(decl.get());
@@ -806,29 +512,39 @@ public:
             emit(std::make_shared<MirFuncDefine>(
                 builtin.compiled_symbol,
                 std::vector<std::string>{builtin.parameter_name},
-                std::move(body)));
+                std::move(body),
+                type_pool.function({builtin.parameter_type}, builtin.return_type)));
         }
     }
 };
 
 std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
-    if (is_expr_type(expr->type)) {
-        if (expr->promoted_from_type) return eval_as_expr(expr);
-        if (expr->kind == ASTKind::Literal ||
-            expr->kind == ASTKind::LiteralPayload ||
-            expr->kind == ASTKind::UnitAnnotated ||
-            expr->kind == ASTKind::AsExpr) {
-            return eval_as_expr(expr);
+    auto value = eval_value(expr);
+    if (expr->kind == ASTKind::Identifier &&
+        !static_cast<const IdentifierNode*>(expr)->is_zero_adt_constructor &&
+        !expr->declared_type)
+        return value;
+    return declare_type(std::move(value), expr->declared_type ? expr->declared_type : expr->type);
+}
+
+std::shared_ptr<MirExpr> Builder::eval_value(ExprNode *expr) {
+    if (expr->constant_value) {
+        if (expr->kind == ASTKind::DotExpr) {
+            const auto* member = static_cast<const DotExprNode*>(expr);
+            if (!static_module_reference(member->expr.get()))
+                emit_expr(eval(member->expr.get()));
         }
-        if (expr->kind == ASTKind::SuffixParen &&
-            reinterpret_cast<SuffixParenNode*>(expr)->is_symbolic_call)
-            return eval_as_expr(expr);
-        if (expr->kind == ASTKind::Identifier) {
-            const auto *id = reinterpret_cast<const IdentifierNode *>(expr);
-            if (id->id == "I") {
-                return eval_as_expr(expr);
-            }
-        }
+        runtime::MathScope scope;
+        const auto& value = *expr->constant_value;
+        if (value.kind() == lmcas::ExpressionKind::Symbol)
+            return std::make_shared<MirUnaryExpr>(runtime::Opcode::Symbol,
+                string_arg(std::string(value.symbol_name())));
+        const auto properties = value.number_properties();
+        const bool exact_rational = value.kind() == lmcas::ExpressionKind::Number &&
+            properties && properties->finite && value.precision() == 0;
+        return std::make_shared<MirLiteralExpr>(
+            exact_rational ? MirLiteralKind::ExactRecord : MirLiteralKind::MathRecord,
+            compiler_math(lmcas::encode(value, scope.context())));
     }
     switch (expr->kind) {
     case ASTKind::Literal: {
@@ -852,12 +568,40 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
         }
         std::abort();
     }
+    case ASTKind::Checked: {
+        const auto* checked = static_cast<CheckedExprNode*>(expr);
+        if (checked->check == CheckedExprNode::Check::NumericConstraint &&
+            (checked->type->kind != TypeKind::Numeric ||
+             std::static_pointer_cast<NumericType>(checked->type)->has_unit))
+            return std::make_shared<MirCheckContractExpr>(
+                ensure_temp(eval(checked->expr.get())), checked->type);
+        runtime::Opcode::Opcode opcode;
+        switch (checked->check) {
+        case CheckedExprNode::Check::NumericConstraint: opcode = runtime::Opcode::CheckNumeric; break;
+        case CheckedExprNode::Check::ConcreteInt64: opcode = runtime::Opcode::CheckInt64; break;
+        case CheckedExprNode::Check::Condition: opcode = runtime::Opcode::CheckCondition; break;
+        default: std::abort();
+        }
+        auto constraint = static_cast<uint8_t>(checked->constraint);
+        return std::make_shared<MirUnaryExpr>(opcode,
+            ensure_temp(eval(checked->expr.get())), constraint);
+    }
+    case ASTKind::Converted: {
+        const auto* converted = static_cast<const ConvertedExprNode*>(expr);
+        return convert_coefficient(eval(converted->expr.get()),
+            converted->expr->type, converted->type);
+    }
+    case ASTKind::EquivalenceLiteral:
+        return std::make_shared<MirLiteralExpr>(MirLiteralKind::Equivalence,
+            std::to_string(static_cast<EquivalenceLiteralNode*>(expr)->state));
     case ASTKind::UnitAnnotated: {
-        const auto* unit = reinterpret_cast<UnitAnnotatedExprNode*>(expr);
+        const auto* unit = static_cast<UnitAnnotatedExprNode*>(expr);
         return eval(unit->value.get());
     }
     case ASTKind::Identifier: {
         auto *id = reinterpret_cast<IdentifierNode *>(expr);
+        if (id->id == "I" && expr->type->kind == TypeKind::Numeric)
+            return std::make_shared<MirUnaryExpr>(runtime::Opcode::ImaginaryUnit, nullptr);
         if (id->is_zero_adt_constructor) {
             return std::make_shared<MirAdtNewExpr>(id->adt_type_name, id->id,
                                                    std::vector<std::shared_ptr<MirRefExpr>>{});
@@ -866,42 +610,27 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
             id->compiled_symbol.empty() ? id->id : id->compiled_symbol, false);
     }
     case ASTKind::Unary: {
-        auto *un = reinterpret_cast<UnaryNode *>(expr);
-        if (is_expr_type(expr->type)) {
-            return eval_as_expr(expr);
+        const auto* un = static_cast<UnaryNode*>(expr);
+        if (un->op == UnaryNode::Op::Neg && un->expr->kind == ASTKind::Literal) {
+            const auto* literal = static_cast<LiteralNode*>(un->expr.get());
+            if (literal->kind == LiteralNode::Kind::Integer ||
+                literal->kind == LiteralNode::Kind::Float)
+                return std::make_shared<MirLiteralExpr>(
+                    literal->kind == LiteralNode::Kind::Integer
+                        ? MirLiteralKind::Integer : MirLiteralKind::Float,
+                    "-" + literal->val);
         }
-        auto operand = ensure_temp(eval(un->expr.get()));
-        if (un->op == UnaryNode::Op::Not) {
-            auto false_lit = std::make_shared<MirLiteralExpr>(MirLiteralKind::Boolean, "false");
-            auto false_ref = ensure_temp(std::move(false_lit));
-            return temp_assign(std::make_shared<MirICmpEqExpr>(
-                std::move(operand), std::move(false_ref)));
-        }
-        if (is_int_type(expr->type.get())) {
-            return temp_assign(std::make_shared<MirINegExpr>(std::move(operand)));
-        }
-        return temp_assign(std::make_shared<MirFNegExpr>(std::move(operand)));
+        return std::make_shared<MirUnaryExpr>(
+            un->op == UnaryNode::Op::Not ? runtime::Opcode::Not : runtime::Opcode::INeg,
+            ensure_temp(eval(un->expr.get())));
     }
     case ASTKind::Binary: {
         auto *bin = reinterpret_cast<BinaryNode *>(expr);
-        if (is_expr_type(expr->type)) {
-            return eval_as_expr(expr);
-        }
-        if (bin->op == BinaryNode::Op::Bind) {
-            return eval_adt_binding(bin);
-        }
         if (bin->op == BinaryNode::Op::In || bin->op == BinaryNode::Op::NotIn) {
-            auto element = eval(bin->lhs.get());
-            if (bin->lhs->type->kind == TypeKind::Dimensioned &&
-                is_named_type(bin->rhs->type, "interval")) {
-                const auto dimensioned =
-                    std::static_pointer_cast<DimensionedType>(bin->lhs->type);
-                element = apply_scale(std::move(element),
-                                      dimensioned->unit.scale_to_base);
-            }
+            auto element = ensure_temp(eval(bin->lhs.get()));
+            auto container = ensure_temp(eval(bin->rhs.get()));
             return temp_assign(std::make_shared<MirContainsExpr>(
-                std::move(element), eval(bin->rhs.get()),
-                bin->op == BinaryNode::Op::NotIn));
+                std::move(element), std::move(container), bin->op == BinaryNode::Op::NotIn));
         }
         const bool set_difference =
             bin->op == BinaryNode::Op::Sub &&
@@ -931,8 +660,21 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
             default:
                 std::unreachable();
             }
-            return temp_assign(std::make_shared<MirSetBinaryExpr>(
-                opcode, eval(bin->lhs.get()), eval(bin->rhs.get())));
+            auto lhs = ensure_temp(eval(bin->lhs.get()));
+            auto rhs = ensure_temp(eval(bin->rhs.get()));
+            return temp_assign(std::make_shared<MirBinaryExpr>(opcode, std::move(lhs), std::move(rhs)));
+        }
+        switch (bin->op) {
+        case BinaryNode::Op::And:
+        case BinaryNode::Op::Or:
+            if (expr->type->kind == TypeKind::Numeric) {
+                auto lhs = ensure_temp(eval(bin->lhs.get()));
+                auto rhs = ensure_temp(eval(bin->rhs.get()));
+                return temp_assign(std::make_shared<MirBinaryExpr>(
+                    binary_opcode(bin->op), std::move(lhs), std::move(rhs)));
+            }
+            break;
+        default: break;
         }
         switch (bin->op) {
         case BinaryNode::Op::And: {
@@ -966,55 +708,10 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
             return result_ref;
         }
         default: {
-            if (is_comparison_op(bin->op)) {
-                const bool is_float = is_float_type(bin->lhs->type.get()) ||
-                                      is_float_type(bin->rhs->type.get());
-                auto lhs = ensure_temp(eval(bin->lhs.get()));
-                auto rhs = ensure_temp(eval(bin->rhs.get()));
-                return temp_assign(eval_binary_cmp(bin->op, std::move(lhs), std::move(rhs), is_float));
-            }
-            const auto exponent_value = signed_integer_literal(bin->rhs.get());
-            if (bin->op == BinaryNode::Op::Pow &&
-                bin->lhs->type->kind == TypeKind::Dimensioned && exponent_value) {
-                const auto exponent = *exponent_value;
-                auto base = ensure_temp(eval(bin->lhs.get()));
-                if (exponent == 0) {
-                    return std::make_shared<MirLiteralExpr>(MirLiteralKind::Float, "1");
-                }
-                std::shared_ptr<MirExpr> result = base;
-                for (int i = 1; i < std::abs(exponent); ++i) {
-                    result = temp_assign(std::make_shared<MirFMulExpr>(
-                        ensure_temp(std::move(result)), base));
-                }
-                if (exponent < 0) {
-                    result = temp_assign(std::make_shared<MirFDivExpr>(
-                        ensure_temp(std::make_shared<MirLiteralExpr>(
-                            MirLiteralKind::Float, "1")),
-                        ensure_temp(std::move(result))));
-                }
-                return result;
-            }
-            bool is_float = is_float_type(bin->lhs->type.get()) ||
-                            is_float_type(bin->rhs->type.get()) ||
-                            is_float_type(expr->type.get());
-            auto lhs_value = eval(bin->lhs.get());
-            auto rhs_value = eval(bin->rhs.get());
-            if ((bin->op == BinaryNode::Op::Mul || bin->op == BinaryNode::Op::Div) &&
-                expr->type->kind != TypeKind::Dimensioned &&
-                bin->lhs->type->kind == TypeKind::Dimensioned &&
-                bin->rhs->type->kind == TypeKind::Dimensioned) {
-                const auto lhs_type =
-                    std::static_pointer_cast<DimensionedType>(bin->lhs->type);
-                const auto rhs_type =
-                    std::static_pointer_cast<DimensionedType>(bin->rhs->type);
-                lhs_value = apply_scale(std::move(lhs_value),
-                                        lhs_type->unit.scale_to_base);
-                rhs_value = apply_scale(std::move(rhs_value),
-                                        rhs_type->unit.scale_to_base);
-            }
-            auto lhs = ensure_temp(std::move(lhs_value));
-            auto rhs = ensure_temp(std::move(rhs_value));
-            return temp_assign(eval_binary_arith(bin->op, std::move(lhs), std::move(rhs), is_float));
+            auto lhs = ensure_temp(eval(bin->lhs.get()));
+            auto rhs = ensure_temp(eval(bin->rhs.get()));
+            return temp_assign(std::make_shared<MirBinaryExpr>(
+                binary_opcode(bin->op), std::move(lhs), std::move(rhs)));
         }
         }
     }
@@ -1024,57 +721,49 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
         elements.reserve(payload->elements.size());
         for (auto& element : payload->elements) {
             auto value = eval(element.get());
-            if (payload->payload_kind == LiteralPayloadNode::Kind::Interval &&
-                element->type->kind == TypeKind::Dimensioned) {
-                const auto dimensioned =
-                    std::static_pointer_cast<DimensionedType>(element->type);
-                value = apply_scale(std::move(value),
-                                    dimensioned->unit.scale_to_base);
-            }
             elements.push_back(ensure_temp(std::move(value)));
         }
+        const auto& arguments = std::static_pointer_cast<NamedType>(payload->type)->args;
+        const bool generic_set = payload->payload_kind == LiteralPayloadNode::Kind::Set &&
+            (arguments.size() != 1 || !kernel_set_element(arguments.front()));
         return std::make_shared<MirLiteralNewExpr>(
             payload->payload_kind, std::move(elements),
-            payload->lower_closed, payload->upper_closed);
+            payload->lower_closed, payload->upper_closed, generic_set);
     }
     case ASTKind::Block: {
         auto *block = reinterpret_cast<BlockExprNode *>(expr);
         return process_block(block);
     }
     case ASTKind::SuffixParen: {
-        auto *call = reinterpret_cast<SuffixParenNode *>(expr);
-
-        std::vector<std::shared_ptr<MirRefExpr>> arg_refs;
-        if (call->suffix) {
-            for (auto &arg : call->suffix->exprs) {
-                auto arg_val = eval(arg.get());
-                arg_refs.push_back(ensure_temp(std::move(arg_val)));
-            }
+        const auto* call = static_cast<SuffixParenNode*>(expr);
+        const auto count = call->suffix ? call->suffix->exprs.size() : 0;
+        std::vector<std::shared_ptr<MirRefExpr>> args(count);
+        if (call->pipe_first)
+            args[call->argument_order.empty() ? 0 : call->argument_order[0]] =
+                temp_assign(eval_argument(call->suffix->exprs[0].get()));
+        std::shared_ptr<MirRefExpr> target;
+        if (!call->is_adt_constructor && call->intrinsic == SuffixParenNode::Intrinsic::None)
+            target = temp_assign(eval(call->expr.get()));
+        for (size_t i = call->pipe_first ? 1 : 0; i < count; ++i) {
+            const auto position = call->argument_order.empty() ? i : call->argument_order[i];
+            args[position] = temp_assign(eval_argument(call->suffix->exprs[i].get()));
         }
-        if (call->is_adt_constructor) {
-            return std::make_shared<MirAdtNewExpr>(call->adt_type_name,
-                                                   call->adt_constructor,
-                                                   std::move(arg_refs));
-        }
-        std::shared_ptr<MirExpr> call_result;
-        if (call->can_fast) {
-            const auto* identifier =
-                static_cast<IdentifierNode*>(call->expr.get());
-            const auto& func_name = identifier->compiled_symbol.empty()
-                ? identifier->id : identifier->compiled_symbol;
-            call_result = std::make_shared<MirCallFastExpr>(
-                func_name, std::move(arg_refs));
-        } else {
-            const auto reg_func = temp_assign(eval(call->expr.get()));
-            call_result = std::make_shared<MirCallExpr>(reg_func, std::move(arg_refs));
-        }
-        if (is_expr_type(expr->type) && call->expr->type->kind == TypeKind::Function) {
+        convert_arguments(call->suffix.get(), call->argument_order, args);
+        if (call->is_adt_constructor)
+            return std::make_shared<MirAdtNewExpr>(
+                call->adt_type_name, call->adt_constructor, std::move(args),
+                call->argument_contracts);
+        if (call->intrinsic != SuffixParenNode::Intrinsic::None)
+            return std::make_shared<MirBinaryExpr>(
+                runtime::Opcode::Approximate,
+                args[call->intrinsic_value_index], args[1 - call->intrinsic_value_index]);
+        if (call->expr->type->kind == TypeKind::Function) {
             const auto function = std::static_pointer_cast<FunctionType>(call->expr->type);
-            if (!is_expr_type(function->ret_ty)) {
-                return expression_call("__lmx_cas_expr_promote_value", {ensure_temp(std::move(call_result))});
-            }
+            if (function->dynamic_arity && function->ret_ty->kind == TypeKind::Unknown)
+                return std::make_shared<MirCallExpr>(std::move(target), std::move(args), true,
+                    native_argument_kinds(call->suffix.get(), call->argument_order));
         }
-        return call_result;
+        return std::make_shared<MirCallExpr>(std::move(target), std::move(args));
     }
     case ASTKind::SuffixBracket:
         return eval_suffix_bracket(
@@ -1109,40 +798,46 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
     case ASTKind::MatchExpr:
         return eval_match(reinterpret_cast<MatchExprNode*>(expr));
     case ASTKind::AsExpr: {
-        auto *as = reinterpret_cast<AsExprNode *>(expr);
-        if (as->cast_kind == AsExprNode::Kind::Type) return eval(as->expr.get());
-        if (is_expr_type(as->expr->type)) return eval_as_expr(expr);
-        auto value = eval(as->expr.get());
-        if (as->cast_kind == AsExprNode::Kind::Scalar) return value;
-        if (as->expr->type->kind != TypeKind::Dimensioned) return value;
-        const auto source = std::static_pointer_cast<DimensionedType>(as->expr->type);
-        if (as->cast_kind == AsExprNode::Kind::Num) {
-            return apply_scale(std::move(value), source->unit.scale_to_base);
+        const auto* as = static_cast<AsExprNode*>(expr);
+        auto value = ensure_temp(eval(as->expr.get()));
+        switch (as->cast_kind) {
+        case AsExprNode::Kind::Type: return value;
+        case AsExprNode::Kind::Unit:
+            return convert_coefficient(std::move(value), as->expr->type, as->type);
+        case AsExprNode::Kind::Num:
+            return scale_coefficient(std::move(value),
+                std::static_pointer_cast<NumericType>(as->expr->type)->unit.value.scale_to_base());
+        case AsExprNode::Kind::Scalar:
+            return value;
         }
-        const auto factor = source->unit.scale_to_base.divided_by(
-            as->resolved_unit.scale_to_base);
-        return factor ? apply_scale(std::move(value), *factor) : value;
+        std::unreachable();
     }
     case ASTKind::NativeFuncCall: {
-        auto *call = reinterpret_cast<NativeFuncCallExpr*>(expr);
-        std::vector<std::shared_ptr<MirRefExpr>> arg_refs;
-        if (call->suffix) {
-            for (auto &arg : call->suffix->exprs) {
-                auto arg_val = eval(arg.get());
-                arg_refs.push_back(ensure_temp(std::move(arg_val)));
-            }
+        const auto* call = static_cast<NativeFuncCallExpr*>(expr);
+        const auto count = call->suffix ? call->suffix->exprs.size() : 0;
+        std::vector<std::shared_ptr<MirRefExpr>> args(count);
+        if (call->pipe_first)
+            args[call->argument_order.empty() ? 0 : call->argument_order[0]] =
+                temp_assign(eval_argument(call->suffix->exprs[0].get()));
+        auto target = temp_assign(eval(call->expr.get()));
+        for (size_t i = call->pipe_first ? 1 : 0; i < count; ++i) {
+            const auto position = call->argument_order.empty() ? i : call->argument_order[i];
+            args[position] = temp_assign(eval_argument(call->suffix->exprs[i].get()));
         }
-        auto func_name = dotted_name(call->expr.get());
-        if (!call->adt_constructor.empty()) {
-            func_name += "\x1f";
-            func_name += call->adt_constructor;
+        convert_arguments(call->suffix.get(), call->argument_order, args);
+        const auto function = std::static_pointer_cast<NativeFunctionType>(call->expr->type);
+        if (!function->params_ty.empty() &&
+            native_abi_kind(function->params_ty.back()) == runtime::NativeAbiKind::VarArgs) {
+            return std::make_shared<MirCallExpr>(std::move(target), std::move(args), true,
+                native_argument_kinds(call->suffix.get(), call->argument_order));
         }
-        auto call_expr = std::make_shared<MirCCallExpr>(
-            std::move(func_name), std::move(arg_refs));
-        return call_expr;
+        return std::make_shared<MirCallExpr>(std::move(target), std::move(args));
     }
     case ASTKind::DotExpr: {
         const auto *dot = reinterpret_cast<DotExprNode *>(expr);
+        if (dot->expr->type->kind == TypeKind::Array && dot->rhs->id == "length")
+            return std::make_shared<MirUnaryExpr>(runtime::Opcode::ArrayLength,
+                                                 ensure_temp(eval(dot->expr.get())));
         if (dot->is_zero_adt_constructor) {
             return std::make_shared<MirAdtNewExpr>(dot->adt_type_name, dot->rhs->id,
                                                    std::vector<std::shared_ptr<MirRefExpr>>{});
@@ -1156,10 +851,9 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
         } else {
             mod_ref = temp_assign(eval(dot->expr.get()));
         }
-        const auto& symbol = dot->compiled_symbol.empty()
-            ? dot->rhs->id : dot->compiled_symbol;
+        const auto& symbol = dot->compiled_symbol.empty() ? dot->rhs->id : dot->compiled_symbol;
         auto attr = std::make_shared<MirGetModuleAttrExpr>(
-            mod_ref, std::move(mod_name), symbol);
+            mod_ref, std::move(mod_name), symbol, expr->type->kind == TypeKind::NativeFunction);
          return temp_assign(attr);
          break;
     }
@@ -1197,6 +891,7 @@ std::shared_ptr<MirExpr> Builder::eval(ExprNode *expr) {
 MirModule MirBuilder::from_ast_module(const std::shared_ptr<Module> &ast) {
     MirModule mod;
     mod.lib_name = ast->lib_name;
+    mod.contract_declarations = ast->contract_declarations;
     const auto add_module = [&](const auto& self, const std::string& name,
                                 const std::shared_ptr<ModuleType>& type) -> void {
         if (!mod.imports.emplace(name, type).second) return;

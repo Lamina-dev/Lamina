@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -32,14 +33,17 @@ class Compiler final : public hir::ModuleResolver {
     std::optional<std::string> initial_source;
     std::filesystem::path source_root;
     std::filesystem::path cache_root;
+    std::array<std::filesystem::path, 3> standard_roots;
     std::unordered_map<std::string, hir::ResolvedModule> resolved_modules;
     std::unordered_set<std::string> modules_in_progress;
 
     bool compile_source_impl(std::string source, const std::string& name,
-                             CompileStage stage, CompileResult& result) noexcept;
+                             CompileStage stage, CompileResult& result,
+                             std::string nominal_namespace = {}) noexcept;
     bool compile_file_impl(const std::filesystem::path& path, CompileStage stage,
                            CompileResult& result) noexcept;
     void configure_root(const std::filesystem::path& source_name) noexcept;
+    std::string standard_module_namespace(const std::filesystem::path& source) const;
 
     [[nodiscard]] std::optional<std::pair<std::filesystem::path, std::filesystem::path>>
     find_module(const std::string& name) const noexcept;

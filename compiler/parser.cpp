@@ -2,6 +2,9 @@
 #include "parser.hpp"
 
 #include <filesystem>
+#include <algorithm>
+#include <charconv>
+#include <cstdint>
 
 #include "error.hpp"
 
@@ -21,6 +24,7 @@ static BinaryNode::Op token_to_binary_op(const TokenType type) {
     case TokenType::KW_XOR: return BinaryNode::Op::SetSymmetricDifference;
     case TokenType::DOUBLE_ARROW: return BinaryNode::Op::Bind;
     case TokenType::EQ: return BinaryNode::Op::Eq;
+    case TokenType::EQUIVALENT: return BinaryNode::Op::Equivalent;
     case TokenType::NE: return BinaryNode::Op::Ne;
     case TokenType::GT: return BinaryNode::Op::Gt;
     case TokenType::LT: return BinaryNode::Op::Lt;
@@ -118,7 +122,7 @@ bool Parser::follows_unit_spec() const noexcept {
                  tokens[cursor].type == TokenType::OPER_MINUS)) ++cursor;
             if (cursor >= tokens.size() ||
                 tokens[cursor].type != TokenType::NUM_LITERAL ||
-                tokens[cursor].text.find('.') != std::string::npos) return false;
+                tokens[cursor].text.find_first_of(".eE") != std::string::npos) return false;
             ++cursor;
         }
         if (cursor >= tokens.size()) return false;
@@ -160,44 +164,60 @@ std::shared_ptr<ExprNode> Parser::parse_arrow() noexcept {
     if (match(TokenType::DOUBLE_ARROW)) {
         auto op = token_to_binary_op(cur().type);
         advance();
-        node = std::make_shared<BinaryNode>(line, col, node, op, parse_arrow());
+        node = std::make_shared<BinaryNode>(line, col, node, op, parse_pipe());
+        while (match(TokenType::DOUBLE_ARROW)) {
+            throw_error(ErrorType::Parse, "replacement rules cannot be chained", cur().line, cur().col);
+            advance();
+            (void)parse_pipe();
+        }
     }
     return node;
 }
 
 std::shared_ptr<ExprNode> Parser::parse_logical() noexcept {
-    PARSER_BINOP_L(parse_equality, while,
-        cur().type == TokenType::KW_OR ||
-        cur().type == TokenType::KW_AND
-        )
+    PARSER_BINOP_L(parse_conjunction, while, match(TokenType::KW_OR))
 }
 
-std::shared_ptr<ExprNode> Parser::parse_equality() noexcept {
-    PARSER_BINOP_L(parse_relational, while,
-        cur().type == TokenType::EQ ||
-        cur().type == TokenType::NE
-        )
+std::shared_ptr<ExprNode> Parser::parse_conjunction() noexcept {
+    PARSER_BINOP_L(parse_membership, while, match(TokenType::KW_AND))
 }
 
-std::shared_ptr<ExprNode> Parser::parse_relational() noexcept {
+std::shared_ptr<ExprNode> Parser::parse_membership() noexcept {
     auto line = cur().line, col = cur().col;
-    auto node = parse_addition();
-    while (cur().type == TokenType::GT ||
-           cur().type == TokenType::LT ||
-           cur().type == TokenType::LE ||
-           cur().type == TokenType::GE ||
-           cur().type == TokenType::KW_IN ||
-           cur().type == TokenType::KW_SUBSET ||
-           (cur().type == TokenType::NOT && peek_match(TokenType::KW_IN))) {
+    auto node = parse_comparison();
+    while (match(TokenType::KW_IN) || match(TokenType::KW_SUBSET) ||
+           (match(TokenType::NOT) && peek_match(TokenType::KW_IN))) {
         BinaryNode::Op op;
-        if (cur().type == TokenType::NOT) {
+        if (match(TokenType::NOT)) {
             advance();
             op = BinaryNode::Op::NotIn;
         } else {
             op = token_to_binary_op(cur().type);
         }
         advance();
-        node = std::make_shared<BinaryNode>(line, col, node, op, parse_addition());
+        node = std::make_shared<BinaryNode>(line, col, node, op, parse_comparison());
+        line = cur().line, col = cur().col;
+    }
+    return node;
+}
+
+std::shared_ptr<ExprNode> Parser::parse_comparison() noexcept {
+    auto line = cur().line, col = cur().col;
+    auto node = parse_as();
+    bool compared = false;
+    while (match(TokenType::EQ) || match(TokenType::EQUIVALENT) ||
+           match(TokenType::NE) || match(TokenType::GT) ||
+           match(TokenType::LT) || match(TokenType::LE) ||
+           match(TokenType::GE)) {
+        if (compared) {
+            throw_error(ErrorType::Parse,
+                        "comparison chains require parentheses",
+                        cur().line, cur().col);
+        }
+        compared = true;
+        const auto op = token_to_binary_op(cur().type);
+        advance();
+        node = std::make_shared<BinaryNode>(line, col, node, op, parse_as());
         line = cur().line, col = cur().col;
     }
     return node;
@@ -213,7 +233,7 @@ std::shared_ptr<ExprNode> Parser::parse_addition() noexcept {
 }
 
 std::shared_ptr<ExprNode> Parser::parse_multi() noexcept {
-    PARSER_BINOP_L(parse_exponent, while,
+    PARSER_BINOP_L(parse_term, while,
         cur().type == TokenType::OPER_MUL ||
         cur().type == TokenType::OPER_DIV ||
         cur().type == TokenType::OPER_MOD ||
@@ -222,7 +242,7 @@ std::shared_ptr<ExprNode> Parser::parse_multi() noexcept {
 }
 
 std::shared_ptr<ExprNode> Parser::parse_exponent() noexcept {
-    PARSER_BINOP(parse_exponent, parse_term, if, cur().type == TokenType::OPER_POW)
+    PARSER_BINOP(parse_term, parse_primary, if, cur().type == TokenType::OPER_POW)
 }
 
 std::shared_ptr<ExprNode> Parser::parse_term() noexcept {
@@ -232,11 +252,15 @@ std::shared_ptr<ExprNode> Parser::parse_term() noexcept {
     case TokenType::OPER_MINUS:
     {
         advance();
-        return std::make_shared<UnaryNode>(line, col, UnaryNode::Op::Neg, parse_factor());
+        return std::make_shared<UnaryNode>(line, col, UnaryNode::Op::Neg, parse_term());
     }
-    default:return parse_factor();
+    case TokenType::NOT:
+    {
+        advance();
+        return std::make_shared<UnaryNode>(line, col, UnaryNode::Op::Not, parse_term());
     }
-
+    default:return parse_exponent();
+    }
 }
 
 
@@ -247,14 +271,6 @@ std::shared_ptr<ExprStmtNode> Parser::parse_param_name() noexcept {
     return std::make_shared<ExprStmtNode>(line, col, id);
 }
 
-std::shared_ptr<ExprNode> Parser::parse_factor() noexcept {
-    size_t line = cur().line, col = cur().col;
-    if (match(TokenType::NOT)) {
-        advance();
-        return std::make_shared<UnaryNode>(line, col, UnaryNode::Op::Not, parse_factor());
-    }
-    return parse_primary();
-}
 
 std::shared_ptr<ExprNode> Parser::parse_parenthesized_expression() noexcept {
     const size_t line = cur().line, col = cur().col;
@@ -297,34 +313,32 @@ std::shared_ptr<ExprNode> Parser::parse_set_literal() noexcept {
         line, col, LiteralPayloadNode::Kind::Set, std::move(elements));
 }
 
+std::shared_ptr<ExprNode> Parser::parse_table_literal(size_t line, size_t col) noexcept {
+    consume(TokenType::LBRACE, "{");
+    std::vector<std::shared_ptr<ExprNode>> elements;
+    while (!match(TokenType::RBRACE) && !match(TokenType::END_OF_FILE)) {
+        elements.push_back(parse_pipe());
+        if (!consume(TokenType::DOUBLE_ARROW, "=>")) break;
+        elements.push_back(parse_expr());
+        if (match(TokenType::RBRACE) || match(TokenType::END_OF_FILE)) break;
+        if (!consume(TokenType::COMMA, ",")) break;
+    }
+    consume(TokenType::RBRACE, "}");
+    return std::make_shared<LiteralPayloadNode>(
+        line, col, LiteralPayloadNode::Kind::Table, std::move(elements));
+}
+
 std::shared_ptr<ExprNode> Parser::parse_primary() noexcept {
     size_t line = cur().line, col = cur().col;
     std::shared_ptr<ExprNode> primary;
     switch (cur().type) {
     case TokenType::NUM_LITERAL: {
         auto num = cur().text;
-        const auto number_end_col = cur().col + cur().text.size();
+        const auto number_end_col = cur().col + num.size();
+        const auto kind = num.find_first_of(".eE") == std::string::npos
+            ? LiteralNode::Kind::Integer : LiteralNode::Kind::Float;
         advance();
-        if (match(TokenType::DOT) && peek_match(TokenType::NUM_LITERAL)) {
-            advance();
-            num += '.' + cur().text;
-            const auto decimal_end_col = cur().col + cur().text.size();
-            advance();
-            primary = std::make_shared<LiteralNode>(line, col, num, LiteralNode::Kind::Float);
-            if (match(TokenType::IDENTIFIER) && cur().text == "I" &&
-                cur().line == line && cur().col == decimal_end_col) {
-                const auto imaginary = std::make_shared<IdentifierNode>(cur().line, cur().col, "I");
-                advance();
-                primary = std::make_shared<BinaryNode>(line, col, primary,
-                                                       BinaryNode::Op::Mul, imaginary);
-            } else if (match(TokenType::LT) && cur().line == line &&
-                       cur().col == decimal_end_col && follows_unit_spec()) {
-                primary = std::make_shared<UnitAnnotatedExprNode>(
-                    line, col, primary, parse_unit_spec());
-            }
-            break;
-        }
-        primary = std::make_shared<LiteralNode>(line, col, num, LiteralNode::Kind::Integer);
+        primary = std::make_shared<LiteralNode>(line, col, std::move(num), kind);
         if (match(TokenType::IDENTIFIER) && cur().text == "I" &&
             cur().line == line && cur().col == number_end_col) {
             const auto imaginary = std::make_shared<IdentifierNode>(cur().line, cur().col, "I");
@@ -356,7 +370,9 @@ std::shared_ptr<ExprNode> Parser::parse_primary() noexcept {
     case TokenType::IDENTIFIER: {
         auto id = cur().text;
         advance();
-        primary = std::make_shared<IdentifierNode>(line, col, id);
+        primary = id == "table" && match(TokenType::LBRACE)
+            ? parse_table_literal(line, col)
+            : std::make_shared<IdentifierNode>(line, col, id);
         break;
     }
     case TokenType::TRUE_LITERAL:
@@ -458,15 +474,26 @@ std::shared_ptr<ExprNode> Parser::parse_primary() noexcept {
             size_t pline = cur().line, pcol = cur().col;
             advance();
             decltype(ExprsNode::exprs) params;
+            std::vector<std::string> names;
             if (!match(TokenType::RPAREN)) {
                 do {
+                    std::string name;
+                    if (match(TokenType::IDENTIFIER) && peek_match(TokenType::ASSIGN)) {
+                        name = cur().text;
+                        advance();
+                        advance();
+                    }
+                    names.push_back(std::move(name));
                     params.push_back(parse_expr());
 
                     if (match(TokenType::RPAREN)) break;
                 } while (consume(TokenType::COMMA, ","));
             }
             consume(TokenType::RPAREN, ")");
-            primary = std::make_shared<SuffixParenNode>(line, col, primary, std::make_shared<ExprsNode>(pline, pcol, params));
+            auto call = std::make_shared<SuffixParenNode>(line, col, primary,
+                std::make_shared<ExprsNode>(pline, pcol, std::move(params)));
+            call->argument_names = std::move(names);
+            primary = std::move(call);
             break;
         }
         case TokenType::LBRACK: {
@@ -481,9 +508,10 @@ std::shared_ptr<ExprNode> Parser::parse_primary() noexcept {
             auto ident = cur();
             if (match(TokenType::NUM_LITERAL)) {
                 unsigned long position = 0;
-                try {
-                    position = std::stoul(ident.text);
-                } catch (...) {
+                auto text = ident.text;
+                std::erase(text, '_');
+                const auto result = std::from_chars(text.data(), text.data() + text.size(), position);
+                if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) {
                     position = 0;
                 }
                 advance();
@@ -529,10 +557,10 @@ std::shared_ptr<ExprNode> Parser::parse_primary() noexcept {
     return primary;
 }
 
-std::shared_ptr<ExprNode> Parser::parse_expr() noexcept {
+std::shared_ptr<ExprNode> Parser::parse_as() noexcept {
     auto line = cur().line, col = cur().col;
-    auto result = parse_arrow();
-    if (match(TokenType::KW_AS)) {
+    auto result = parse_addition();
+    while (match(TokenType::KW_AS)) {
         advance();
         if (match(TokenType::LT)) {
             result = std::make_shared<AsExprNode>(
@@ -559,6 +587,10 @@ std::shared_ptr<ExprNode> Parser::parse_expr() noexcept {
     return result;
 }
 
+std::shared_ptr<ExprNode> Parser::parse_expr() noexcept {
+    return parse_arrow();
+}
+
 std::shared_ptr<StmtNode> Parser::parse_stmt() noexcept {
     re_parse:
 
@@ -574,7 +606,7 @@ std::shared_ptr<StmtNode> Parser::parse_stmt() noexcept {
         advance();
         return parse_unit_decl();
     }
-    case TokenType::KW_VAR: case TokenType::KW_LET: {
+    case TokenType::KW_VAR: case TokenType::KW_LET: case TokenType::KW_CONST: {
         return std::static_pointer_cast<VarDeclNode>(parse_var());
     }
     case TokenType::KW_RETURN: {
@@ -626,6 +658,14 @@ std::shared_ptr<StmtNode> Parser::parse_stmt() noexcept {
         auto expr = parse_expr();
         if (!expr) return nullptr;
         if (match(TokenType::ASSIGN)) {
+            size_t depth = 0;
+            for (auto* path = expr.get(); path->kind == ASTKind::SuffixBracket;
+                 path = static_cast<SuffixBracketNode*>(path)->expr.get()) {
+                if (++depth > UINT8_MAX) {
+                    throw_error(ErrorType::Parse, "too many array path indices", line, col);
+                    break;
+                }
+            }
             advance();
             auto rhs = parse_expr();
             return std::make_shared<AssignStmtNode>(line, col, expr, rhs);
@@ -684,13 +724,8 @@ Pattern Parser::parse_pattern() noexcept {
         pos++;
         auto value = "-" + cur().text;
         pos++;
-        auto literal_kind = LiteralNode::Kind::Integer;
-        if (match(TokenType::DOT) && peek_match(TokenType::NUM_LITERAL)) {
-            pos++;
-            value += "." + cur().text;
-            pos++;
-            literal_kind = LiteralNode::Kind::Float;
-        }
+        const auto literal_kind = value.find_first_of(".eE") == std::string::npos
+            ? LiteralNode::Kind::Integer : LiteralNode::Kind::Float;
         Pattern pattern(Pattern::Kind::Literal, line, col);
         pattern.literal = std::make_shared<LiteralNode>(line, col, std::move(value), literal_kind);
         return pattern;
@@ -710,10 +745,7 @@ Pattern Parser::parse_pattern() noexcept {
             pos++;
         } else {
             pos++;
-            if (match(TokenType::DOT) && peek_match(TokenType::NUM_LITERAL)) {
-                pos++;
-                value += "." + cur().text;
-                pos++;
+            if (value.find_first_of(".eE") != std::string::npos) {
                 literal_kind = LiteralNode::Kind::Float;
             }
         }
@@ -726,8 +758,14 @@ Pattern Parser::parse_pattern() noexcept {
     consume(TokenType::IDENTIFIER, "pattern");
     if (match(TokenType::DOT)) {
         pos++;
-        const auto constructor = cur().text;
+        auto constructor = cur().text;
         consume(TokenType::IDENTIFIER, "constructor name");
+        while (match(TokenType::DOT)) {
+            name += "." + constructor;
+            pos++;
+            constructor = cur().text;
+            consume(TokenType::IDENTIFIER, "constructor name");
+        }
         Pattern pattern(Pattern::Kind::Constructor, line, col, constructor);
         pattern.adt_type_name = std::move(name);
         if (match(TokenType::LPAREN)) {
@@ -840,6 +878,7 @@ std::shared_ptr<StmtNode> Parser::parse_var() noexcept {
 std::shared_ptr<StmtNode> Parser::parse_var_decl() noexcept {
     bool is_mutable = false;
     if (match(TokenType::KW_VAR)) is_mutable = true;
+    const bool is_constant = match(TokenType::KW_CONST);
     advance();
     size_t line = cur().line, col = cur().col;
     auto id = cur().text;
@@ -848,7 +887,9 @@ std::shared_ptr<StmtNode> Parser::parse_var_decl() noexcept {
     if (!match(TokenType::ASSIGN)) type = parse_type();
     else type = type_pool.unknown();
 
-    return std::make_shared<VarDeclNode>(line, col, id, type, is_mutable);
+    auto declaration = std::make_shared<VarDeclNode>(line, col, id, type, is_mutable);
+    declaration->is_constant = is_constant;
+    return declaration;
 }
 
 std::shared_ptr<ExprNode> Parser::parse_if() noexcept {
@@ -934,6 +975,7 @@ std::shared_ptr<StmtNode> Parser::parse_func() noexcept {
     if (match(TokenType::ASSIGN)) {
         if (Type::is_null_type(return_type.get())) {
             throw_error(ErrorType::Parse, "native function declare must be have return_type declare", line, col);
+            return nullptr;
         }
         advance();
         auto sym = cur().text;
@@ -955,12 +997,23 @@ std::shared_ptr<StmtNode> Parser::parse_func() noexcept {
 }
 
 std::shared_ptr<Type> Parser::parse_type() noexcept {
+    auto type = parse_type_primary();
+    if (type && match(TokenType::QUESTION)) {
+        advance();
+        return type_pool.nullable(std::move(type));
+    }
+    return type;
+}
+
+std::shared_ptr<Type> Parser::parse_type_primary() noexcept {
     switch (cur().type) {
     case TokenType::NULL_LITERAL:
         advance();
         return type_pool.basic(runtime::ValueKind::Null);
     case TokenType::KW_FUNC: {
         advance();
+        if (!match(TokenType::LPAREN))
+            return type_pool.function({}, type_pool.unknown(), true);
         consume(TokenType::LPAREN, "(");
         std::vector<std::shared_ptr<Type>> params;
         if (!match(TokenType::RPAREN)) {
@@ -972,53 +1025,45 @@ std::shared_ptr<Type> Parser::parse_type() noexcept {
         }
         consume(TokenType::RPAREN, ")");
         consume(TokenType::ARROW, "->");
-        auto type = type_pool.function(std::move(params), parse_type());
-        if (match(TokenType::QUESTION)) {
-            advance();
-            return type_pool.nullable(std::move(type));
-        }
-        return type;
+        return type_pool.function(std::move(params), parse_type());
     }
     case TokenType::IDENTIFIER: {
         auto id = cur().text;
         advance();
-        if (id == "num") {
-            if (match(TokenType::LT)) return type_pool.dimensioned(parse_unit_spec());
-            return type_pool.basic(runtime::ValueKind::Fraction);
-        }
         while (match(TokenType::DOT)) {
             advance();
             id += "." + cur().text;
             consume(TokenType::IDENTIFIER, "type name");
         }
         static const std::unordered_map<std::string, runtime::ValueKind> basic_types = {
-            {"int", runtime::ValueKind::Int}, {"bool", runtime::ValueKind::Bool},
-            {"null", runtime::ValueKind::Null}, {"frac", runtime::ValueKind::Fraction},
-            {"real", runtime::ValueKind::Real}, {"expr", runtime::ValueKind::Expr},
-            {"complex", runtime::ValueKind::Complex},
-            {"vector", runtime::ValueKind::Vector},
-            {"matrix", runtime::ValueKind::Matrix},
-            {"table", runtime::ValueKind::Table},
+            {"bool", runtime::ValueKind::Bool}, {"null", runtime::ValueKind::Null},
+            {"rule", runtime::ValueKind::Rule},
             {"rng", runtime::ValueKind::Random},
-            {"quantity", runtime::ValueKind::Quantity},
             {"sparse", runtime::ValueKind::Sparse},
-            {"tensor", runtime::ValueKind::Tensor},
             {"assumptions", runtime::ValueKind::Assumptions},
             {"cptr", runtime::ValueKind::C_Ptr}
         };
+        static const std::unordered_map<std::string, runtime::NumericConstraint> numeric_types = {
+            {"num", runtime::NumericConstraint::Any},
+            {"int", runtime::NumericConstraint::Integer},
+            {"frac", runtime::NumericConstraint::Rational},
+            {"real", runtime::NumericConstraint::Real},
+            {"complex", runtime::NumericConstraint::Complex}
+        };
         std::shared_ptr<Type> type;
+        if (const auto it = numeric_types.find(id); it != numeric_types.end()) {
+            if (match(TokenType::LT)) return type_pool.numeric(parse_unit_spec(), it->second);
+            return type_pool.numeric(it->second);
+        }
         if (const auto it = basic_types.find(id); it != basic_types.end()) {
             type = type_pool.basic(it->second);
         } else if (id == "text") {
             type = type_pool.string();
+        } else if (id == "Equivalence") {
+            type = type_pool.equivalence();
         }
-        if (type) {
-            if (match(TokenType::QUESTION)) {
-                advance();
-                return type_pool.nullable(std::move(type));
-            }
-            return type;
-        }
+        if (type) return type;
+        if (id == "table" && !match(TokenType::LT)) return type_pool.basic(runtime::ValueKind::Table);
         std::vector<std::shared_ptr<Type>> args;
         if (match(TokenType::LT)) {
             advance();
@@ -1034,19 +1079,13 @@ std::shared_ptr<Type> Parser::parse_type() noexcept {
                 throw_error(ErrorType::Parse, "array type requires exactly one element type", cur().line, cur().col);
                 return type_pool.array(type_pool.unknown());
             }
-            auto array_type = type_pool.array(args.front());
-            if (match(TokenType::QUESTION)) {
-                advance();
-                return type_pool.nullable(std::move(array_type));
-            }
-            return array_type;
+            return type_pool.array(args.front());
         }
-        auto named_type = type_pool.named(id, std::move(args));
-        if (match(TokenType::QUESTION)) {
-            advance();
-            return type_pool.nullable(std::move(named_type));
+        if (id == "table" && args.size() != 2) {
+            throw_error(ErrorType::Parse, "table type requires key and value types", cur().line, cur().col);
+            return type_pool.unknown();
         }
-        return named_type;
+        return type_pool.named(id, std::move(args));
     }
     case TokenType::LPAREN: {
         const auto line = cur().line;
@@ -1073,12 +1112,7 @@ std::shared_ptr<Type> Parser::parse_type() noexcept {
                         line, col);
             return type_pool.unknown();
         }
-        auto tuple_type = type_pool.tuple(std::move(elements));
-        if (match(TokenType::QUESTION)) {
-            advance();
-            return type_pool.nullable(std::move(tuple_type));
-        }
-        return tuple_type;
+        return type_pool.tuple(std::move(elements));
     }
     default: {
         throw_error(ErrorType::Parse, "wrong type decl: `" + cur().text + "`", cur().line, cur().col);
@@ -1115,15 +1149,18 @@ UnitSpec Parser::parse_unit_spec() noexcept {
                 if (match(TokenType::OPER_MINUS)) sign = -1;
                 ++pos;
             }
-            if (!match(TokenType::NUM_LITERAL) || cur().text.find('.') != std::string::npos) {
+            if (!match(TokenType::NUM_LITERAL) || cur().text.find_first_of(".eE") != std::string::npos) {
                 throw_error(ErrorType::Parse, "unit exponent must be an integer", factor_line, factor_col);
                 exponent = 0;
             } else {
-                try {
-                    exponent = sign * std::stoi(cur().text);
-                } catch (...) {
+                auto text = cur().text;
+                std::erase(text, '_');
+                const auto parsed = std::from_chars(text.data(), text.data() + text.size(), exponent);
+                if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
                     throw_error(ErrorType::Parse, "unit exponent is out of range", factor_line, factor_col);
                     exponent = 0;
+                } else {
+                    exponent *= sign;
                 }
                 ++pos;
             }
@@ -1161,6 +1198,7 @@ std::shared_ptr<Module> Parser::parse_module(const std::string &name) noexcept {
     cur_module = std::make_shared<Module>(name, decltype(Module::decls){});
     while (pos < tokens.size() && tokens[pos].type != TokenType::END_OF_FILE) {
         auto stmt = parse_stmt();
+        if (errd) break;
         if (stmt) cur_module->decls.push_back(std::move(stmt));
     }
     auto result = cur_module;

@@ -36,13 +36,17 @@ class TypeCkContext {
     std::unordered_map<std::string, TypeDeclNode*> adt_types;
     std::unordered_map<std::string, std::pair<TypeDeclNode*, AdtConstructorDecl*>> adt_constructors;
     UnitSystem unit_system;
+    const std::vector<std::string>* template_parameters{nullptr};
+    size_t binding_counter{0};
 
 
     std::optional<Scope::Var *> find_var(const std::string &name) noexcept;
 
     std::optional<Scope::Var *> find_global(const std::string &name) noexcept;
-    std::shared_ptr<Type> resolve_type(const std::shared_ptr<Type>& type) noexcept;
+    std::shared_ptr<ModuleType> find_module_type(const std::string& name) noexcept;
+    std::shared_ptr<Type> resolve_type(const std::shared_ptr<Type>& type);
     bool is_equality_comparable(const std::shared_ptr<Type>& type) noexcept;
+    bool check_writable_path(const ExprNode* expr) noexcept;
     TypeDeclNode* find_module_adt(ModuleType* module, const std::string& name) noexcept;
     std::pair<TypeDeclNode*, AdtConstructorDecl*> find_module_constructor(
         ModuleType* module, const std::string& name) noexcept;
@@ -56,15 +60,15 @@ class TypeCkContext {
 
     [[nodiscard]] bool is_global_scope() const noexcept;
 public:
-    explicit TypeCkContext(ModuleResolver* module_resolver = nullptr) noexcept;
+    explicit TypeCkContext(ModuleResolver* module_resolver = nullptr);
 
-    std::vector<Scope::Var> check_module(const std::shared_ptr<Module> &mod) noexcept;
+    std::vector<Scope::Var> check_module(const std::shared_ptr<Module> &mod);
 
-    void check_expr(std::shared_ptr<ExprNode> &expr) noexcept;
+    void check_expr(std::shared_ptr<ExprNode> &expr);
 
-    void check_stmt(std::shared_ptr<StmtNode> &stmt) noexcept;
+    void check_stmt(std::shared_ptr<StmtNode> &stmt);
 
-    std::shared_ptr<Type> inference_type(ExprNode *type) noexcept;
+    std::shared_ptr<Type> inference_type(ExprNode *type);
 };
 
 }

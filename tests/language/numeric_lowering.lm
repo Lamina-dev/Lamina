@@ -1,0 +1,134 @@
+import std
+
+type CheckedBox = Box(int, num)
+
+func make_box(value num) -> CheckedBox {
+    CheckedBox.Box(value, {
+        let ignored = std.printf("field>")
+        4
+    })
+}
+
+func same(value num, expected num) -> bool {
+    (value === expected) == std.cas.Equivalent
+}
+
+func checked_integer(value num) -> int {
+    value
+}
+
+func explicit_integer(value num) -> int {
+    return value
+}
+
+func integer_arrays(value array<array<num>>) -> array<array<int>> {
+    value
+}
+
+func integer_tuple(value (num, num?)) -> (int, int?) {
+    value
+}
+
+func nullable_integer(value num?) -> int? {
+    value
+}
+
+func add(left num, right num) -> num {
+    std.printf("body>")
+    left + right
+}
+
+func left() -> num {
+    std.printf("left>")
+    3
+}
+
+func argument() -> num {
+    std.printf("arg>")
+    4
+}
+
+func count() -> int {
+    std.printf("count>")
+    3
+}
+
+std.printf("%d,%d,%d,%d,%d,%d,%d,%d|",
+    same(9223372036854775807 + 1, 9223372036854775808),
+    same(3037000500 * 3037000500, 9223372037000250000),
+    same(-9223372036854775808 - 1, -9223372036854775809),
+    same(1e-30 * 1e30, 1),
+    same(2^-3, 1/8),
+    same(-2^2, -4),
+    same(2^3^2, 512),
+    same(2.0^3, 8))
+
+let exact_array = [9223372036854775808, 1e-30, 0.5]
+std.printf("%d,%d,%d|", same(exact_array[0], 9223372036854775808),
+    same(exact_array[1], 1/1000000000000000000000000000000),
+    same(exact_array[2], 1/2))
+std.printf("%d,%d|", same(checked_integer(9223372036854775808), 9223372036854775808),
+    same(explicit_integer(9223372036854775808), 9223372036854775808))
+
+let nested = integer_arrays([[1, 9223372036854775808]])
+let pair = integer_tuple((2, null))
+let absent = nullable_integer(null)
+std.printf("%d,%d,%d,%d|", same(nested[0][0], 1),
+    same(nested[0][1], 9223372036854775808), same(pair.1, 2), absent == null)
+
+var iterations = 0
+loop count() {
+    iterations = iterations + 1
+    continue
+}
+std.printf("%d|", same(iterations, 3))
+
+let ordinary = ({
+    let ignored = std.printf("target>")
+    add
+})(left(), argument())
+std.printf("%d|", same(ordinary, 7))
+let piped = left() |> ({
+    let ignored = std.printf("target>")
+    add
+})(argument())
+std.printf("%d|", same(piped, 7))
+
+let printer = std.printf
+let native_ordinary = ({
+    let ignored = std.printf("native-target>")
+    printer
+})("%s", {
+    let ignored = std.printf("native-arg>")
+    "native-body>|"
+})
+let native_piped = ({
+    let ignored = std.printf("native-left>")
+    "%s"
+}) |> ({
+    let ignored = std.printf("native-target>")
+    printer
+})({
+    let ignored = std.printf("native-arg>")
+    "native-body>|"
+})
+
+let distance = 1<km>
+std.printf("%d,%d,%d|", if distance == 1000<m> { true } else { false },
+    same(distance as num, 1000), same(distance as scalar, 1))
+
+sym x, y
+let f = std.cas.symbolic_function("f", 2)
+let fx = f(x, 1)
+std.printf("%d,%d,%d|", std.cas.same_structure(fx, f(x, 1)),
+    (fx === f(x, 1)) == std.cas.Unknown,
+    same(std.approximate(1/3, 5), std.approximate(0.33333, 5)))
+match make_box(3) {
+    CheckedBox.Box(first, second) => std.printf("%d|", same(first + second, 7))
+}
+match x === y {
+    std.cas.Equivalent => std.printf("unexpected"),
+    std.cas.Different => std.printf("unexpected"),
+    std.cas.Unknown => std.printf("unknown")
+}
+std.printf("|%.1f", 1/2)

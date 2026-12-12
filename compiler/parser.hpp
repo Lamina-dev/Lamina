@@ -6,20 +6,22 @@
 namespace lmx {
 extern std::shared_ptr<Module> cur_module;
 class Parser {
-    std::shared_ptr<ExprNode> parse_logical()       noexcept;   // or and
-    std::shared_ptr<ExprNode> parse_equality()      noexcept;   // == !=
-    std::shared_ptr<ExprNode> parse_relational()    noexcept;   // > < >= <=
+    std::shared_ptr<ExprNode> parse_logical()       noexcept;
+    std::shared_ptr<ExprNode> parse_conjunction()   noexcept;
+    std::shared_ptr<ExprNode> parse_membership()    noexcept;
+    std::shared_ptr<ExprNode> parse_comparison()    noexcept;
+    std::shared_ptr<ExprNode> parse_as()            noexcept;
     std::shared_ptr<ExprNode> parse_addition()      noexcept;   // + -
     std::shared_ptr<ExprNode> parse_multi()         noexcept;   // * / %
     std::shared_ptr<ExprNode> parse_exponent()      noexcept;   // ^
-    std::shared_ptr<ExprNode> parse_term()          noexcept;   // -
-    std::shared_ptr<ExprNode> parse_factor()        noexcept;   // !
+    std::shared_ptr<ExprNode> parse_term()          noexcept;
     std::shared_ptr<ExprNode> parse_primary()       noexcept;   // num, (expr), ident, table, mat, set...()[].
     std::shared_ptr<ExprNode> parse_block()         noexcept;
     std::shared_ptr<ExprNode> parse_if()            noexcept;
     std::shared_ptr<ExprNode> parse_match()         noexcept;
     Pattern parse_pattern()                         noexcept;
     std::shared_ptr<Type> parse_type() noexcept;
+    std::shared_ptr<Type> parse_type_primary() noexcept;
     std::shared_ptr<ExprStmtNode> parse_param_name()      noexcept;
 
 
@@ -46,6 +48,7 @@ class Parser {
     std::shared_ptr<ExprNode> parse_pipe() noexcept;
     std::shared_ptr<ExprNode> parse_arrow() noexcept;
     std::shared_ptr<ExprNode> parse_set_literal() noexcept;
+    std::shared_ptr<ExprNode> parse_table_literal(size_t line, size_t col) noexcept;
     std::shared_ptr<ExprNode> parse_parenthesized_expression() noexcept;
 
     [[nodiscard]] Token& cur() const noexcept;

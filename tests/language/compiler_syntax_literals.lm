@@ -1,0 +1,26 @@
+import std
+
+func combine(left num, right num, tail num) -> num {
+    left + right + tail
+}
+
+let positive = match 1.25e2 {
+    125 => "ok",
+    _ => "bad"
+}
+let negative = match -1.25E+2 {
+    -125 => "ok",
+    _ => "bad"
+}
+
+std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+    if 1.2345678901234567890123456789e+28 == 12345678901234567890123456789 { "ok" } else { "bad" },
+    if 9.223372036854775808E18 == 9223372036854775808 { "ok" } else { "bad" },
+    if 1e-30 * 1E+30 == 1 { "ok" } else { "bad" },
+    if 0.12345678901234567890123456789 * 100000000000000000000000000000 == 12345678901234567890123456789 { "ok" } else { "bad" },
+    if 1_234.5_6e+2 == 123456 { "ok" } else { "bad" },
+    if combine(1.25e2, 2.5, 3E-1) == 639/5 { "ok" } else { "bad" },
+    if 2.5e3<mm> == 2.5<m> { "ok" } else { "bad" },
+    if 2e0I == 2 * I { "ok" } else { "bad" },
+    positive,
+    negative)

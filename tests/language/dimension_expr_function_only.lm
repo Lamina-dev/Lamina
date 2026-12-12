@@ -1,14 +1,14 @@
 import std
 
-func make_length() -> expr {
+func make_length() -> num<m> {
     let value = 2<m>
     value
 }
 
-func keep_expr(value expr) -> expr {
+func keep_expr(value num<m>) -> num<m> {
     value
 }
 
-std.printf("%s|%s\n",
-    std.cas.to_text(make_length()),
-    std.cas.to_text(keep_expr(3<m>)))
+std.printf("%d|%d\n",
+    if make_length() == 2<m> { true } else { false },
+    if keep_expr(3<m>) == 3<m> { true } else { false })

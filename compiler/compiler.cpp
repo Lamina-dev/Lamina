@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <cstdio>
+#include <new>
 
 #include "assembler.hpp"
 #include "error.hpp"
@@ -41,30 +43,70 @@ void Compiler::configure_root(const std::filesystem::path& source_name) noexcept
     source_root = absolute_name.has_parent_path()
         ? absolute_name.parent_path() : std::filesystem::current_path();
     cache_root = source_root / module_cache_fold;
+    standard_roots = {normalized_absolute(module_path),
+                      normalized_absolute(std::filesystem::current_path() / "modules"),
+                      normalized_absolute(toolchain_module_path)};
+}
+
+std::string Compiler::standard_module_namespace(const std::filesystem::path& source) const {
+    for (const auto& root : standard_roots) {
+        auto relative = source.lexically_relative(root);
+        if (relative.empty() || *relative.begin() != "std") continue;
+        if (relative.filename() == std::string(file_default_mod) + file_suffix)
+            relative = relative.parent_path();
+        else
+            relative.replace_extension();
+        auto name = relative.generic_string();
+        std::ranges::replace(name, '/', '.');
+        return name;
+    }
+    return {};
 }
 
 bool Compiler::compile_source_impl(std::string source, const std::string& name,
                                    const CompileStage stage,
-                                   CompileResult& result) noexcept {
+                                   CompileResult& result, std::string nominal_namespace) noexcept try {
     result = {};
+    runtime::MathScope scope;
+    const UnitDefinition dimensionless;
+    const auto saved_module = cur_module;
+    struct RestoreModule {
+        std::shared_ptr<Module> saved;
+        ~RestoreModule() { cur_module = std::move(saved); }
+    } restore{saved_module};
     auto tokens = Lexer(source, name).tokenize(source);
     if (errd) return false;
 
     result.module = Parser(tokens).parse_module(name);
     if (errd) return false;
+    result.module->nominal_namespace = std::move(nominal_namespace);
 
     result.exports = hir::TypeCkContext(this).check_module(result.module);
     if (errd) return false;
     if (stage == CompileStage::Semantic) return true;
 
+    cur_module = result.module;
     result.mir = mir::MirBuilder::from_ast_module(result.module);
-    if (errd) return false;
-    if (stage == CompileStage::Mir) return true;
+    if (errd || stage == CompileStage::Mir) {
+        cur_module = saved_module;
+        return !errd;
+    }
 
     result.binary = Assembler().asm_module(&*result.mir);
+    cur_module = saved_module;
     if (errd) return false;
     result.binary.shrink_to_fit();
     return true;
+}
+catch (const runtime::VmFault& error) {
+    throw_error(ErrorType::Analysis, error.what(), 0, 0);
+    result = {};
+    return false;
+} catch (const std::bad_alloc&) {
+    errd = true;
+    std::fputs("CompileError: ResourceLimit\n", stderr);
+    result = {};
+    return false;
 }
 
 bool Compiler::compile_file_impl(const std::filesystem::path& path,
@@ -77,7 +119,8 @@ bool Compiler::compile_file_impl(const std::filesystem::path& path,
         std::istreambuf_iterator<char>()
     };
     source += '\n';
-    return compile_source_impl(std::move(source), path.string(), stage, result);
+    return compile_source_impl(std::move(source), path.string(), stage, result,
+                               standard_module_namespace(path));
 }
 
 bool Compiler::compile_source(const std::string& source, const std::string& name,
@@ -241,6 +284,10 @@ std::optional<hir::ResolvedModule> Compiler::resolve_module(
         std::move(compilation.module->function_slots),
         std::move(compilation.module->adt_exports),
         std::move(compilation.module->unit_exports)));
+    type->contract_declarations = std::move(compilation.module->contract_declarations);
+    type->native_slots.clear();
+    for (const auto& native : compilation.module->native_funcs)
+        type->native_slots.push_back(native->compiled_symbol);
     hir::ResolvedModule result{
         identity,
         binding_name,

@@ -32,8 +32,8 @@ bool Lexer::valid_pos() const {
     return pos < content.size();
 }
 
-Token Lexer::next() {
-    while (isspace(content[pos])) {
+Token Lexer::next(const bool after_dot) {
+    while (valid_pos() && isspace(content[pos])) {
         advance_and_newline();
     }
     if (pos >= content.size()) {
@@ -73,7 +73,11 @@ Token Lexer::next() {
             advance();
             if (content[pos] == '=') {
                 advance();
-                return {TokenType::EQ, "==", line, col - 1};
+                if (content[pos] == '=') {
+                    advance();
+                    return {TokenType::EQUIVALENT, "===", line, col - 3};
+                }
+                return {TokenType::EQ, "==", line, col - 2};
             }
             if (content[pos] == '>') {
                 advance();
@@ -113,7 +117,7 @@ Token Lexer::next() {
             while (pos < content.size() && content[pos] != '\n')
                 advance();
             if (pos < content.size()) advance_and_newline();
-            return next();
+            return next(after_dot);
         }
         case '"': {
             advance();
@@ -209,17 +213,29 @@ Token Lexer::next() {
         }
         default: {
             if (isdigit(content[pos])) {
-                const auto cur_line = line, cur_col = col;
-                std::string num;
-                while (isdigit(content[pos]) || content[pos] == '_') {
-                    if (content[pos] == '_') {
-                        advance();
-                        continue;
-                    }
-                    num += content[pos];
+                const auto cur_line = line, cur_col = col, start = pos;
+                while (valid_pos() && (isdigit(content[pos]) || content[pos] == '_')) {
                     advance();
                 }
-                return {TokenType::NUM_LITERAL, num, cur_line, cur_col};
+                if (!after_dot && pos + 1 < content.size() &&
+                    content[pos] == '.' && isdigit(content[pos + 1])) {
+                    advance();
+                    while (valid_pos() && (isdigit(content[pos]) || content[pos] == '_')) {
+                        advance();
+                    }
+                }
+                if (valid_pos() && (content[pos] == 'e' || content[pos] == 'E')) {
+                    auto exponent = pos + 1;
+                    if (exponent < content.size() &&
+                        (content[exponent] == '+' || content[exponent] == '-')) ++exponent;
+                    if (exponent < content.size() && isdigit(content[exponent])) {
+                        while (pos <= exponent) advance();
+                        while (valid_pos() && (isdigit(content[pos]) || content[pos] == '_')) {
+                            advance();
+                        }
+                    }
+                }
+                return {TokenType::NUM_LITERAL, content.substr(start, pos - start), cur_line, cur_col};
             }
             if (isalpha(content[pos]) || content[pos] == '_') {
                 std::string id;
@@ -279,9 +295,10 @@ std::vector<Token> Lexer::tokenize(const std::string& code) {
     has_err = false;
     pos = 0;
     col = 1;
+    line = 1;
     std::vector<Token> tokens;
     while (pos < content.size()) {
-        tokens.push_back(next());
+        tokens.push_back(next(!tokens.empty() && tokens.back().type == TokenType::DOT));
     }
     if (tokens.empty() || tokens.back().type != TokenType::END_OF_FILE) tokens.push_back({TokenType::END_OF_FILE, "", line, col});
     return tokens;

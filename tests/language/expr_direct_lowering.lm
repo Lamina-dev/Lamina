@@ -1,40 +1,41 @@
 import std.mathematics_error
 import std
 
-func identity(value expr) -> expr {
+func identity(value num) -> num {
     value
 }
 
-let zero_expr expr = 0
+let zero_expr num = 0
 
 sym x
 let n = 3
 let sum = x + n
 let ordinary = identity(x)
+let f = std.cas.symbolic_function("f", 2)
+let g = std.cas.symbolic_function("g", 1)
 let uninterpreted = f(x, 2)
-let expected expr = g(2)
+let expected num = g(2)
 let values = {x, 2}
 let values_ok = x in values and 2 in values
-let domain = std.interval_closed(0, x)
-let forced expr = std.interval_open(0, 1)
+let domain = std.interval_closed(0, std.math.pi)
+let forced interval<num> = std.interval_open(0, 1)
 let imaginary = 4I
-let binding = x => 2
+let binding = x => (2 as num)
 let substituted = std.cas.substitute(x + 1, binding)
-let replacement = match binding {
-    Binding.Binding(_, right) => right
-}
+let replacement = std.cas.substitute(x, binding)
 let numbers = [2]
-let indexed expr = numbers[0]
+let indexed num = numbers[0]
 
-std.printf("%s|%s|%s|%s|%d|%s|%s|%s|%s|%s|%s\n",
-    std.cas.to_text(sum),
-    std.cas.to_text(ordinary),
-    std.cas.to_text(uninterpreted),
-    std.cas.to_text(expected),
+std.printf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d\n",
+    (sum === x + 3) == std.cas.Equivalent,
+    std.cas.same_structure(ordinary, x),
+    std.cas.same_structure(uninterpreted, f(x, 2)),
+    std.cas.same_structure(expected, g(2)),
     values_ok,
-    std.cas.to_text(domain),
-    std.cas.to_text(forced),
-    std.cas.to_text(imaginary),
-    std.cas.to_text(substituted),
-    std.cas.to_text(replacement),
-    std.cas.to_text(indexed))
+    if std.math.pi in domain { true } else { false },
+    if 0 not in forced { true } else { false },
+    if std.complex.real_part(imaginary) == 0 and
+        std.complex.imaginary_part(imaginary) == 4 { true } else { false },
+    if substituted == 3 { true } else { false },
+    if replacement == 2 { true } else { false },
+    if indexed == 2 { true } else { false })

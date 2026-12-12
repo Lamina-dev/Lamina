@@ -1,5 +1,8 @@
+import std
+
 func length(value num<m>) -> num<m> {
     value
 }
 
-let invalid = length(1<km>)
+let value = length(1<km>)
+std.printf("%d", if value == 1000<m> { true } else { false })
