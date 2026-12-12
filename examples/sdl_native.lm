@@ -1,0 +1,38 @@
+static "SDL3"
+import snake_abi
+
+# SDL3 3.2+. Narrow C integers are converted by the fixed-width helper.
+func SDL_SetMainReady() -> null = "SDL_SetMainReady"
+func SDL_SetWindowTitle(win cptr, t cptr) -> bool = "SDL_SetWindowTitle"
+func SDL_RaiseWindow(win cptr) -> bool = "SDL_RaiseWindow"
+func SDL_SetRenderDrawColor(ren cptr, r int, g int, b int, a int) -> bool {
+    snake_abi.draw_color(ren, r, g, b, a)
+}
+func SDL_RenderClear(ren cptr) -> bool = "SDL_RenderClear"
+func SDL_RenderPresent(ren cptr) -> bool = "SDL_RenderPresent"
+func SDL_Delay(ms int) -> null {
+    if not snake_abi.delay(ms) { raise("SDL delay out of range") }
+}
+func SDL_GetTicks() -> int {
+    let ticks = snake_abi.ticks()
+    if ticks < 0 { raise("SDL ticks out of range") }
+    ticks
+}
+func SDL_DestroyRenderer(ren cptr) -> null = "SDL_DestroyRenderer"
+func SDL_DestroyWindow(win cptr) -> null = "SDL_DestroyWindow"
+func SDL_Quit() -> null = "SDL_Quit"
+
+func SDL_Init(flags int) -> bool {
+    SDL_SetMainReady()
+    snake_abi.init(flags)
+}
+
+func SDL_CreateWindow(title text, width int, height int, flags int) -> cptr {
+    snake_abi.window(title, width, height, flags)
+}
+
+# This example requests the default renderer, hence the null-only name.
+func SDL_CreateRenderer(window cptr, name int) -> cptr {
+    if name != 0 { raise("expected null renderer name") }
+    snake_abi.renderer(window, name)
+}

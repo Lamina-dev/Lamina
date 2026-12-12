@@ -1,46 +1,48 @@
 static "snake_sdl"
+import sdl_native
 
 #  Lamina Snake : 纯图形界面版 (SDL3 渲染)
 #  玩法  : 方向键 / WASD 转向, 空格或回车开始
 #          吃红色食物变长, 长到 maxlen(90) 获胜
 #          撞墙或咬到自己即死, 死后按 R 重新开始, Q/Esc 退出
-#  依赖  : 本目录下 libsnake_sdl.so (源码见 snake_sdl.c)
-#  运行  : LD_LIBRARY_PATH=examples ./build/lamina examples/snake.lm
+#  依赖  : SDL3 >= 3.2 与 snake_sdl 动态库 (构建见 snake_sdl.c)
+#  运行  : LD_LIBRARY_PATH=build/snake-plugin ./build/strict-debug/lamina examples/snake.lm
 
-func malloc(n int) -> cptr = "malloc"
-func snprintf(buf cptr, n int, fmt text, ...) -> int = "snprintf"
-func random_real() -> int = "rand"
-func srand(seed int) -> null = "srand"
+func title_buffer() -> cptr = "snake_title_buffer"
+func free(pointer cptr) -> null = "snake_free"
+func title(buf cptr, kind int, score int, length int) -> int = "snake_title"
+func random_real() -> int = "snake_random"
+func srand(seed int) -> null = "snake_seed"
 
-func SDL_Init(s int) -> bool = "SDL_Init"
-func SDL_CreateWindow(t text, w int, h int, wflag int) -> cptr = "SDL_CreateWindow"
-func SDL_CreateRenderer(win cptr, name int) -> cptr = "SDL_CreateRenderer"
-func SDL_SetWindowTitle(win cptr, t cptr) -> null = "SDL_SetWindowTitle"
-func SDL_RaiseWindow(win cptr) -> bool = "SDL_RaiseWindow"
-func SDL_SetRenderDrawColor(ren cptr, r int, g int, b int, a int) -> null = "SDL_SetRenderDrawColor"
-func SDL_RenderClear(ren cptr) -> null = "SDL_RenderClear"
-func SDL_RenderPresent(ren cptr) -> null = "SDL_RenderPresent"
-func SDL_Delay(ms int) -> null = "SDL_Delay"
-func SDL_GetTicks() -> int = "SDL_GetTicks"
-func SDL_DestroyRenderer(ren cptr) -> null = "SDL_DestroyRenderer"
-func SDL_DestroyWindow(win cptr) -> null = "SDL_DestroyWindow"
-func SDL_Quit() -> null = "SDL_Quit"
+let SDL_Init = sdl_native.SDL_Init
+let SDL_CreateWindow = sdl_native.SDL_CreateWindow
+let SDL_CreateRenderer = sdl_native.SDL_CreateRenderer
+let SDL_SetWindowTitle = sdl_native.SDL_SetWindowTitle
+let SDL_RaiseWindow = sdl_native.SDL_RaiseWindow
+let SDL_SetRenderDrawColor = sdl_native.SDL_SetRenderDrawColor
+let SDL_RenderClear = sdl_native.SDL_RenderClear
+let SDL_RenderPresent = sdl_native.SDL_RenderPresent
+let SDL_Delay = sdl_native.SDL_Delay
+let SDL_GetTicks = sdl_native.SDL_GetTicks
+let SDL_DestroyRenderer = sdl_native.SDL_DestroyRenderer
+let SDL_DestroyWindow = sdl_native.SDL_DestroyWindow
+let SDL_Quit = sdl_native.SDL_Quit
 
 func snake_key_pressed(sc int) -> bool = "snake_key_pressed"
 func snake_quit_pending() -> bool = "snake_quit_pending"
 func snake_fill_rect(ren cptr, x int, y int, w int, h int) -> null = "snake_fill_rect"
 
 func settitle(buf cptr, s int, l int) -> int {
-    snprintf(buf, 128, "Lamina Snake   score=%lld len=%lld   [Arrows/WASD] [Q quit]", s, l)
+    title(buf, 0, s, l)
 }
 func setstart(buf cptr) -> int {
-    snprintf(buf, 128, "Lamina Snake   press a direction key to start ...")
+    title(buf, 1, 0, 0)
 }
 func setover(buf cptr, s int) -> int {
-    snprintf(buf, 128, "GAME OVER   score=%lld   [R restart] [Q quit]", s)
+    title(buf, 2, s, 0)
 }
 func setwin(buf cptr, s int) -> int {
-    snprintf(buf, 128, "YOU WIN!   score=%lld   [R restart] [Q quit]", s)
+    title(buf, 3, s, 0)
 }
 
 # ---- 一局游戏: 返回 1 重新开始, 0 退出 ----
@@ -2244,11 +2246,11 @@ func play(ren cptr, win cptr, tbuf cptr) -> int {
     return 0
 }
 
-if SDL_Init(4) {
+if SDL_Init(32) {
     let win = SDL_CreateWindow("Lamina Snake", 720, 480, 0)
     SDL_RaiseWindow(win)
     let ren = SDL_CreateRenderer(win, 0)
-    var tbuf = malloc(128)
+    var tbuf = title_buffer()
     srand(SDL_GetTicks())
     var again = 1
     loop {
@@ -2257,6 +2259,7 @@ if SDL_Init(4) {
         }
         again = play(ren, win, tbuf)
     }
+    free(tbuf)
     SDL_DestroyRenderer(ren)
     SDL_DestroyWindow(win)
     SDL_Quit()

@@ -1,0 +1,33 @@
+import std
+import snake_abi
+import sdl_native
+
+if not sdl_native.SDL_Init(32) { raise("SDL video initialization failed") }
+let window = snake_abi.window("Lamina headless acceptance", 32, 32, 0)
+let renderer = snake_abi.renderer(window, 0)
+if not snake_abi.draw_color(renderer, 255, 255, 255, 255) {
+    raise("SDL draw color failed")
+}
+if not sdl_native.SDL_RenderClear(renderer) { raise("SDL clear failed") }
+if not sdl_native.SDL_RenderPresent(renderer) { raise("SDL present failed") }
+if snake_abi.draw_color(renderer, -1, 0, 0, 255)
+    or snake_abi.draw_color(renderer, 256, 0, 0, 255) {
+    raise("SDL byte conversion accepted an out-of-range color")
+}
+if snake_abi.init(-1) or snake_abi.init(4294967296) {
+    raise("SDL flag conversion accepted an out-of-range value")
+}
+if snake_abi.delay(-1) or snake_abi.delay(4294967296) {
+    raise("SDL delay conversion accepted an out-of-range value")
+}
+if sdl_native.SDL_RenderClear(snake_abi.renderer(window, 1)) {
+    raise("SDL renderer accepted a nonzero null-name argument")
+}
+let before = snake_abi.ticks()
+if not snake_abi.delay(1) { raise("SDL delay failed") }
+let after = snake_abi.ticks()
+if before < 0 or after < before { raise("SDL ticks moved backwards") }
+sdl_native.SDL_DestroyRenderer(renderer)
+sdl_native.SDL_DestroyWindow(window)
+sdl_native.SDL_Quit()
+std.printf("snake-headless-ok")

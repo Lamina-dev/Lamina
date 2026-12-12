@@ -1,0 +1,8 @@
+static "snake_sdl"
+
+func init(flags int) -> bool = "snake_init"
+func window(title text, width int, height int, flags int) -> cptr = "snake_window"
+func renderer(window cptr, null_name int) -> cptr = "snake_renderer"
+func draw_color(renderer cptr, r int, g int, b int, a int) -> bool = "snake_draw_color"
+func delay(milliseconds int) -> bool = "snake_delay"
+func ticks() -> int = "snake_ticks"
