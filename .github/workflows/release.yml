@@ -1,519 +1,311 @@
-name: Build
+name: Lamina CI
 
 on:
   push:
-    branches: [ "master" ]
-    tags: [ 'v*' ]
+    branches: [master]
+    tags: ['v*']
   pull_request:
-    branches: [ "master" ]
+    branches: [master]
   workflow_dispatch:
-
-env:
-  CMAKE_BUILD_PARALLEL_LEVEL: "2"
-  CTEST_PARALLEL_LEVEL: "2"
-  RC_PARAMS: "seed=42"
-  PYTHONDONTWRITEBYTECODE: "1"
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
+  CTEST_PARALLEL_LEVEL: 2
+  RC_PARAMS: seed=42
+  PYTHONDONTWRITEBYTECODE: 1
+  LMMC: external/LMCAS/LMMC
+
 jobs:
-  build-unix:
-    name: Build and test (${{ matrix.os }}, ${{ matrix.compiler }}, ${{ matrix.build_type }})
+  build:
+    name: ${{ matrix.name }} (${{ matrix.config }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            compiler: GCC
-            cc: gcc
-            cxx: g++
-            build_type: Debug
-            shared: "ON"
-            asm: AUTO
-            arch: x86_64
-            platform_flags: ""
-            package: true
-            archive: linux-x86_64
-          - os: ubuntu-latest
-            compiler: Clang
-            cc: clang
-            cxx: clang++
-            build_type: Release
-            shared: "OFF"
-            asm: GENERIC
-            arch: x86_64
-            platform_flags: ""
-            package: false
-          - os: macos-15
-            compiler: AppleClang
-            cc: clang
-            cxx: clang++
-            build_type: Debug
-            shared: "ON"
-            asm: AUTO
-            arch: arm64
-            platform_flags: -DCMAKE_OSX_ARCHITECTURES=arm64
-            package: true
-            archive: macos-arm64
-          - os: macos-15-intel
-            compiler: AppleClang
-            cc: clang
-            cxx: clang++
-            build_type: Debug
-            shared: "ON"
-            asm: GENERIC
-            arch: x86_64
-            platform_flags: -DCMAKE_OSX_ARCHITECTURES=x86_64
-            package: true
-            archive: macos-x86_64
-    runs-on: ${{ matrix.os }}
+          - { name: Linux GCC, archive: linux-x86_64, os: ubuntu-latest, cc: gcc, cxx: g++, config: Debug, shared: 'ON', asm: AUTO }
+          - { name: Linux Clang, os: ubuntu-latest, cc: clang, cxx: clang++, config: Release, shared: 'OFF', asm: GENERIC }
+          - { name: macOS arm64, archive: macos-arm64, os: macos-15, arch: arm64, cc: clang, cxx: clang++, config: Debug, shared: 'ON', asm: AUTO }
+          - { name: macOS x86_64, archive: macos-x86_64, os: macos-15-intel, arch: x86_64, cc: clang, cxx: clang++, config: Debug, shared: 'ON', asm: GENERIC }
+          - { name: Windows UCRT64, archive: windows-x64, os: windows-latest, cc: gcc, cxx: g++, config: Release, shared: 'ON', asm: AUTO }
+          - { name: Windows UCRT64, os: windows-latest, cc: gcc, cxx: g++, config: Debug, shared: 'OFF', asm: AUTO }
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
+      CONFIG: ${{ matrix.config }}
+      SHARED: ${{ matrix.shared }}
+      ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Preserve line endings
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - &checkout
+        uses: actions/checkout@v7
         with:
           submodules: recursive
-      - name: Assert native macOS architecture
-        if: runner.os == 'macOS'
-        run: test "$(uname -m)" = "${{ matrix.arch }}"
-      - name: Initialize pinned submodules
-        run: cmake -DROOT="$GITHUB_WORKSPACE" -P scripts/update_math_stack.cmake
-      - uses: actions/setup-python@v7
+      - name: Verify submodules
+        shell: bash
+        run: git submodule status --recursive | awk '/^[+U-]/ { print; bad=1 } END { exit bad }'
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
         with:
-          python-version: "3.13"
-      - name: Build independent Decimal reference
-        if: matrix.shared == 'ON'
+          msystem: UCRT64
+          update: true
+          install: git
+          pacboy: toolchain:p cmake:p ninja:p python:p sdl3:p
+      - uses: actions/setup-python@v7
+        if: runner.os != 'Windows'
+        with:
+          python-version: '3.13'
+      - name: Configure
         run: |
-          set -euo pipefail
-          work="$(mktemp -d "$RUNNER_TEMP/decimal-reference.XXXXXX")"
-          echo "LMMC_DECIMAL_REFERENCE_WORK=$work" >> "$GITHUB_ENV"
-          reference="$(python3 external/LMCAS/LMMC/cmake/build_decimal_reference.py --output-dir "$work" --cc "$CC")"
-          echo "LMMC_DECIMAL_REFERENCE_LIBRARY=$reference" >> "$GITHUB_ENV"
-      - name: Configure all tests
-        run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DLMX_BUILD_STATIC=ON -DLMX_WARNINGS_AS_ERRORS=ON -DBUILD_TESTING=ON -DLMX_BUILD_TESTS=ON
-          -DLMCAS_KERNEL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_DECIMAL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_NUMERIC_BUILD_SHARED=${{ matrix.shared }}
-          -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON
-          -DLMMP_ASM=${{ matrix.asm }}
-          -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }}
-          -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }}
-          -DCMAKE_INSTALL_LIBDIR=lib ${{ matrix.platform_flags }}
-      - name: Build all targets
-        run: cmake --build build/strict-debug --parallel 2
-      - name: Install Linux SDL build dependencies
+          set -eo pipefail
+          flags=()
+          if [[ $RUNNER_OS == macOS ]]; then
+            test "$(uname -m)" = "$ARCH"
+            flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH")
+          fi
+          cmake --preset strict-debug -B build/ci -DCMAKE_BUILD_TYPE="$CONFIG" "${flags[@]}" \
+            -DLMX_BUILD_STATIC=ON -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=${{ matrix.asm }} \
+            -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }} \
+            -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }} \
+            -DLMCAS_KERNEL_BUILD_SHARED="$SHARED" -DLMMC_NUMERIC_BUILD_SHARED="$SHARED" -DLMMC_DECIMAL_BUILD_SHARED="$SHARED" \
+            -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build/ci
+      - name: Build libmpdec
+        if: matrix.shared == 'ON'
+        run: &mpdec |
+          set -e
+          ref=$(python3 "$LMMC/cmake/build_decimal_reference.py" --output-dir build/mpdec --cc "${CC:-gcc}")
+          env_file=$GITHUB_ENV
+          if [[ $RUNNER_OS == Windows ]]; then env_file=$(cygpath -u "$env_file"); fi
+          echo "LMMC_DECIMAL_REFERENCE_LIBRARY=$ref" >> "$env_file"
+      - name: Test
+        run: ctest --test-dir build/ci --output-on-failure --no-tests=error --timeout 0
+      - name: Test installed Lamina
+        run: python3 scripts/check_lamina_package.py --build-dir build/ci --config "$CONFIG" --arch "$ARCH"
+      - name: Install SDL dependencies
         if: runner.os == 'Linux'
-        run: >-
-          sudo apt-get update
-          -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          && sudo apt-get install -y
-          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev
-          libxi-dev libxss-dev libxtst-dev libgl-dev libegl-dev
-      # Ubuntu's system SDL is not consistently SDL3 >= 3.2. Use the same
-      # upstream release on Linux and both macOS architectures.
-      - name: Fetch pinned SDL 3.2.10
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxtst-dev libgl-dev libegl-dev
+      - name: Check out SDL 3.2.10
+        if: runner.os != 'Windows'
         uses: actions/checkout@v7
         with:
           repository: libsdl-org/SDL
           ref: 877399b2b2cf21e67554ed9046410f268ce1d1b2
           path: build/sdl-source
           persist-credentials: false
-      - name: Build SDL3 and first-party plugin
+      - name: Build SDL
+        if: runner.os != 'Windows'
         run: |
-          cmake -S build/sdl-source -B build/sdl -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          flags=()
+          if [[ -n $ARCH ]]; then flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH"); fi
+          cmake -S build/sdl-source -B build/sdl -G Ninja "${flags[@]}" -DCMAKE_BUILD_TYPE=Release \
             -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_TEST_LIBRARY=OFF \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/lamina-sdl" -DCMAKE_INSTALL_LIBDIR=lib ${{ matrix.platform_flags }}
-          cmake --build build/sdl --target install --parallel 2
-          cmake -S examples -B build/snake-plugin -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/lamina-sdl" ${{ matrix.platform_flags }}
-          cmake --build build/snake-plugin --target snake_sdl --parallel 2
-      - name: Exercise headless first-party plugin
-        run: >-
-          python3 scripts/check_snake_plugin.py --lamina build/strict-debug/lamina
-          --plugin-dir build/snake-plugin --sdl-dir "$RUNNER_TEMP/lamina-sdl/lib"
-      - name: Run all tests
-        run: ctest --test-dir build/strict-debug --parallel 2 --output-on-failure --no-tests=error --timeout 0
-      - name: Check installed Lamina ABI and std
-        run: python3 scripts/check_lamina_package.py --build-dir build/strict-debug --config "${{ matrix.build_type }}" --arch "${{ matrix.arch }}"
-      - name: Check relocated native SDK packages
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/sdl-install" -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build/sdl --target install
+      - name: Test SDL plugin
         run: |
-          set -euo pipefail
-          work="$(mktemp -d "$RUNNER_TEMP/package.XXXXXX")"
-          trap 'rm -rf "$work"' EXIT
+          set -eo pipefail
+          exe=build/ci/lamina
+          args=(--sdl-dir build/sdl-install/lib)
+          if [[ $RUNNER_OS == Windows ]]; then exe+=.exe; args=(); fi
+          flags=()
+          if [[ -n $ARCH ]]; then flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH"); fi
+          cmake -S examples -B build/plugin -G Ninja "${flags[@]}" -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_PREFIX_PATH="$PWD/build/sdl-install"
+          cmake --build build/plugin --target snake_sdl
+          python3 scripts/check_snake_plugin.py --lamina "$exe" --plugin-dir build/plugin "${args[@]}"
+      - name: Test installed math libraries
+        run: |
+          set -eo pipefail
+          configs=(Release)
+          flags=(-G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release)
+          if [[ $RUNNER_OS == Windows ]]; then
+            configs=(Debug Release)
+            flags=(-G 'Ninja Multi-Config' -DBUILD_TESTING=ON)
+          fi
+          if [[ -n $ARCH ]]; then flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH"); fi
           for project in kernel numeric decimal; do
-            source=external/LMCAS/LMMC/src/$project
-            if [ "$project" = kernel ]; then source=external/LMCAS; fi
-            cmake -S "$source" -B "$work/producer" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib ${{ matrix.platform_flags }} \
-              -DLMCAS_KERNEL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_DECIMAL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_NUMERIC_BUILD_SHARED=${{ matrix.shared }} \
-              -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=${{ matrix.asm }}
-            python3 external/LMCAS/LMMC/cmake/check_package.py --project "$project" --build-dir "$work/producer" --work-dir "$work/check" --config Release --parallel 2 --arch "${{ matrix.arch }}"
-            rm -rf "$work/producer" "$work/check"
+            src="$LMMC/src/$project"
+            if [[ $project == kernel ]]; then src=external/LMCAS; fi
+            cmake -S "$src" -B "build/$project" "${flags[@]}" -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=${{ matrix.asm }} \
+              -DLMCAS_KERNEL_BUILD_SHARED="$SHARED" -DLMMC_NUMERIC_BUILD_SHARED="$SHARED" -DLMMC_DECIMAL_BUILD_SHARED="$SHARED" \
+              -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON
+            for config in "${configs[@]}"; do
+              if [[ $RUNNER_OS == Windows ]]; then
+                cmake --build "build/$project" --config "$config"
+                ctest --test-dir "build/$project" -C "$config" --output-on-failure --no-tests=error --timeout 0
+              fi
+              python3 "$LMMC/cmake/check_package.py" --project "$project" --config "$config" --arch "$ARCH" \
+                --build-dir "build/$project" --work-dir "$RUNNER_TEMP/check-$project-$config"
+            done
           done
-      - name: Configure production package
-        if: matrix.package
-        run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DLMX_BUILD_STATIC=ON -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
-          -DLMCAS_KERNEL_BUILD_SHARED=ON -DLMMC_DECIMAL_BUILD_SHARED=ON -DLMMC_NUMERIC_BUILD_SHARED=ON
-          -DLMX_ENABLE_SANITIZERS=OFF -DLMX_ENABLE_TSAN=OFF -DLMX_ENABLE_CLANG_TIDY=OFF
-          -DLMX_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=${{ matrix.asm }}
-          -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }}
-          -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }}
-          -DCMAKE_INSTALL_LIBDIR=lib ${{ matrix.platform_flags }}
-      - name: Build production package
-        if: matrix.package
-        run: cmake --build build/strict-debug --config Release --target lamina laminac_s lamina_runtime_s --parallel 2
-      - name: Install and relocate production package
-        if: matrix.package
+      - name: Package Lamina
+        if: matrix.archive
         run: |
-          work="$(mktemp -d "$RUNNER_TEMP/lamina-package.XXXXXX")"
-          echo "LAMINA_PACKAGE_WORK=$work" >> "$GITHUB_ENV"
-          cmake --install build/strict-debug --config Release --prefix "$work/original" --component LaminaPackage
-          mv "$work/original" "$work/relocated"
-      - name: Check relocated runtime closure
-        if: matrix.package
-        run: |
-          python3 external/LMCAS/LMMC/cmake/check_package.py --runtime-prefix "$LAMINA_PACKAGE_WORK/relocated" --build-dir build/strict-debug --arch "${{ matrix.arch }}"
-          python3 scripts/check_lamina_package.py --build-dir build/strict-debug --config Release --prefix "$LAMINA_PACKAGE_WORK/relocated" --arch "${{ matrix.arch }}"
-      - name: Create release archive
-        if: matrix.package
-        run: tar -czf "lamina-${{ matrix.archive }}.tar.gz" -C "$LAMINA_PACKAGE_WORK/relocated" .
-      - name: Upload platform archive
-        if: matrix.package
-        uses: actions/upload-artifact@v7
+          set -eo pipefail
+          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
+          cmake --build build/ci --target lamina laminac_s lamina_runtime_s
+          cmake --install build/ci --prefix build/install --component LaminaPackage
+          mv build/install build/relocated
+          python3 scripts/check_lamina_package.py --build-dir build/ci --config Release --prefix build/relocated --arch "$ARCH"
+      - name: Create tarball
+        if: matrix.archive && runner.os != 'Windows'
+        run: tar -czf lamina-${{ matrix.archive }}.tar.gz -C build/relocated .
+      - name: Create zip
+        if: matrix.archive && runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path build/relocated/* -DestinationPath lamina-windows-x64.zip
+      - uses: actions/upload-artifact@v7
+        if: matrix.archive
         with:
           name: lamina-${{ matrix.archive }}
-          path: lamina-${{ matrix.archive }}.tar.gz
+          path: lamina-${{ matrix.archive }}.*
           if-no-files-found: error
-      - name: Remove package staging
-        if: always()
-        run: if [ -n "${LAMINA_PACKAGE_WORK:-}" ]; then rm -rf "$LAMINA_PACKAGE_WORK"; fi
-      - name: Remove Decimal reference
-        if: always()
-        run: if [ -n "${LMMC_DECIMAL_REFERENCE_WORK:-}" ]; then rm -rf "$LMMC_DECIMAL_REFERENCE_WORK"; fi
-
-  build-windows:
-    name: Build and test (Windows UCRT64, ${{ matrix.build_type }}, shared=${{ matrix.shared }})
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - build_type: Release
-            shared: "ON"
-          - build_type: Debug
-            shared: "OFF"
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - name: Preserve checkout line endings
-        shell: pwsh
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Initialize pinned submodules
-        shell: pwsh
-        run: cmake -DROOT="$env:GITHUB_WORKSPACE" -P scripts/update_math_stack.cmake
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: git
-          pacboy: toolchain:p cmake:p ninja:p python:p sdl3:p
-      - name: Build independent Decimal reference
-        if: matrix.shared == 'ON'
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/decimal-reference.XXXXXX")"
-          echo "LMMC_DECIMAL_REFERENCE_WORK=$(cygpath -m "$work")" >> "$GITHUB_ENV"
-          reference="$(python3 external/LMCAS/LMMC/cmake/build_decimal_reference.py --output-dir "$(cygpath -m "$work")" --cc gcc)"
-          echo "LMMC_DECIMAL_REFERENCE_LIBRARY=$reference" >> "$GITHUB_ENV"
-      - name: Configure all tests
-        run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DLMX_BUILD_STATIC=ON -DLMX_WARNINGS_AS_ERRORS=ON -DBUILD_TESTING=ON -DLMX_BUILD_TESTS=ON
-          -DLMCAS_KERNEL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_DECIMAL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_NUMERIC_BUILD_SHARED=${{ matrix.shared }}
-          -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON
-          -DLMMP_ASM=AUTO -DCMAKE_INSTALL_LIBDIR=lib
-          -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }}
-          -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }}
-      - name: Build all targets
-        run: cmake --build build/strict-debug --parallel 2
-      - name: Build first-party SDL3 plugin
-        run: |
-          cmake -S examples -B build/snake-plugin -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          cmake --build build/snake-plugin --target snake_sdl --parallel 2
-      - name: Exercise headless first-party plugin
-        run: >-
-          python3 scripts/check_snake_plugin.py --lamina build/strict-debug/lamina.exe
-          --plugin-dir build/snake-plugin
-      - name: Run all tests
-        run: ctest --test-dir build/strict-debug --parallel 2 --output-on-failure --no-tests=error --timeout 0
-      - name: Check installed Lamina ABI and std
-        run: python3 scripts/check_lamina_package.py --build-dir build/strict-debug --config "${{ matrix.build_type }}"
-      - name: Check relocated SDKs and multi-config runtime deployment
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/package.XXXXXX")"
-          trap 'rm -rf "$work"' EXIT
-          for project in kernel numeric decimal; do
-            source=external/LMCAS/LMMC/src/$project
-            if [ "$project" = kernel ]; then source=external/LMCAS; fi
-            cmake -S "$source" -B "$work/producer" -G "Ninja Multi-Config" \
-              -DBUILD_TESTING=ON -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=AUTO \
-              -DLMCAS_KERNEL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_DECIMAL_BUILD_SHARED=${{ matrix.shared }} -DLMMC_NUMERIC_BUILD_SHARED=${{ matrix.shared }} \
-              -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON
-            for config in Debug Release; do
-              cmake --build "$work/producer" --config "$config" --parallel 2
-              ctest --test-dir "$work/producer" -C "$config" --parallel 2 --output-on-failure --no-tests=error --timeout 0
-              python3 external/LMCAS/LMMC/cmake/check_package.py --project "$project" --build-dir "$work/producer" --work-dir "$work/check" --config "$config" --parallel 2
-              rm -rf "$work/check"
-            done
-            rm -rf "$work/producer"
-          done
-      - name: Configure production package
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DLMX_BUILD_STATIC=ON -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
-          -DLMCAS_KERNEL_BUILD_SHARED=ON -DLMMC_DECIMAL_BUILD_SHARED=ON -DLMMC_NUMERIC_BUILD_SHARED=ON
-          -DLMX_ENABLE_SANITIZERS=OFF -DLMX_ENABLE_TSAN=OFF -DLMX_ENABLE_CLANG_TIDY=OFF
-          -DLMX_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=AUTO -DCMAKE_INSTALL_LIBDIR=lib
-          -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }}
-          -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }}
-      - name: Build production package
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        run: cmake --build build/strict-debug --config Release --target lamina laminac_s lamina_runtime_s --parallel 2
-      - name: Install and relocate production package
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        run: |
-          work="$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/lamina-package.XXXXXX")"
-          echo "LAMINA_PACKAGE_WORK=$(cygpath -m "$work")" >> "$GITHUB_ENV"
-          cmake --install build/strict-debug --config Release --prefix "$(cygpath -m "$work")/original" --component LaminaPackage
-          mv "$work/original" "$work/relocated"
-          python3 external/LMCAS/LMMC/cmake/check_package.py --runtime-prefix "$work/relocated" --build-dir build/strict-debug
-      - name: Check packaged embedding and CLI without toolchain PATH
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        run: python3 scripts/check_lamina_package.py --build-dir build/strict-debug --config Release --prefix "$LAMINA_PACKAGE_WORK/relocated"
-      - name: Create release archive
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        shell: pwsh
-        run: Compress-Archive -Path "$env:LAMINA_PACKAGE_WORK/relocated/*" -DestinationPath lamina-windows-x64.zip
-      - name: Upload platform archive
-        if: matrix.build_type == 'Release' && matrix.shared == 'ON'
-        uses: actions/upload-artifact@v7
-        with:
-          name: lamina-windows-x64
-          path: lamina-windows-x64.zip
-          if-no-files-found: error
-      - name: Remove package staging
-        if: always()
-        run: if [ -n "${LAMINA_PACKAGE_WORK:-}" ]; then rm -rf "$(cygpath -u "$LAMINA_PACKAGE_WORK")"; fi
-      - name: Remove Decimal reference
-        if: always()
-        run: if [ -n "${LMMC_DECIMAL_REFERENCE_WORK:-}" ]; then rm -rf "$(cygpath -u "$LMMC_DECIMAL_REFERENCE_WORK")"; fi
 
   sanitizers:
-    name: Root and math stack ${{ matrix.name }}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: ASan and UBSan
-            flags: -DLMX_ENABLE_SANITIZERS=ON -DLMX_ENABLE_TSAN=OFF
-            preload: libasan.so
-            asan_options: detect_leaks=1:strict_string_checks=1
-            ubsan_options: print_stacktrace=1:halt_on_error=1
-            tsan_options: ""
-          - name: TSan
-            flags: -DLMX_ENABLE_SANITIZERS=OFF -DLMX_ENABLE_TSAN=ON
-            asan_options: ""
-            ubsan_options: ""
-            tsan_options: halt_on_error=1:second_deadlock_stack=1
-            preload: libtsan.so
+          - { name: ASan + UBSan, preset: linux-asan-ubsan, runtime: libasan.so }
+          - { name: TSan, preset: linux-tsan, runtime: libtsan.so }
+    env:
+      CC: gcc
+      CXX: g++
+      PRESET: ${{ matrix.preset }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Build independent Decimal reference
+      - *checkout
+      - name: Configure
+        run: >-
+          cmake --preset "$PRESET" -DLMX_BUILD_STATIC=ON -DLMMP_ASM=GENERIC
+          -DLMMC_DECIMAL_TEST_PRELOAD="$(gcc -print-file-name=${{ matrix.runtime }})"
+      - name: Build
+        run: cmake --build --preset "$PRESET"
+      - name: Build libmpdec
+        run: *mpdec
+      - name: Test
+        run: ctest --preset "$PRESET" --no-tests=error --parallel 1
+
+  tidy:
+    name: clang-tidy
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - name: Install clang-tidy
         run: |
-          set -euo pipefail
-          work="$(mktemp -d "$RUNNER_TEMP/decimal-reference.XXXXXX")"
-          echo "LMMC_DECIMAL_REFERENCE_WORK=$work" >> "$GITHUB_ENV"
-          reference="$(python3 external/LMCAS/LMMC/cmake/build_decimal_reference.py --output-dir "$work" --cc gcc)"
-          echo "LMMC_DECIMAL_REFERENCE_LIBRARY=$reference" >> "$GITHUB_ENV"
-      - name: Configure all tests
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y clang-tidy-19
+      - name: Configure
         run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          -DLMX_BUILD_STATIC=ON -DLMX_WARNINGS_AS_ERRORS=ON -DBUILD_TESTING=ON -DLMX_BUILD_TESTS=ON
-          -DLMX_ENABLE_LTO=OFF -DLMMP_ASM=GENERIC -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
-          "-DLMMC_DECIMAL_TEST_PRELOAD=$(gcc -print-file-name=${{ matrix.preload }})"
-          -DLMCAS_KERNEL_BUILD_SHARED=ON -DLMMC_DECIMAL_BUILD_SHARED=ON -DLMMC_NUMERIC_BUILD_SHARED=ON ${{ matrix.flags }}
-      - name: Build all targets
-        run: cmake --build build/strict-debug --parallel 2
-      - name: Run all tests
-        env:
-          ASAN_OPTIONS: ${{ matrix.asan_options }}
-          UBSAN_OPTIONS: ${{ matrix.ubsan_options }}
-          TSAN_OPTIONS: ${{ matrix.tsan_options }}
-        run: ctest --test-dir build/strict-debug --parallel 1 --output-on-failure --no-tests=error --timeout 0
-      - name: Remove Decimal reference
-        if: always()
-        run: if [ -n "${LMMC_DECIMAL_REFERENCE_WORK:-}" ]; then rm -rf "$LMMC_DECIMAL_REFERENCE_WORK"; fi
+          cmake --preset static-analysis -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
+          -DLMX_BUILD_STATIC=ON -DLMMP_ASM=GENERIC -DLMX_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-19
+      - name: Analyze
+        run: cmake --build --preset static-analysis --target lamina laminac_s lamina_runtime_s
 
-  static-analysis:
-    name: Clang-Tidy root and math stack
+  coverage:
+    name: Math coverage
     runs-on: ubuntu-latest
+    env:
+      CC: gcc
+      CXX: g++
     steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Install C++23-capable clang-tidy
-        run: >-
-          sudo apt-get update
-          -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          && sudo apt-get install -y clang-tidy-19
-      - name: Configure static analysis
-        run: >-
-          cmake -S . -B build/strict-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF -DLMX_BUILD_STATIC=ON
-          -DLMX_WARNINGS_AS_ERRORS=ON -DLMX_ENABLE_LTO=OFF -DLMX_ENABLE_CLANG_TIDY=ON
-          -DLMX_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-19 -DLMMP_ASM=GENERIC
-      - name: Analyze production targets
-        run: cmake --build build/strict-debug --target lamina laminac_s lamina_runtime_s --parallel 2
-
-  math-stack-coverage:
-    name: Math stack coverage report
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
+      - *checkout
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
-      - name: Install coverage tool
+          python-version: '3.13'
+      - name: Install gcovr
         run: python3 -m pip install gcovr==8.6
-      - name: Build independent Decimal reference
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d "$RUNNER_TEMP/decimal-reference.XXXXXX")"
-          echo "LMMC_DECIMAL_REFERENCE_WORK=$work" >> "$GITHUB_ENV"
-          reference="$(python3 external/LMCAS/LMMC/cmake/build_decimal_reference.py --output-dir "$work" --cc gcc)"
-          echo "LMMC_DECIMAL_REFERENCE_LIBRARY=$reference" >> "$GITHUB_ENV"
-      - name: Configure coverage separately from sanitizers
-        env:
-          CC: gcc
-          CXX: g++
+      - name: Configure
         run: >-
-          cmake -S external/LMCAS -B build/strict-debug -G Ninja
-          -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DLMMP_ASM=GENERIC
-          -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON
+          cmake -S external/LMCAS --preset strict-debug -B build/coverage -DLMMP_ASM=GENERIC
           "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic -O0 -g"
           "-DCMAKE_CXX_FLAGS=--coverage -fprofile-update=atomic -O0 -g"
           -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
-      - name: Build full instrumented stack
-        run: cmake --build build/strict-debug --parallel 2
-      - name: Run all math tests
-        run: ctest --test-dir build/strict-debug --parallel 2 --output-on-failure --no-tests=error --timeout 0
-      # Full-precision suites legitimately exceed gcovr's 32-bit hit heuristic.
-      - name: Generate coverage report
+      - name: Build
+        run: cmake --build build/coverage
+      - name: Build libmpdec
+        run: *mpdec
+      - name: Test
+        run: ctest --test-dir build/coverage --output-on-failure --no-tests=error --timeout 0
+      - name: Report
         id: coverage
         if: always()
-        run: >-
-          python3 -m gcovr --root . --object-directory build/strict-debug
-          --filter 'external/LMCAS/(src|include)/'
-          --filter 'external/LMCAS/LMMC/(src|include)/'
-          --exclude-unreachable-branches --print-summary
-          --gcov-suspicious-hits-threshold 0
-          --json-summary build/strict-debug/coverage-summary.json
-          --xml-pretty --xml build/strict-debug/coverage.xml
-          --html-details build/strict-debug/coverage.html
-      - name: Preserve raw GCC counters after coverage report failure
+        run: |
+          mkdir -p build/report
+          python3 -m gcovr --root . --object-directory build/coverage \
+            --filter 'external/LMCAS/(LMMC/)?(src|include)/' --exclude-unreachable-branches --print-summary --gcov-suspicious-hits-threshold 0 \
+            --json-summary build/report/coverage-summary.json --xml-pretty --xml build/report/coverage.xml \
+            --html-details build/report/coverage.html
+      - name: Save counters if gcovr fails
         if: failure() && steps.coverage.outcome == 'failure'
         run: |
-          find build/strict-debug -name '*.gcda' -print0 |
-            xargs -0 --no-run-if-empty gcov --json-format --stdout |
-            gzip > build/strict-debug/coverage-counters.json.gz
-      - name: Upload coverage artifacts
+          find build/coverage -name '*.gcda' -print0 | xargs -0 -r gcov --json-format --stdout | gzip > build/report/coverage-counters.json.gz
+      - uses: actions/upload-artifact@v7
         if: always()
-        uses: actions/upload-artifact@v7
         with:
           name: math-stack-coverage
-          path: |
-            build/strict-debug/coverage-summary.json
-            build/strict-debug/coverage.xml
-            build/strict-debug/coverage.html
-            build/strict-debug/coverage.*.html
-            build/strict-debug/coverage-counters.json.gz
+          path: build/report/
           if-no-files-found: error
-      - name: Remove Decimal reference
-        if: always()
-        run: if [ -n "${LMMC_DECIMAL_REFERENCE_WORK:-}" ]; then rm -rf "$LMMC_DECIMAL_REFERENCE_WORK"; fi
 
-  decimal-reference:
-    name: Pinned public decTest (${{ matrix.mode }})
+  dectest:
+    name: decTest (${{ matrix.mode }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         mode: [optional, required]
     steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Build and run Decimal references
+      - *checkout
+      - name: Build libmpdec
+        run: *mpdec
+      - name: Fetch decTest
+        run: python3 "$LMMC/cmake/fetch_dectest.py" build/dectest.zip ${{ matrix.mode == 'optional' && '--optional' || '' }}
+      - name: Configure
         run: |
-          set -euo pipefail
-          work="$(mktemp -d "$RUNNER_TEMP/dectest.XXXXXX")"
-          trap 'rm -rf "$work"' EXIT
-          LMMC_DECIMAL_REFERENCE_LIBRARY="$(python3 external/LMCAS/LMMC/cmake/build_decimal_reference.py --output-dir "$work/reference" --cc gcc)"
-          export LMMC_DECIMAL_REFERENCE_LIBRARY
-          optional=()
-          if [ '${{ matrix.mode }}' = optional ]; then optional=(--optional); fi
-          python3 external/LMCAS/LMMC/cmake/fetch_dectest.py "$work/dectest.zip" "${optional[@]}"
-          reference=()
-          if [ -f "$work/dectest.zip" ]; then reference=("-DLMMC_DECIMAL_DECTEST_ARCHIVE=$work/dectest.zip"); fi
-          cmake -S external/LMCAS/LMMC/src/decimal -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DBUILD_TESTING=ON -DLMMC_DECIMAL_BUILD_SHARED=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=GENERIC "${reference[@]}"
-          cmake --build "$work/build" --parallel 2
-          ctest --test-dir "$work/build" -E '^test_decimal_dectest$' --output-on-failure --no-tests=error --timeout 0
-          if [ -f "$work/dectest.zip" ]; then
-            ctest --test-dir "$work/build" -R '^test_decimal_dectest$' --output-on-failure --no-tests=error --timeout 0
-          fi
+          flags=()
+          if [[ -f build/dectest.zip ]]; then flags+=(-DLMMC_DECIMAL_DECTEST_ARCHIVE="$PWD/build/dectest.zip"); fi
+          cmake -S "$LMMC/src/decimal" -B build/decimal -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=GENERIC "${flags[@]}"
+      - name: Build
+        run: cmake --build build/decimal
+      - name: Test
+        run: ctest --test-dir build/decimal -E '^test_decimal_dectest$' --output-on-failure --no-tests=error --timeout 0
+      - name: Test public cases
+        if: hashFiles('build/dectest.zip') != ''
+        run: ctest --test-dir build/decimal -R '^test_decimal_dectest$' --output-on-failure --no-tests=error --timeout 0
 
-  create-release:
-    name: Publish tagged release
+  release:
+    name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs:
-      - build-unix
-      - build-windows
-      - sanitizers
-      - static-analysis
-      - math-stack-coverage
-      - decimal-reference
+    needs: [build, sanitizers, tidy, coverage, dectest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download platform archives
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
           pattern: lamina-*
           path: release-artifacts
           merge-multiple: true
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           files: |
             release-artifacts/lamina-linux-x86_64.tar.gz

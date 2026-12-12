@@ -14,14 +14,13 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "LMX_BUILD_TESTS": "ON",
-        "LMCAS_BUILD_TESTS": "ON",
-        "LMCAS_BUILD_LMMC_TESTS": "ON",
+        "BUILD_TESTING": "ON",
         "LMX_ENABLE_LTO": "OFF",
         "LMX_FAST_BUILD": "ON",
         "LMX_ENABLE_SANITIZERS": "OFF",
         "LMX_ENABLE_TSAN": "OFF",
         "LMX_ENABLE_CLANG_TIDY": "OFF",
-        "LMCAS_LMMP_ASM": "AUTO"
+        "LMMP_ASM": "AUTO"
       }
     },
     {

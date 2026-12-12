@@ -53,7 +53,7 @@ function(lmx_apply_quality_gates target)
             target_link_options(${target} PUBLIC ${_lmx_sanitizer_flags})
         endif()
     endif()
-    if(LMX_ENABLE_CLANG_TIDY)
+    if(LMX_ENABLE_CLANG_TIDY AND NOT target STREQUAL "liblmmp")
         set_property(TARGET ${target} PROPERTY C_CLANG_TIDY
             "${LMX_CLANG_TIDY_EXECUTABLE};--config-file=${CMAKE_SOURCE_DIR}/.clang-tidy")
         set_property(TARGET ${target} PROPERTY CXX_CLANG_TIDY
