@@ -320,12 +320,12 @@ install(DIRECTORY modules/std DESTINATION modules
     COMPONENT LaminaPackage EXCLUDE_FROM_ALL
     FILES_MATCHING PATTERN "*.lm" PATTERN "_lm_cache" EXCLUDE)
 
-# MinGW runtimes are external toolchain dependencies, not owned math libraries.
+# Bundle the compiler runtimes used by the selected MinGW environment.
 if(WIN32)
     get_filename_component(_lmx_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
     foreach(_lmx_runtime IN ITEMS libstdc++-6.dll libgcc_s_seh-1.dll
             libgcc_s_dw2-1.dll libgcc_s_sjlj-1.dll libwinpthread-1.dll
-            libquadmath-0.dll libssp-0.dll)
+            libquadmath-0.dll libssp-0.dll libc++.dll libunwind.dll)
         unset(_lmx_runtime_file)
         find_file(_lmx_runtime_file NAMES "${_lmx_runtime}"
             PATHS "${_lmx_compiler_dir}" NO_DEFAULT_PATH NO_CACHE)
