@@ -1,0 +1,171 @@
+import std
+import std.cas.raw
+import std.cas.conditions
+import std.mathematics_error
+import calculator_support
+import calculator_cases
+import calculator_ode
+
+# 选择单题时填写编号，例如 "L01"；空字符串运行全部题目。
+let selected = ""
+
+let verify = false
+
+func solve(request num, domain assumptions) -> Result<conditions.ExpressionResult, mathematics_error.MathError> {
+    std.cas.raw.evaluate_real(domain, request)
+}
+
+func check(sample calculator_support.Case, answer num, domain assumptions,
+           premises array<conditions.Condition>) -> calculator_support.Check {
+    match sample {
+        calculator_support.Case(_, _, _, operation, input, expected_text, _, _, _, _, _, _) => {
+            if operation == "primitive" {
+                var integrand num = 0
+                match calculator_support.parse(input) {
+                    Result.Ok(value) => { integrand = value },
+                    Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+                }
+                var extended = domain
+                match calculator_support.extend(domain, premises) {
+                    Result.Ok(value) => { extended = value },
+                    Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+                }
+                match std.cas.raw.differentiate(extended, answer, "x") {
+                    Result.Ok(result) => match result {
+                        conditions.Value(value) => calculator_support.compare(value, integrand, extended, []),
+                        conditions.Conditional(value, required) => calculator_support.compare(value, integrand, extended, required),
+                        conditions.Unevaluated(_, _) => calculator_support.Check("UNVERIFIED", "derivative remains unevaluated")
+                    },
+                    Result.Err(error) => calculator_support.Check("UNVERIFIED", mathematics_error.message(error))
+                }
+            } else {
+                match calculator_support.parse(expected_text) {
+                    Result.Ok(expected) => calculator_support.compare(answer, expected, domain, premises),
+                    Result.Err(error) => calculator_support.Check("UNVERIFIED", mathematics_error.message(error))
+                }
+            }
+        }
+    }
+}
+
+func run(calculation calculator_support.Calculation, verify_answer bool) -> (text, bool) {
+    match calculation {
+        calculator_support.Calculation(sample, request_text) => match sample {
+            calculator_support.Case(id, image, row, _, input, expected_text, _, _, _, _, positive, nonnegative) => {
+                var request num = 0
+                match calculator_support.parse(request_text) {
+                    Result.Ok(value) => { request = value },
+                    Result.Err(error) => {
+                        return (calculator_support.report_error(id, image, row, input, expected_text, "parse request", error), false)
+                    }
+                }
+                var domain = std.cas.assumptions.empty()
+                match calculator_support.domain(request, positive, nonnegative) {
+                    Result.Ok(value) => { domain = value },
+                    Result.Err(error) => {
+                        return (calculator_support.report_error(id, image, row, input, expected_text, "request domain", error), false)
+                    }
+                }
+                var answer num = 0
+                var premises array<conditions.Condition> = []
+                var status = "SOLVED"
+                match solve(request, domain) {
+                    Result.Ok(result) => match result {
+                        conditions.Value(value) => { answer = value },
+                        conditions.Conditional(value, required) => {
+                            answer = value
+                            premises = required
+                            status = "CONDITIONAL"
+                        },
+                        conditions.Unevaluated(value, required) => {
+                            answer = value
+                            premises = required
+                            status = "UNEVALUATED"
+                        }
+                    },
+                    Result.Err(error) => {
+                        return (calculator_support.report_error(id, image, row, input, expected_text, "evaluate real", error), false)
+                    }
+                }
+                var detail = ""
+                var verdict = ""
+                var verification_failed = false
+                if verify_answer and status != "UNEVALUATED" {
+                    match check(sample, answer, domain, premises) {
+                        calculator_support.Check(check_status, message) => {
+                            verdict = check_status
+                            detail = message
+                            verification_failed = check_status == "MISMATCH"
+                        }
+                    }
+                }
+                calculator_support.print_row_start(id, image, row, status, input, expected_text)
+                std.printf("%s", calculator_support.show(answer))
+                calculator_support.print_detail(detail, verdict)
+                calculator_support.print_conditions(premises)
+                let outcome = (status, verification_failed)
+                std.printf("\n")
+                outcome
+            }
+        }
+    }
+}
+
+let ode_cases = calculator_ode.cases()
+let statuses = ["SOLVED", "CONDITIONAL", "UNEVALUATED", "NO_SOLUTION", "ERROR", "PARTIAL"]
+var totals = [0, 0, 0, 0, 0, 0]
+var total = 0
+var incomplete = false
+var verification_failed = false
+var group_index = 0
+std.printf("id\timage\trow\tstatus\tinput\texpected\toutput\tdetail\tconditions\n")
+loop 2 {
+    let count = if group_index == 0 { calculator_cases.count() } else { ode_cases.length }
+    var index = 0
+    loop count {
+        let result = if group_index == 0 {
+            let calculation = calculator_cases.at(index)
+            let wanted = match calculation {
+                calculator_support.Calculation(sample, _) => match sample {
+                    calculator_support.Case(id, _, _, _, _, _, _, _, _, _, _, _) =>
+                        selected == "" or selected == id
+                }
+            }
+            if wanted { run(calculation, verify) } else { ("", false) }
+        } else {
+            let calculation = ode_cases[index]
+            match calculation {
+                calculator_ode.ODECalculation(calculator_support.Case(id, _, _, _, _, _, _, _, _, _, _, _), _, _) => {
+                    if selected == "" or selected == id {
+                        calculator_ode.run(calculation, verify)
+                    } else {
+                        ("", false)
+                    }
+                }
+            }
+        }
+        let status = result.1
+        if status != "" {
+            if result.2 { verification_failed = true }
+            if status == "PARTIAL" or status == "UNEVALUATED" or status == "ERROR" { incomplete = true }
+            var status_index = 0
+            loop statuses.length {
+                if status == statuses[status_index] { totals[status_index] = totals[status_index] + 1 }
+                status_index = status_index + 1
+            }
+            total = total + 1
+        }
+        index = index + 1
+    }
+    group_index = group_index + 1
+}
+if total == 0 { raise("unknown calculator case") }
+std.printf("SUMMARY\ttotal=%d", total)
+var status_index = 0
+loop statuses.length {
+    std.printf("\t%s=%d", statuses[status_index], totals[status_index])
+    status_index = status_index + 1
+}
+std.printf("\n")
+if verification_failed { raise("calculator verification found a mismatch; see the TSV details") }
+if incomplete { raise("calculator suite contains incomplete results; see the TSV statuses") }

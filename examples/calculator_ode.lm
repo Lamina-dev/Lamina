@@ -1,0 +1,370 @@
+import std
+import calculator_support
+import std.cas.raw
+import std.cas.raw.assumptions
+import std.cas.raw.ordinary_differential_equations
+import std.cas.conditions
+import std.mathematics_error
+
+type Equation = Linear(array<num>, num) | Autonomous(num) | DifferentialForm(num, num) | Bernoulli(num, num, int)
+type ODECalculation = ODECalculation(calculator_support.Case, Equation, array<num>)
+
+func number(source text) -> num {
+    match calculator_support.parse(source) {
+        Result.Ok(value) => value,
+        Result.Err(error) => raise(mathematics_error.message(error))
+    }
+}
+
+func cases() -> array<ODECalculation> {
+    let x = number("x")
+    let y = number("y")
+    return [
+        ODECalculation(calculator_support.Case("O01", 6, 1, "ode", "x*y'+y=2*sqrt(x*y)", "x-sqrt(x*y)=C", "", "", "", 1, [], []),
+            DifferentialForm(number("y-2*sqrt(x*y)"), x), []),
+        ODECalculation(calculator_support.Case("O02", 6, 2, "ode", "x*ln(x)*y'+y=a*x*(ln(x)+1)", "y=a*x+C/ln(x)", "", "", "", 1, [], []),
+            Linear([number("x*ln(x)"), 1], number("a*x*(ln(x)+1)")), []),
+        ODECalculation(calculator_support.Case("O03", 6, 3, "ode", "y'=y/(2*(ln(y)-x))", "x=C*y^(-2)+ln(y)-1/2", "", "", "", 1, [], []),
+            DifferentialForm(number("-y/(2*(ln(y)-x))"), 1), []),
+        ODECalculation(calculator_support.Case("O04", 6, 4, "ode", "y'+x*y-x^3*y^3=0", "y^(-2)=C*exp(x^2)+x^2+1", "", "", "", 1, [], []),
+            Bernoulli(x, x^3, 3), []),
+        ODECalculation(calculator_support.Case("O05", 6, 5, "ode", "y''+(y')^2+1=0", "y=ln(abs(cos(x+C1)))+C2", "", "", "", 2, [], []),
+            Autonomous(number("-dy^2-1")), []),
+        ODECalculation(calculator_support.Case("O06", 6, 6, "ode", "y*y''-(y')^2-1=0", "y=(exp(C1*x+C2)+exp(-C1*x-C2))/(2*C1)", "", "", "", 2, [], []),
+            Autonomous(number("(dy^2+1)/y")), []),
+        ODECalculation(calculator_support.Case("O07", 6, 7, "ode", "y''+2*y'+5*y=sin(2*x)", "y=exp(-x)*(C1*cos(2*x)+C2*sin(2*x))-4*cos(2*x)/17+sin(2*x)/17", "", "", "", 2, [], []),
+            Linear([1, 2, 5], number("sin(2*x)")), []),
+        ODECalculation(calculator_support.Case("O08", 6, 8, "ode", "y'''+y''-2*y'=x*(exp(x)+4)", "y=C1+C2*exp(x)+C3*exp(-2*x)+(x^2/6-4*x/9)*exp(x)-x^2-x", "", "", "", 3, [], []),
+            Linear([1, 1, -2, 0], number("x*(exp(x)+4)")), []),
+        ODECalculation(calculator_support.Case("O09", 6, 9, "ode", "(y^4-3*x^2)*dy+x*y*dx=0", "x^2=C*y^6+y^4", "", "", "", 1, [], []),
+            DifferentialForm(x*y, y^4-3*x^2), []),
+        ODECalculation(calculator_support.Case("O10", 6, 10, "ode", "y'+x=sqrt(x^2+y)", "(x^2+y)^(3/2)=x^3+3*x*y/2+C", "", "", "", 1, [], []),
+            DifferentialForm(number("x-sqrt(x^2+y)"), 1), []),
+        ODECalculation(calculator_support.Case("O11", 6, 11, "ode", "y^3*dx+2*(x^2-x*y^2)*dy=0; y(1)=1", "x*(1+2*ln(abs(y)))-y^2=0", "1", "1", "", 1, [], []),
+            DifferentialForm(y^3, 2*(x^2-x*y^2)), [1]),
+        ODECalculation(calculator_support.Case("O12", 6, 12, "ode", "y''-a*(y')^2=0; y(0)=0; y'(0)=-1", "y=-ln(a*x+1)/a", "0", "0", "-1", 2, [], []),
+            Autonomous(number("a*dy^2")), [0, -1]),
+        ODECalculation(calculator_support.Case("O13", 6, 13, "ode", "2*y''-sin(2*y)=0; y(0)=pi/2; y'(0)=1", "y=2*atan(exp(x))", "0", "pi/2", "1", 2, [], []),
+            Autonomous(number("sin(2*y)/2")), [number("acos(-1)/2"), 1]),
+        ODECalculation(calculator_support.Case("O14", 7, 1, "ode", "y''+2*y'+y=cos(x); y(0)=0; y'(0)=3/2", "y=x*exp(-x)+sin(x)/2", "0", "0", "3/2", 2, [], []),
+            Linear([1, 2, 1], number("cos(x)")), [0, 3/2])
+    ]
+}
+
+func request_domain(equation Equation, point num, data array<num>, positive array<text>, nonnegative array<text>) -> Result<assumptions, mathematics_error.MathError> {
+    let expressions = match equation {
+        Linear(_, forcing) => [forcing],
+        Autonomous(rhs) => [rhs],
+        DifferentialForm(m, n) => [m, n],
+        Bernoulli(p, q, _) => [p, q]
+    }
+    var domain = std.cas.assumptions.empty()
+    match calculator_support.domain(expressions, positive, nonnegative) {
+        Result.Ok(value) => { domain = value },
+        Result.Err(error) => { return Result.Err(error) }
+    }
+    let coefficients array<num> = match equation { Linear(values, _) => values, _ => [] }
+    let groups = [[number("x"), number("y"), number("dy"), point], coefficients, data]
+    var group = 0
+    loop groups.length {
+        var index = 0
+        loop groups[group].length {
+            match calculator_support.with_real_symbols(domain, groups[group][index]) {
+                Result.Ok(value) => { domain = value },
+                Result.Err(error) => { return Result.Err(error) }
+            }
+            index = index + 1
+        }
+        group = group + 1
+    }
+    Result.Ok(domain)
+}
+
+func evaluate(equation Equation, point num, data array<num>, domain assumptions) -> Result<ordinary_differential_equations.ODESolution, mathematics_error.MathError> {
+    let x = number("x")
+    let y = number("y")
+    match equation {
+        Linear(coefficients, forcing) => if data.length == 0 {
+            ordinary_differential_equations.linear_equation(domain, coefficients, forcing, x)
+        } else {
+            ordinary_differential_equations.linear_initial_value(domain, coefficients, forcing, x, point, data)
+        },
+        Autonomous(rhs) => if data.length == 0 {
+            ordinary_differential_equations.reduce_autonomous(domain, rhs, x, y, number("dy"))
+        } else {
+            ordinary_differential_equations.reduce_autonomous(domain, rhs, x, y, number("dy"), point, data)
+        },
+        DifferentialForm(m, n) => if data.length == 0 {
+            ordinary_differential_equations.integral_curves(domain, m, n, x, y, "real")
+        } else {
+            ordinary_differential_equations.integral_curves(domain, m, n, x, y, point, data[0], "real")
+        },
+        Bernoulli(p, q, exponent) => ordinary_differential_equations.bernoulli(domain, p, q, exponent, x, y, "real")
+    }
+}
+
+func branch_count(solution ordinary_differential_equations.ODESolution) -> int {
+    match solution {
+        ordinary_differential_equations.LinearSolution(_, _, _, _) => 1,
+        ordinary_differential_equations.ImplicitSolution(_, _, _, equilibria) => 1 + equilibria.length,
+        ordinary_differential_equations.ExplicitSolutions(branches) => branches.length,
+        ordinary_differential_equations.IntegralCurves(curves) => curves.length,
+        ordinary_differential_equations.InconsistentInitialData(_) => 0,
+        ordinary_differential_equations.ODEUnsolved => 0,
+        _ => raise("unexpected calculator ODE result")
+    }
+}
+
+func graph(branch ordinary_differential_equations.ODEBranch) -> ordinary_differential_equations.ODECurve {
+    match branch {
+        ordinary_differential_equations.ODEBranch(value, parameters, premises) =>
+            ordinary_differential_equations.ODECurve(number("y") == value, parameters, premises, false)
+    }
+}
+
+func branch_at(solution ordinary_differential_equations.ODESolution, index int) -> ordinary_differential_equations.ODECurve {
+    match solution {
+        ordinary_differential_equations.LinearSolution(basis, particular, parameters, premises) => {
+            var value = particular
+            var k = 0
+            loop basis.length {
+                value = value + parameters[k]*basis[k]
+                k = k + 1
+            }
+            ordinary_differential_equations.ODECurve(number("y") == value, parameters, premises, false)
+        },
+        ordinary_differential_equations.ImplicitSolution(value, parameter, premises, equilibria) => if index == 0 {
+            ordinary_differential_equations.ODECurve(value == parameter, [parameter], premises, false)
+        } else {
+            graph(equilibria[index-1])
+        },
+        ordinary_differential_equations.ExplicitSolutions(branches) => graph(branches[index]),
+        ordinary_differential_equations.IntegralCurves(curves) => curves[index],
+        _ => raise("expected a calculator ODE branch")
+    }
+}
+
+func merge(left calculator_support.Check, right calculator_support.Check) -> calculator_support.Check {
+    match left {
+        calculator_support.Check(a, detail_a) => match right {
+            calculator_support.Check(b, detail_b) => {
+                var status = "PROVEN"
+                if a == "CONDITIONAL" or b == "CONDITIONAL" { status = "CONDITIONAL" }
+                if a == "NUMERIC" or b == "NUMERIC" { status = "NUMERIC" }
+                if a == "UNVERIFIED" or b == "UNVERIFIED" { status = "UNVERIFIED" }
+                if a == "MISMATCH" or b == "MISMATCH" { status = "MISMATCH" }
+                calculator_support.Check(status, if a == status { detail_a } else { detail_b })
+            }
+        }
+    }
+}
+
+func check_form(m num, n num, left num, right num, domain assumptions) -> calculator_support.Check {
+    let f = left - right
+    var constrained = domain
+    match std.cas.raw.assumptions.with_condition(domain, conditions.Condition(f, "Zero", true)) {
+        Result.Ok(value) => { constrained = value },
+        Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    var fx num = 0
+    var fy num = 0
+    match calculator_support.differentiate(f, "x", domain) {
+        Result.Ok(value) => { fx = value },
+        Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    match calculator_support.differentiate(f, "y", domain) {
+        Result.Ok(value) => { fy = value },
+        Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    var residual = n*fx - m*fy
+    if std.cas.same_structure(left, number("y")) or std.cas.same_structure(left, number("x")) {
+        match std.cas.raw.substitute_named(residual, calculator_support.show(left), right) {
+            Result.Ok(value) => { residual = value },
+            Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+        }
+    }
+    let checked = calculator_support.compare(residual, 0, constrained, [])
+    match std.cas.raw.assumptions.query(constrained, fx*fx + fy*fy, "Nonzero") {
+        Result.Ok(assumptions.Proven) => checked,
+        Result.Ok(_) => merge(checked, calculator_support.Check("UNVERIFIED", "form regularity needs a regular chart")),
+        Result.Err(error) => merge(checked, calculator_support.Check("UNVERIFIED", mathematics_error.message(error)))
+    }
+}
+
+func check_graph(equation Equation, value num, point num, data array<num>, domain assumptions) -> calculator_support.Check {
+    var checked = calculator_support.Check("PROVEN", "original equation and initial data")
+    var current = value
+    var slope num = 0
+    var residual num = 0
+    let count = match equation { Linear(coefficients, _) => coefficients.length, _ => 3 }
+    var k = 0
+    loop count {
+        if k > 0 {
+            match calculator_support.differentiate(current, "x", domain) {
+                Result.Ok(result) => { current = result },
+                Result.Err(error) => { return merge(checked, calculator_support.Check("UNVERIFIED", mathematics_error.message(error))) }
+            }
+        }
+        if k == 1 { slope = current }
+        if k < data.length {
+            match std.cas.raw.substitute_named(current, "x", point) {
+                Result.Ok(result) => { checked = merge(checked, calculator_support.compare(result, data[k], domain, [])) },
+                Result.Err(error) => { return merge(checked, calculator_support.Check("UNVERIFIED", mathematics_error.message(error))) }
+            }
+        }
+        match equation {
+            Linear(coefficients, _) => { residual = residual + coefficients[count-1-k]*current },
+            _ => 0
+        }
+        k = k + 1
+    }
+    match equation {
+        Linear(_, forcing) => merge(checked, calculator_support.compare(residual, forcing, domain, [])),
+        Autonomous(rhs) => match std.cas.raw.substitute_many(rhs, ["y", "dy"], [value, slope]) {
+            Result.Ok(expected) => merge(checked, calculator_support.compare(current, expected, domain, [])),
+            Result.Err(error) => merge(checked, calculator_support.Check("UNVERIFIED", mathematics_error.message(error)))
+        },
+        _ => raise("expected a graph equation")
+    }
+}
+
+func check_branch(equation Equation, point num, data array<num>, relation num, domain assumptions,
+                  premises array<conditions.Condition>) -> calculator_support.Check {
+    var extended = domain
+    match calculator_support.extend(domain, premises) {
+        Result.Ok(value) => { extended = value },
+        Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    let lhs = number("_ode_left")
+    let rhs = number("_ode_right")
+    match std.cas.raw.match_expr(relation, number("relation(\"eq\",_ode_left,_ode_right)"), {lhs, rhs}) {
+        Result.Err(error) => calculator_support.Check("UNVERIFIED", mathematics_error.message(error)),
+        Result.Ok(bindings) => match bindings {
+            null => calculator_support.Check("UNVERIFIED", "solution relation has no equality representation"),
+            captures => {
+                let left = captures["_ode_left"]
+                let right = captures["_ode_right"]
+                match equation {
+                    DifferentialForm(m, n) => {
+                        let checked = check_form(m, n, left, right, extended)
+                        if data.length == 0 { return checked }
+                        match std.cas.raw.substitute_many(left-right, ["x", "y"], [point, data[0]]) {
+                            Result.Ok(value) => merge(checked, calculator_support.compare(value, 0, extended, [])),
+                            Result.Err(error) => merge(checked, calculator_support.Check("UNVERIFIED", mathematics_error.message(error)))
+                        }
+                    },
+                    Bernoulli(p, q, power) => {
+                        let y = number("y")
+                        check_form(p*y-q*y^power, 1, left, right, extended)
+                    },
+                    _ => check_graph(equation, right, point, data, extended)
+                }
+            }
+        }
+    }
+}
+
+func report_evaluation(sample calculator_support.Case, equation Equation, point num, data array<num>,
+                       solution ordinary_differential_equations.ODESolution, domain assumptions,
+                       verify_answer bool) -> (text, bool) {
+    match sample {
+        calculator_support.Case(id, image, row, _, input, expected, _, _, _, _, _, _) => {
+            let count = branch_count(solution)
+            var status = if count == 0 { "NO_SOLUTION" } else { "SOLVED" }
+            var checked = calculator_support.Check("PROVEN", "")
+            match solution {
+                ordinary_differential_equations.ODEUnsolved => { status = "UNEVALUATED" },
+                _ => 0
+            }
+            if count == 0 { checked = calculator_support.Check("UNVERIFIED", "no branch to verify") }
+            var index = 0
+            loop count {
+                match branch_at(solution, index) {
+                    ordinary_differential_equations.ODECurve(relation, _, premises, _) => {
+                        if not calculator_support.conditions_hold(domain, premises) { status = "CONDITIONAL" }
+                        if verify_answer {
+                            checked = merge(checked, check_branch(equation, point, data, relation, domain, premises))
+                        }
+                    }
+                }
+                index = index + 1
+            }
+            calculator_support.print_row_start(id, image, row, status, input, expected)
+            if status == "UNEVALUATED" { std.printf("ODEUnsolved") }
+            if status == "NO_SOLUTION" { std.printf("[]") }
+            index = 0
+            loop count {
+                if index > 0 { std.printf(" OR ") }
+                match branch_at(solution, index) {
+                    ordinary_differential_equations.ODECurve(relation, parameters, _, vertical) => {
+                        std.printf("%s", calculator_support.show(relation))
+                        if vertical { std.printf(" (vertical tangent)") }
+                        if parameters.length > 0 {
+                            std.printf(" [")
+                            var k = 0
+                            loop parameters.length {
+                                if k > 0 { std.printf(", ") }
+                                std.printf("%s", calculator_support.show(parameters[k]))
+                                k = k + 1
+                            }
+                            std.printf("]")
+                        }
+                    }
+                }
+                index = index + 1
+            }
+            var failed = false
+            if verify_answer and status != "UNEVALUATED" {
+                match checked {
+                    calculator_support.Check(verdict, detail) => {
+                        calculator_support.print_detail(detail, verdict)
+                        failed = verdict == "MISMATCH"
+                    }
+                }
+            } else {
+                calculator_support.print_detail("", "")
+            }
+            match solution {
+                ordinary_differential_equations.InconsistentInitialData(premises) => calculator_support.print_conditions(premises),
+                _ => 0
+            }
+            index = 0
+            loop count {
+                if index > 0 { std.printf(" OR ") }
+                match branch_at(solution, index) {
+                    ordinary_differential_equations.ODECurve(_, _, premises, _) => {
+                        std.printf("branch %d: (", index + 1)
+                        if premises.length == 0 { std.printf("true") } else { calculator_support.print_conditions(premises) }
+                        std.printf(")")
+                    }
+                }
+                index = index + 1
+            }
+            let outcome = (status, failed)
+            std.printf("\n")
+            outcome
+        }
+    }
+}
+
+func run(calculation ODECalculation, verify_answer bool) -> (text, bool) {
+    match calculation {
+        ODECalculation(sample, equation, data) => match sample {
+            calculator_support.Case(id, image, row, _, input, expected, at, _, _, _, positive, nonnegative) => {
+                let point = if data.length == 0 { number("0") } else { number(at) }
+                var domain = std.cas.assumptions.empty()
+                match request_domain(equation, point, data, positive, nonnegative) {
+                    Result.Ok(value) => { domain = value },
+                    Result.Err(error) => {
+                        return (calculator_support.report_error(id, image, row, input, expected, "request domain", error), false)
+                    }
+                }
+                match evaluate(equation, point, data, domain) {
+                    Result.Ok(result) => report_evaluation(sample, equation, point, data, result, domain, verify_answer),
+                    Result.Err(error) =>
+                        (calculator_support.report_error(id, image, row, input, expected, "solve ODE", error), false)
+                }
+            }
+        }
+    }
+}

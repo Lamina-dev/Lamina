@@ -1,0 +1,389 @@
+import std
+import std.cas.raw
+import std.cas.conditions
+import std.cas.assumptions
+import std.cas.raw.assumptions
+import std.mathematics_error
+import std.tensor
+
+type Case = Case(text, int, int, text, text, text, text, text, text, int, array<text>, array<text>)
+type Calculation = Calculation(Case, text)
+type Check = Check(text, text)
+
+func parse(source text) -> Result<num, mathematics_error.MathError> {
+    match std.cas.raw.parse(source) {
+        Result.Ok(value) => match std.cas.raw.free_variables(value) {
+            Result.Ok(symbols) => {
+                var index = 0
+                loop symbols.length {
+                    match std.cas.raw.to_text(symbols[index]) {
+                        Result.Ok(name) => {
+                            if name == "pi" {
+                                return std.cas.raw.substitute_named(value, "pi", std.cas.pi())
+                            }
+                        },
+                        Result.Err(error) => { return Result.Err(error) }
+                    }
+                    index = index + 1
+                }
+                Result.Ok(value)
+            },
+            Result.Err(error) => Result.Err(error)
+        },
+        Result.Err(error) => Result.Err(error)
+    }
+}
+
+func show(value num) -> text {
+    match std.cas.raw.to_text(value) {
+        Result.Ok(text_value) => text_value,
+        Result.Err(error) => mathematics_error.message(error)
+    }
+}
+
+func with_real_symbols(domain assumptions, request num) -> Result<assumptions, mathematics_error.MathError> {
+    var result = domain
+    match std.cas.raw.free_variables(request) {
+        Result.Ok(symbols) => {
+            var index = 0
+            loop symbols.length {
+                match std.cas.raw.assumptions.with_condition(result,
+                    conditions.Condition(symbols[index], "Real", true)) {
+                    Result.Ok(value) => { result = value },
+                    Result.Err(error) => { return Result.Err(error) }
+                }
+                index = index + 1
+            }
+        },
+        Result.Err(error) => { return Result.Err(error) }
+    }
+    Result.Ok(result)
+}
+
+func domain(requests array<num>, positive array<text>, nonnegative array<text>) -> Result<assumptions, mathematics_error.MathError> {
+    var result = std.cas.assumptions.empty()
+    var request_index = 0
+    loop requests.length {
+        match with_real_symbols(result, requests[request_index]) {
+            Result.Ok(value) => { result = value },
+            Result.Err(error) => { return Result.Err(error) }
+        }
+        request_index = request_index + 1
+    }
+    var index = 0
+    loop positive.length {
+        match std.cas.raw.assumptions.with_sign(result, positive[index], "positive") {
+            Result.Ok(value) => { result = value },
+            Result.Err(error) => { return Result.Err(error) }
+        }
+        index = index + 1
+    }
+    index = 0
+    loop nonnegative.length {
+        match std.cas.raw.assumptions.with_sign(result, nonnegative[index], "nonnegative") {
+            Result.Ok(value) => { result = value },
+            Result.Err(error) => { return Result.Err(error) }
+        }
+        index = index + 1
+    }
+    Result.Ok(result)
+}
+
+func domain(request num, positive array<text>, nonnegative array<text>) -> Result<assumptions, mathematics_error.MathError> {
+    domain([request], positive, nonnegative)
+}
+
+func extend(domain assumptions, premises array<conditions.Condition>) -> Result<assumptions, mathematics_error.MathError> {
+    var result = domain
+    var index = 0
+    loop premises.length {
+        match std.cas.raw.assumptions.with_condition(result, premises[index]) {
+            Result.Ok(value) => { result = value },
+            Result.Err(error) => { return Result.Err(error) }
+        }
+        index = index + 1
+    }
+    Result.Ok(result)
+}
+
+func merge_conditions(left array<conditions.Condition>, right array<conditions.Condition>) -> Result<array<conditions.Condition>, mathematics_error.MathError> {
+    if left.length == 0 { return Result.Ok(right) }
+    if right.length == 0 { return Result.Ok(left) }
+    match std.cas.raw.assumptions.empty() {
+        Result.Err(error) => Result.Err(error),
+        Result.Ok(domain) => {
+            var combined = domain
+            match extend(combined, left) {
+                Result.Ok(value) => { combined = value },
+                Result.Err(error) => { return Result.Err(error) }
+            }
+            match extend(combined, right) {
+                Result.Ok(value) => { combined = value },
+                Result.Err(error) => { return Result.Err(error) }
+            }
+            std.cas.raw.assumptions.facts(combined)
+        }
+    }
+}
+
+func conditions_hold(domain assumptions, premises array<conditions.Condition>) -> bool {
+    var index = 0
+    loop premises.length {
+        let proved = match std.cas.raw.assumptions.query(domain, premises[index]) {
+            Result.Ok(assumptions.Proven) => true,
+            _ => false
+        }
+        if not proved { return false }
+        index = index + 1
+    }
+    true
+}
+
+func differentiate(value num, variable text, domain assumptions) -> Result<num, mathematics_error.MathError> {
+    match std.cas.raw.differentiate(domain, value, variable) {
+        Result.Ok(result) => match result {
+            conditions.Value(value) => Result.Ok(value),
+            conditions.Conditional(value, required) => {
+                if conditions_hold(domain, required) { return Result.Ok(value) }
+                Result.Err(mathematics_error.MathError(mathematics_error.Inconclusive,
+                    "differentiate", "derivative premises are unresolved"))
+            },
+            conditions.Unevaluated(_, _) => Result.Err(mathematics_error.MathError(
+                mathematics_error.Inconclusive, "differentiate", "derivative remains unevaluated"))
+        },
+        Result.Err(error) => Result.Err(error)
+    }
+}
+
+func sample(value num, symbols array<num>, point num) -> Result<num, mathematics_error.MathError> {
+    var result = value
+    var index = 0
+    loop symbols.length {
+        let replacement = if index == 0 { point } else { index + 1 + point / 10 }
+        match std.cas.raw.substitute_named(result, show(symbols[index]), replacement) {
+            Result.Ok(value) => { result = value },
+            Result.Err(error) => { return Result.Err(error) }
+        }
+        index = index + 1
+    }
+    Result.Ok(result)
+}
+
+func sample_conditions(premises array<conditions.Condition>, symbols array<num>, point num) -> bool {
+    var index = 0
+    loop premises.length {
+        let valid = match premises[index] {
+            conditions.Condition(subject, property, truth) => match sample(subject, symbols, point) {
+                Result.Ok(value) => match std.cas.raw.assumptions.query(std.cas.assumptions.empty(), value, property) {
+                    Result.Ok(assumptions.Proven) => truth,
+                    Result.Ok(assumptions.Disproven) => not truth,
+                    _ => false
+                },
+                Result.Err(_) => false
+            },
+            _ => false
+        }
+        if not valid { return false }
+        index = index + 1
+    }
+    true
+}
+
+func numerical_check(actual num, expected num, domain assumptions) -> Check {
+    var facts array<conditions.Condition> = []
+    match std.cas.raw.assumptions.facts(domain) {
+        Result.Ok(value) => { facts = value },
+        Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    var symbols array<num> = []
+    let expressions = [actual, expected]
+    var index = 0
+    loop expressions.length {
+        match std.cas.raw.free_variables(expressions[index]) {
+            Result.Ok(value) => match std.cas.raw.set_union(symbols, value) {
+                Result.Ok(combined) => { symbols = combined },
+                Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+            },
+            Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+        }
+        index = index + 1
+    }
+    index = 0
+    loop facts.length {
+        match facts[index] {
+            conditions.Condition(subject, _, _) => match std.cas.raw.free_variables(subject) {
+                Result.Ok(value) => match std.cas.raw.set_union(symbols, value) {
+                    Result.Ok(combined) => { symbols = combined },
+                    Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+                },
+                Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+            },
+            _ => 0
+        }
+        index = index + 1
+    }
+    let points array<num> = [1/4, 1/2, 3/4, 2, 3, 4]
+    var count = 0
+    index = 0
+    loop points.length {
+        if sample_conditions(facts, symbols, points[index]) {
+            let left = match sample(actual, symbols, points[index]) {
+                Result.Ok(value) => std.cas.raw.evaluate_real(value, 30),
+                Result.Err(error) => Result.Err(error)
+            }
+            let right = match sample(expected, symbols, points[index]) {
+                Result.Ok(value) => std.cas.raw.evaluate_real(value, 30),
+                Result.Err(error) => Result.Err(error)
+            }
+            match left {
+                Result.Ok(a) => match right {
+                    Result.Ok(b) => {
+                        let difference = a - b
+                        let tolerance = 0.0000000001 * (1 + std.math.abs(a) + std.math.abs(b))
+                        if difference > tolerance or difference < -tolerance {
+                            return Check("MISMATCH", "admissible numerical sample differs by more than tolerance")
+                        }
+                        count = count + 1
+                        0
+                    },
+                    Result.Err(_) => 0
+                },
+                Result.Err(_) => 0
+            }
+        }
+        index = index + 1
+    }
+    if count >= 3 {
+        Check("NUMERIC", "at least three admissible samples; 30-digit evaluation; tolerance 1e-10; numerical evidence")
+    } else {
+        Check("UNVERIFIED", "symbolic proof undecided; fewer than three admissible numerical samples")
+    }
+}
+
+func compare(actual num, expected num, domain assumptions, premises array<conditions.Condition>) -> Check {
+    var extended = domain
+    match extend(domain, premises) {
+        Result.Ok(value) => { extended = value },
+        Result.Err(error) => { return Check("UNVERIFIED", mathematics_error.message(error)) }
+    }
+    match std.cas.raw.equivalence_proof(extended, actual, expected) {
+        Result.Ok(std.cas.raw.Proof(verdict, required)) => {
+            if conditions_hold(extended, required) {
+                if verdict == std.cas.Equivalent {
+                    if conditions_hold(domain, premises) {
+                        return Check("PROVEN", "symbolic equivalence")
+                    }
+                    return Check("CONDITIONAL", "symbolic equivalence on the returned conditions")
+                }
+                if verdict == std.cas.Different {
+                    return Check("MISMATCH", "symbolic inequivalence on the stated domain")
+                }
+            }
+            0
+        },
+        Result.Err(_) => 0
+    }
+    let verdict = std.cas.raw.assumptions.query(extended, actual - expected, "Zero")
+    match verdict {
+        Result.Ok(assumptions.Proven) => {
+            if conditions_hold(domain, premises) {
+                return Check("PROVEN", "symbolic equality")
+            }
+            return Check("CONDITIONAL", "symbolic equality on the returned conditions")
+        },
+        Result.Ok(assumptions.Disproven) => { return Check("MISMATCH", "symbolic inequality on the stated domain") },
+        _ => 0
+    }
+    numerical_check(actual, expected, extended)
+}
+
+func print_tensor(value tensor<num>) -> int {
+    let shape = std.tensor.shape(value)
+    var indices = std.tensor.shape(value)
+    var count = 1
+    var index = 0
+    std.printf("tensor(shape=[")
+    loop shape.length {
+        if index > 0 { std.printf(", ") }
+        std.printf("%d", shape[index])
+        count = count * shape[index]
+        indices[index] = 0
+        index = index + 1
+    }
+    std.printf("], values=[")
+    index = 0
+    loop count {
+        if index > 0 { std.printf(", ") }
+        std.printf("%s", show(std.tensor.element_at(value, indices)))
+        var axis = shape.length - 1
+        var carry = true
+        loop shape.length {
+            if carry {
+                indices[axis] = indices[axis] + 1
+                if indices[axis] < shape[axis] {
+                    carry = false
+                } else {
+                    indices[axis] = 0
+                }
+            }
+            axis = axis - 1
+        }
+        index = index + 1
+    }
+    std.printf("])")
+    0
+}
+
+func print_tensor_condition(subject tensor<num>, property text, truth bool) -> int {
+    std.printf("%s(", property)
+    print_tensor(subject)
+    std.printf(")=%d", if truth { 1 } else { 0 })
+    0
+}
+
+func print_conditions(premises array<conditions.Condition>) -> int {
+    var index = 0
+    loop premises.length {
+        if index > 0 { std.printf("; ") }
+        match premises[index] {
+            conditions.Condition(subject, property, truth) =>
+                std.printf("%s(%s)=%d", property, show(subject), if truth { 1 } else { 0 }),
+            conditions.ScopedCondition(subject, property, truth, variable, region) =>
+                std.printf("%s(%s)=%d on %s in %s", property, show(subject),
+                    if truth { 1 } else { 0 }, show(variable), std.cas.to_text(region)),
+            conditions.VectorCondition(subject, property, truth) =>
+                std.printf("%s(%s)=%d", property, std.cas.to_text(subject), if truth { 1 } else { 0 }),
+            conditions.MatrixCondition(subject, property, truth) =>
+                std.printf("%s(%s)=%d", property, std.cas.to_text(subject), if truth { 1 } else { 0 }),
+            conditions.SetCondition(subject, property, truth) =>
+                std.printf("%s(%s)=%d", property, std.cas.to_text(subject), if truth { 1 } else { 0 }),
+            conditions.IntervalCondition(subject, property, truth) =>
+                std.printf("%s(%s)=%d", property, std.cas.to_text(subject), if truth { 1 } else { 0 }),
+            conditions.TensorCondition(subject, property, truth) =>
+                print_tensor_condition(subject, property, truth)
+        }
+        index = index + 1
+    }
+    0
+}
+
+func print_row_start(id text, image int, row int, status text, input text, expected text) -> int {
+    std.printf("%s\t%d\t%d\t%s\t%s\t%s\t", id, image, row, status, input, expected)
+    0
+}
+
+func print_detail(detail text, verdict text) -> int {
+    std.printf("\t")
+    if verdict != "" { std.printf("%s: ", verdict) }
+    std.printf("%s\t", detail)
+    0
+}
+
+func report_error(id text, image int, row int, input text, expected text,
+                  stage text, error mathematics_error.MathError) -> text {
+    let status = "ERROR"
+    std.printf("%s\t%d\t%d\t%s\t%s\t%s\t\t%s: %s: %s\t\n",
+        id, image, row, status, input, expected, stage,
+        mathematics_error.operation(error), mathematics_error.message(error))
+    status
+}
