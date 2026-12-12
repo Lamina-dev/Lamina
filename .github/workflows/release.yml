@@ -222,6 +222,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libc++-dev libc++abi-dev
+          # The module paths in Ubuntu's manifest are relative to the LLVM prefix.
+          llvm_lib=$(realpath "$(clang -print-resource-dir)/../..")
+          echo "set(CMAKE_CXX_STDLIB_MODULES_JSON \"$llvm_lib/libc++.modules.json\")" > "$RUNNER_TEMP/libcxx.cmake"
+          echo "CMAKE_TOOLCHAIN_FILE=$RUNNER_TEMP/libcxx.cmake" >> "$GITHUB_ENV"
           echo 'CXXFLAGS=-stdlib=libc++' >> "$GITHUB_ENV"
       - name: Build and test installed package
         run: |
