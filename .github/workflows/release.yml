@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux GCC, archive: linux-x86_64, os: ubuntu-latest, cc: gcc, cxx: g++, config: Debug, shared: 'ON', asm: AUTO }
+          - { name: Linux GCC, archive: linux-x86_64, os: ubuntu-26.04, cc: gcc, cxx: g++, config: Debug, shared: 'ON', asm: AUTO }
           - { name: Linux Clang, os: ubuntu-latest, cc: clang, cxx: clang++, config: Release, shared: 'OFF', asm: GENERIC }
           - { name: macOS arm64, archive: macos-arm64, os: macos-15, arch: arm64, cc: clang, cxx: clang++, config: Debug, shared: 'ON', asm: AUTO }
           - { name: macOS x86_64, archive: macos-x86_64, os: macos-15-intel, arch: x86_64, cc: clang, cxx: clang++, config: Debug, shared: 'ON', asm: GENERIC }
@@ -46,7 +46,8 @@ jobs:
       SHARED: ${{ matrix.shared }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - name: Preserve line endings
+      - &line-endings
+        name: Preserve line endings
         if: runner.os == 'Windows'
         shell: pwsh
         run: git config --global core.autocrlf false
@@ -159,24 +160,89 @@ jobs:
         if: matrix.archive
         run: |
           set -eo pipefail
-          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
+          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DLMX_FAST_BUILD=OFF -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
           cmake --build build/ci --target lamina laminac_s lamina_runtime_s
           cmake --install build/ci --prefix build/install --component LaminaPackage
           mv build/install build/relocated
           python3 scripts/check_lamina_package.py --build-dir build/ci --config Release --prefix build/relocated --arch "$ARCH"
-      - name: Create tarball
+      - &tarball
+        name: Create tarball
         if: matrix.archive && runner.os != 'Windows'
         run: tar -czf lamina-${{ matrix.archive }}.tar.gz -C build/relocated .
-      - name: Create zip
+      - &zip
+        name: Create zip
         if: matrix.archive && runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path build/relocated/* -DestinationPath lamina-windows-x64.zip
-      - uses: actions/upload-artifact@v7
+        run: Compress-Archive -Path build/relocated/* -DestinationPath lamina-${{ matrix.archive }}.zip
+      - &upload
+        uses: actions/upload-artifact@v7
         if: matrix.archive
         with:
           name: lamina-${{ matrix.archive }}
           path: lamina-${{ matrix.archive }}.*
           if-no-files-found: error
+
+  nightly-build:
+    name: ${{ matrix.archive }}
+    if: &default-branch >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { archive: windows-x86_64-msvcrt-gcc, os: windows-latest, msystem: MINGW64, cc: gcc, cxx: g++ }
+          - { archive: windows-x86_64-ucrt-clang, os: windows-latest, msystem: CLANG64, cc: clang, cxx: clang++ }
+          - { archive: windows-arm64-ucrt-clang, os: windows-11-arm, msystem: CLANGARM64, cc: clang, cxx: clang++ }
+          - { archive: linux-x86_64-glibc-clang-libstdcxx, os: ubuntu-26.04, cc: clang, cxx: clang++ }
+          - { archive: linux-x86_64-glibc-clang-libcxx, os: ubuntu-26.04, cc: clang, cxx: clang++, libcxx: true }
+          - { archive: linux-arm64-glibc-gcc, os: ubuntu-26.04-arm, cc: gcc, cxx: g++ }
+          - { archive: linux-arm64-glibc-clang-libstdcxx, os: ubuntu-26.04-arm, cc: clang, cxx: clang++ }
+          - { archive: linux-x86_64-musl-gcc, os: ubuntu-26.04, cc: gcc, cxx: g++, musl: true }
+          - { archive: linux-arm64-musl-gcc, os: ubuntu-26.04-arm, cc: gcc, cxx: g++, musl: true }
+    defaults:
+      run:
+        shell: ${{ matrix.msystem && 'msys2 {0}' || 'bash' }}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - *line-endings
+      - *checkout
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: git
+          pacboy: toolchain:p cmake:p ninja:p python:p
+      - name: Install libc++
+        if: matrix.libcxx
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc++-dev libc++abi-dev
+          echo 'CXXFLAGS=-stdlib=libc++' >> "$GITHUB_ENV"
+      - name: Build and test installed package
+        run: |
+          set -eo pipefail
+          run=(bash -e)
+          if [[ ${{ matrix.musl || false }} == true ]]; then
+            run=(docker run --rm -i -v "$PWD:/src" -w /src -e CC -e CXX -e CMAKE_BUILD_PARALLEL_LEVEL
+                 alpine:3.23 sh -ec 'apk add --no-cache build-base cmake ninja python3 linux-headers; exec sh -e')
+          fi
+          "${run[@]}" <<'BUILD'
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DLMX_BUILD_STATIC=ON -DLMX_ENABLE_LTO=OFF -DLMMP_ASM=AUTO \
+            -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build/ci --target lamina laminac_s lamina_runtime_s
+          cmake --install build/ci --prefix build/install --component LaminaPackage
+          mv build/install build/relocated
+          python3 scripts/check_lamina_package.py --build-dir build/ci --config Release --prefix build/relocated
+          BUILD
+      - *tarball
+      - *zip
+      - *upload
 
   sanitizers:
     name: ${{ matrix.name }}
@@ -298,3 +364,71 @@ jobs:
             release-artifacts/lamina-windows-x64.zip
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+  nightly:
+    name: Publish nightly
+    if: *default-branch
+    needs: [build, nightly-build, sanitizers, coverage, dectest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lamina-*
+          path: packages
+          merge-multiple: true
+      - name: Bundle packages and write release notes
+        working-directory: packages
+        run: |
+          mv lamina-linux-x86_64.tar.gz lamina-linux-x86_64-glibc-gcc.tar.gz
+          mv lamina-windows-x64.zip lamina-windows-x86_64-ucrt-gcc.zip
+          shopt -s nullglob
+          files=(lamina-windows-*.zip lamina-linux-*.tar.gz lamina-macos-*.tar.gz)
+          test "${#files[@]}" -eq 13
+          zip -q -0 bundle.zip "${files[@]}"
+          sha256sum "${files[@]}" bundle.zip > SHA256SUMS
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          url="$repo/releases/download/nightly"
+          {
+            echo "Unstable Lamina builds from $GITHUB_REPOSITORY@$GITHUB_SHA."
+            echo
+            echo "This prerelease is updated automatically after successful default-branch builds."
+            echo
+            echo "[Download all packages (bundle.zip)]($url/bundle.zip) · [SHA256SUMS]($url/SHA256SUMS)"
+            for platform in Windows Linux macOS; do
+              echo
+              echo "### $platform"
+              echo
+              for file in lamina-"${platform,,}"-*; do
+                echo "- [$file]($url/$file)"
+              done
+            done
+            echo
+            echo "Source and build instructions: $repo/tree/$GITHUB_SHA"
+          } > "$RUNNER_TEMP/nightly.md"
+      - name: Update nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            echo "Skipping superseded build $GITHUB_SHA"
+            exit 0
+          fi
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == "nightly") | .id')
+          if [[ -z $release ]]; then
+            gh release create nightly --draft --target "$GITHUB_SHA" --title nightly --prerelease --latest=false
+          fi
+          gh release upload nightly packages/* --clobber
+          tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/nightly" \
+            --jq '.[] | select(.ref == "refs/tags/nightly") | .object.sha')
+          if [[ -z $tag ]]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref=refs/tags/nightly -f sha="$GITHUB_SHA"
+          elif [[ $tag != "$GITHUB_SHA" ]]; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true
+          fi
+          gh release edit nightly --title nightly --draft=false --prerelease --latest=false \
+            --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/nightly.md"
