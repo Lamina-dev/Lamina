@@ -1,112 +1,122 @@
 import std.mathematics_error
 import std.cas.raw.complex_analysis
+import std.cas.raw.assumptions
+import std.cas.conditions
+import std.cas.raw.geometry
 
-func residue(value expr, variable text, point expr, order int) -> expr {
-    match complex_analysis.residue(value, variable, point, order) {
+func residue(value num, variable text, point num) -> num {
+    match complex_analysis.residue(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func residue(value expr, variable expr, point expr, order int) -> expr {
-    match complex_analysis.residue(value, variable, point, order) {
+func residue(value num, variable num, point num) -> num {
+    match complex_analysis.residue(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func cauchy_integral(value expr, variable text, point expr, order int) -> expr {
+func residue_result(value num, variable text, point num) -> conditions.ExpressionResult {
+    match complex_analysis.residue_result(value, variable, point) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func residue_result(value num, variable num, point num) -> conditions.ExpressionResult {
+    match complex_analysis.residue_result(value, variable, point) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cauchy_integral(value num, variable text, point num, order int) -> num {
     match complex_analysis.cauchy_integral(value, variable, point, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func cauchy_integral(value expr, variable expr, point expr, order int) -> expr {
+func cauchy_integral(value num, variable num, point num, order int) -> num {
     match complex_analysis.cauchy_integral(value, variable, point, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func is_analytic(value expr, variable text) -> bool {
+func is_analytic(value num, variable text) -> (assumptions.Truth, array<conditions.Condition>) {
     match complex_analysis.is_analytic(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func is_analytic(value expr, variable expr) -> bool {
+func is_analytic(value num, variable num) -> (assumptions.Truth, array<conditions.Condition>) {
     match complex_analysis.is_analytic(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func argument(value expr) -> expr {
+func argument(value num) -> num {
     match complex_analysis.argument(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func exponential_form(radius expr, angle expr) -> expr {
-    match complex_analysis.exponential_form(radius, angle) {
+func polar_form(radius num, angle num) -> conditions.ExpressionResult {
+    match complex_analysis.polar_form(radius, angle) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func trigonometric_form(radius expr, angle expr) -> expr {
-    match complex_analysis.trigonometric_form(radius, angle) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func nth_roots(value expr, degree int) -> set<expr> {
+func nth_roots(value num, degree int) -> geometry.GeometryResult<array<num>> {
     match complex_analysis.nth_roots(value, degree) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func quadratic_roots(a expr, b expr, c expr) -> set<expr> {
+func quadratic_roots(a num, b num, c num) -> geometry.GeometryResult<array<num>> {
     match complex_analysis.quadratic_roots(a, b, c) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func analytic_continuation(value expr, variable text) -> expr {
-    match complex_analysis.analytic_continuation(value, variable) {
+func circle_locus(center num, radius num, variable num) -> conditions.ExpressionResult {
+    match complex_analysis.circle_locus(center, radius, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func analytic_continuation(value expr, variable expr) -> expr {
-    match complex_analysis.analytic_continuation(value, variable) {
+func perpendicular_bisector_locus(a num, b num, variable num) -> conditions.ExpressionResult {
+    match complex_analysis.perpendicular_bisector_locus(a, b, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func real_part(value expr) -> expr {
+func real_part(value num) -> num {
     match complex_analysis.real_part(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func imag_part(value expr) -> expr {
+func imag_part(value num) -> num {
     match complex_analysis.imag_part(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func conjugate(value expr) -> expr {
+func conjugate(value num) -> num {
     match complex_analysis.conjugate(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)

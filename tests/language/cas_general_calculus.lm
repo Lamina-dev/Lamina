@@ -1,0 +1,156 @@
+import std
+import std.cas.assumptions
+import std.cas.conditions
+import std.cas.raw
+import std.cas.calculus
+import condition_support
+import std.mathematics_error
+
+func expect_value(result conditions.ExpressionResult, expected num) {
+    match result {
+        conditions.Value(value) => {
+            if not std.cas.same_structure(value, expected)
+                and std.cas.equivalent(value, expected) != std.cas.Equivalent {
+                raise("real evaluation changed its value")
+            }
+        },
+        _ => raise("expected an unconditional real value")
+    }
+}
+
+let empty = assumptions.empty()
+let snapshot = assumptions.serialize(empty)
+expect_value(std.cas.evaluate_real(empty,
+    std.cas.parse("derivative(\"real\",q,2,abs(q))")), 1)
+match raw.evaluate_real(empty, std.cas.parse("derivative(\"real\",z,-3,abs(2*z+1))")) {
+    Result.Ok(result) => expect_value(result, -2),
+    Result.Err(error) => mathematics_error.raise(error)
+}
+expect_value(std.cas.evaluate_real(empty,
+    std.cas.parse("integral(t,0,1,2*t)")), 1)
+expect_value(std.cas.evaluate_real(empty,
+    std.cas.parse("limit(\"real\",\"both\",u,0,sin(u)/u)")), 1)
+
+sym p, q
+let derivative_at = std.cas.derivative(std.cas.absolute_value(q), q, -2, "real")
+let area = std.cas.integral(2*q, q, 0, 1)
+let tail = std.cas.limit_expression(std.cas.sine(q)/q, q, 0, "real", "both")
+let expressions = [derivative_at, area, tail]
+expect_value(std.cas.evaluate_real(empty, expressions[0] + expressions[1] + expressions[2]), 1)
+let primitive = std.cas.primitive(q, q, p, "real")
+if not std.cas.same_structure(std.cas.parse_serialized_expr(std.cas.serialize_expr(primitive)),
+    std.cas.parse("primitive(\"real\",q,p,q)")) { raise("primitive captured the outer point") }
+match raw.derivative(q^2, q, p, "other") {
+    Result.Err(error) => {
+        if mathematics_error.code(error) != mathematics_error.InvalidArgument
+            or mathematics_error.operation(error) != "lmx_kernel_cas_derivative" { raise("binder domain error") }
+    },
+    Result.Ok(_) => raise("invalid derivative coordinate domain")
+}
+let logarithm = std.cas.parse("derivative(\"real\",q,p,ln(q))")
+match std.cas.evaluate_real(empty, logarithm) {
+    conditions.Conditional(value, premises) => {
+        var domain = empty
+        var index = 0
+        loop premises.length {
+            domain = assumptions.with_condition(domain, premises[index])
+            index = index + 1
+        }
+        if assumptions.query(domain, p, "Positive") != assumptions.Proven {
+            raise("point derivative lost its real logarithm domain")
+        }
+        if assumptions.query(domain, q, "Positive") != assumptions.Undetermined {
+            raise("bound coordinate escaped into caller conditions")
+        }
+        match std.cas.equivalence_proof(domain, value, 1/p) {
+            raw.Proof(verdict, _) => if verdict != std.cas.Equivalent {
+                raise("point derivative did not substitute its evaluation point")
+            }
+        }
+    },
+    _ => raise("expected a conditional logarithm derivative")
+}
+let positive = assumptions.with_condition(empty, conditions.Condition(p, "Positive", true))
+let positive_snapshot = assumptions.serialize(positive)
+expect_value(std.cas.evaluate_real(positive, logarithm), 1/p)
+match std.cas.limit(positive, p/q, "q", 0, "right") {
+    raw.Limit(result) => expect_value(result, std.cas.parse("infinity(1)")),
+    _ => raise("missing positive infinite limit")
+}
+match std.cas.limit(empty, p/q, q, 0, "right") {
+    raw.Limit(conditions.Unevaluated(value, premises)) => {
+        if premises.length != 0 or not std.cas.same_structure(value,
+            std.cas.parse("limit(\"real\",\"above\",q,0,p/q)")) { raise("lost one-sided limit") }
+    },
+    _ => raise("parameter sign leaked out of the local domain")
+}
+match std.cas.limit(1/q, q, 0, "both") {
+    raw.DoesNotExist => 0,
+    _ => raise("opposite infinite limits must be distinguished from unresolved limits")
+}
+if false and p > 0 { raise("evaluated the unreachable comparison") }
+if not (true or p > 0) { raise("short circuit changed the truth value") }
+if assumptions.serialize(positive) != positive_snapshot {
+    raise("real evaluation changed supplied assumptions")
+}
+
+let unresolved = std.cas.parse("derivative(\"real\",q,2,q^2)+integral(t,0,1,call(\"unresolved\",1,t))")
+match std.cas.evaluate_real(empty, unresolved) {
+    conditions.Unevaluated(value, _) => {
+        let expected = std.cas.parse("4+integral(t,0,1,call(\"unresolved\",1,t))")
+        if not std.cas.same_structure(value, expected) {
+            raise("nested calculus lost its retained request or partial value")
+        }
+        if not std.cas.same_structure(value,
+            std.cas.parse_serialized_expr(std.cas.serialize_expr(value))) {
+            raise("retained nested calculus changed during transport")
+        }
+    },
+    _ => raise("nested unresolved integral was reported as evaluated")
+}
+match raw.evaluate_real(empty, std.cas.parse("derivative(\"complex\",z,2,z^2)")) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.InvalidArgument {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("real evaluation accepted a complex coordinate binder")
+}
+match raw.evaluate_real(empty, std.cas.parse("sqrt(-1)")) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.DomainError {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("real evaluation accepted a nonreal value")
+}
+
+sym x, m, s
+let location = assumptions.with_condition(assumptions.push(empty), conditions.Condition(m, "Real", true))
+let density_domain = assumptions.with_condition(location, conditions.Condition(s, "Positive", true))
+let density_snapshot = assumptions.serialize(density_domain)
+let density = std.cas.parse("exp(-(x-m)^2/(2*s^2))/(s*sqrt(2*acos(-1)))")
+let points = condition_support.unconditional(calculus.inflection_points(density_domain, density, x))
+if points.length != 2 or std.cas.equivalent(points[0], m-s) != std.cas.Equivalent
+    or std.cas.equivalent(points[1], m+s) != std.cas.Equivalent {
+    raise("incorrect ordered inflection points for a location-scale density")
+}
+if assumptions.serialize(density_domain) != density_snapshot
+    or assumptions.query(assumptions.pop(density_domain), s, "Positive") != assumptions.Undetermined {
+    raise("inflection chart changed its assumptions")
+}
+match std.cas.raw.calculus.inflection_points(std.cas.parse("sin(x)"), "x") {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("infinite inflection chart reported a finite list")
+}
+match std.cas.raw.calculus.implicit_differentiate([x+m-s, 2*x+2*m-2*s], x, [m, s]) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.DomainError {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("singular implicit system returned derivatives")
+}
+
+if assumptions.serialize(empty) != snapshot {
+    raise("real evaluation changed empty assumptions")
+}
+if std.cas.evaluate_real(1/2, 20) != 0.5 {
+    raise("exact overload changed approximate real evaluation")
+}

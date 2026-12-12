@@ -1,21 +1,60 @@
 import std.mathematics_error
 import std
+import std.cas.conditions
 
 sym x, y
 
 let polynomial = x^3 - 2*x + 1
 let derivative = std.cas.differentiate(polynomial, x)
-let antiderivative = std.cas.integrate(polynomial, x)
+let antiderivative = match std.cas.integrate(polynomial, x) {
+    conditions.Value(value) => value,
+    conditions.Conditional(value, premises) => {
+        var index = 0
+        loop premises.length {
+            match premises[index] {
+                conditions.Condition(subject, property, truth) =>
+                    std.printf("requires %s(%s) = %d\n", property, std.cas.to_text(subject), truth),
+                _ => raise("unexpected scoped primitive condition")
+            }
+            index = index + 1
+        }
+        value
+    },
+    conditions.Unevaluated(_, _) => raise("polynomial primitive unresolved")
+}
+if std.cas.equivalent(derivative, 3*x^2 - 2) != std.cas.Equivalent {
+    raise("polynomial derivative")
+}
+if std.cas.equivalent(std.cas.differentiate(antiderivative, x), polynomial) != std.cas.Equivalent {
+    raise("polynomial antiderivative")
+}
 std.printf("integral   = %s\n", std.cas.to_text(antiderivative))
-let one_point expr = 1
-let limit_at_one = std.cas.limit((x^2 - 1)/(x - 1), x, one_point, "")
-let zero_point expr = 0
+let one_point num = 1
+let limit_at_one = match std.cas.limit((x^2 - 1)/(x - 1), x, one_point, "") {
+    std.cas.raw.Limit(conditions.Value(value)) => value,
+    _ => raise("expected a finite unconditional limit")
+}
+if limit_at_one != 2 { raise("limit at one") }
+let zero_point num = 0
 let taylor = std.cas.series(std.cas.exponential(x), x, zero_point, 4)
+if std.cas.equivalent(taylor, 1 + x + x^2/2 + x^3/6 + x^4/24) != std.cas.Equivalent {
+    raise("exponential Taylor series")
+}
 std.printf("e^x taylor = %s\n", std.cas.to_text(taylor))
 
 let two_variable = x^2 * y + y^3
 {
-    let values = std.cas.gradient(two_variable, [x, y])
+    let values = match std.cas.calculus.gradient(two_variable, [x, y]) {
+        std.cas.geometry.GeometryResult(value, premises) => {
+            if premises.length != 0 { raise("expected unconditional polynomial gradient") }
+            value
+        },
+        _ => raise("unresolved geometric result")
+    }
+    if std.cas.equivalent(values[0], 2*x*y) != std.cas.Equivalent
+        or std.cas.equivalent(values[1], x^2 + 3*y^2) != std.cas.Equivalent {
+        raise("two-variable gradient")
+    }
     std.printf("grad = %s, %s\n",
         std.cas.to_text(values[0]),
         std.cas.to_text(values[1]))

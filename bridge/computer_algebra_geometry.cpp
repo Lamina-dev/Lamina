@@ -1,423 +1,348 @@
-#include "bridge/result.hpp"
-#include "bridge/conversions.hpp"
-#include "bridge/runtime_views.hpp"
-#include "bridge/unit_bridge.hpp"
-#include <cstdarg>
-#include "bridge/math_internal.hpp"
-#include "symbolic_vector_geometry.hpp"
-#include "vector_calculus.hpp"
-#include "differential_geometry.hpp"
-#include "expr.hpp"
+#include "bridge/calculus_internal.hpp"
+#include "bridge/cas/conditions.hpp"
+#include "runtime/object/table.hpp"
+#include <lmcas/affine_geometry.hpp>
+#include <lmcas/surface_geometry.hpp>
+#include <lmcas/differential_geometry.hpp>
+#include <lmcas/extrema.hpp>
+#include <lmcas/vector_integrals.hpp>
 
 using namespace lmx::bridge;
+using namespace lmx::bridge::calculus_internal;
+using lmx::runtime::math_context;
+using lmx::runtime::TableObj;
 
 namespace {
-bool checked_bounds(
-    ArrayObj* values,
-    std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr>& output,
-    std::string& error) {
-    std::vector<LMCAS::ExprPtr> expressions;
-    if (!array_expressions(values, expressions, error) || expressions.size() != 2) {
-        error = "bounds must contain exactly two expressions";
-        return false;
-    }
-    output = {expressions[0], expressions[1]};
-    return true;
+AdtObj* geometry_result(lmcas::semantics::Result result, bool array, const char* operation) {
+    auto value = array ? vector_value(result.expression(), operation) : Value(result.expression());
+    return result_ok(geometry_result_value(std::move(value), result.conditions(), result.kind()));
 }
 
-AdtObj* line_result(const LMCAS::LineSymbolicResult& line) {
-    if (!line) return result_error(line.error());
-    auto point = make_owned_object<ArrayObj>();
-    auto direction = make_owned_object<ArrayObj>();
-    for (const auto& value : line.value().point) {
-        point->append(take_object_value(
-            make_owned_object<ExprObj>(value), ValueKind::Expr));
-    }
-    for (const auto& value : line.value().direction) {
-        direction->append(take_object_value(
-            make_owned_object<ExprObj>(value), ValueKind::Expr));
-    }
-    std::vector<Value> fields;
-    fields.emplace_back(take_object_value(std::move(point), ValueKind::Obj));
-    fields.emplace_back(take_object_value(std::move(direction), ValueKind::Obj));
-    return result_ok(new AdtObj("Line", "Line", std::move(fields)), ValueKind::Obj);
+AdtObj* plane_result(lmcas::geometry::Plane plane, const char* operation) {
+    return result_ok(new AdtObj(adt_type::Plane, "Plane", {
+        vector_value(plane.normal, operation), Value(std::move(plane.constant)),
+        conditions_value(plane.conditions)}), ValueKind::Obj);
 }
 
-AdtObj* plane_result(
-    const char* operation_name, const LMCAS::PlaneSymbolicResult& plane)
-{
-    if (!plane) return result_error(plane.error());
-    if (!plane.value().d)
-        return result_error(MathErrorCode::InvalidArgument, operation_name, "geometry: null plane offset");
-    auto normal = make_owned_object<ArrayObj>();
-    for (const auto& value : plane.value().normal) {
-        normal->append(take_object_value(
-            make_owned_object<ExprObj>(value), ValueKind::Expr));
-    }
-    std::vector<Value> fields;
-    fields.emplace_back(take_object_value(std::move(normal), ValueKind::Obj));
-    fields.emplace_back(take_object_value(
-        make_owned_object<ExprObj>(plane.value().d), ValueKind::Expr));
-    return result_ok(new AdtObj("Plane", "Plane", std::move(fields)), ValueKind::Obj);
+lmcas::IntegrationDomain bounds(lmcas::Expression variable, const LmValue* values, const char* operation) {
+    auto endpoints = array_expressions(checked_object<ArrayObj>(values), operation);
+    if (endpoints.size() != 2)
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "bounds must contain two endpoints"});
+    return {std::move(variable), std::move(endpoints[0]), std::move(endpoints[1])};
 }
 
-const char* classification_name(
-    LMCAS::CriticalPointClassification classification) {
-    using Classification = LMCAS::CriticalPointClassification;
+const LmValue* argument(const Value& value) {
+    return reinterpret_cast<const LmValue*>(&value);
+}
+
+const std::vector<Value>& affine_fields(const LmValue* value, const char* type, const char* constructor,
+    const char* operation) {
+    const auto* object = checked_object<AdtObj>(value);
+    if (object->type_name() != type || object->constructor() != constructor || object->fields().size() != 3)
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "invalid affine geometry object"});
+    return object->fields();
+}
+
+std::vector<lmcas::semantics::Condition> affine_conditions(const Value& value, const char* operation) {
+    const auto& entries = checked_object<ArrayObj>(argument(value))->values();
+    std::vector<lmcas::semantics::Condition> conditions;
+    conditions.reserve(entries.size());
+    for (const auto& entry : entries)
+        conditions.push_back(cas::condition_argument(argument(entry), operation));
+    return conditions;
+}
+
+lmcas::geometry::Line line_argument(const LmValue* value, const char* operation) {
+    const auto& fields = affine_fields(value, adt_type::Line, "Line", operation);
+    return {vector_argument(argument(fields[0]), operation), vector_argument(argument(fields[1]), operation),
+        affine_conditions(fields[2], operation)};
+}
+
+lmcas::geometry::Plane plane_argument(const LmValue* value, const char* operation) {
+    const auto& fields = affine_fields(value, adt_type::Plane, "Plane", operation);
+    return {vector_argument(argument(fields[0]), operation), math_argument(argument(fields[1])),
+        affine_conditions(fields[2], operation)};
+}
+
+const char* classification_name(lmcas::calculus::ExtremumClassification classification) {
+    using Kind = lmcas::calculus::ExtremumClassification;
     switch (classification) {
-        case Classification::LocalMinimum: return "minimum";
-        case Classification::LocalMaximum: return "maximum";
-        case Classification::Saddle: return "saddle";
-        case Classification::Degenerate: return "degenerate";
-        case Classification::Inconclusive: return "inconclusive";
+    case Kind::LocalMinimum: return "minimum";
+    case Kind::LocalMaximum: return "maximum";
+    case Kind::Saddle: return "saddle";
+    case Kind::Degenerate: return "degenerate";
+    case Kind::Inconclusive: return "inconclusive";
     }
     return "inconclusive";
 }
-
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_vector_angle(ArrayObj* lhs, ArrayObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> a, b; std::string error;
-    if (!array_expressions(lhs, a, error) || !array_expressions(rhs, b, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.vector_angle: " + error);
-    const auto result = LMCAS::vector_angle_checked(a, b);
-    if (!result) return result_error(result.error());
-    return result_ok(result.value());
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_point_plane_distance(ArrayObj* point, ArrayObj* normal, ExprObj* offset) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> p, n; std::string error;
-    const auto* d = checked_expr(offset, error);
-    if (!d || !array_expressions(point, p, error) || !array_expressions(normal, n, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.point_plane_distance: " + error);
-    return expr_result_ok(LMCAS::point_plane_distance_checked(p, {n, *d}));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_line_from_two_points(ArrayObj* lhs, ArrayObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> a, b; std::string error;
-    if (!array_expressions(lhs, a, error) || !array_expressions(rhs, b, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.line_from_two_points: " + error);
-    return line_result(LMCAS::line_from_two_points_checked(a, b));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_plane_from_three_points(ArrayObj* a, ArrayObj* b, ArrayObj* c) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> av, bv, cv; std::string error;
-    if (!array_expressions(a, av, error) || !array_expressions(b, bv, error) ||
-        !array_expressions(c, cv, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.plane_from_three_points: " + error);
-    return plane_result(
-        __func__, LMCAS::plane_from_three_points_checked(av, bv, cv));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_surface_normal(ExprObj* surface, ArrayObj* variables, ArrayObj* point) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* f = checked_expr(surface, error);
-    std::vector<std::string> names; std::vector<LMCAS::ExprPtr> p;
-    if (!f || !math_internal::checked_symbol_names(variables, names, error) ||
-        !array_expressions(point, p, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.surface_normal: " + error);
-    return expr_array_result(LMCAS::surface_normal_checked({*f, names}, p));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_tangent_plane(ExprObj* surface, ArrayObj* variables, ArrayObj* point) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* f = checked_expr(surface, error);
-    std::vector<std::string> names; std::vector<LMCAS::ExprPtr> p;
-    if (!f || !math_internal::checked_symbol_names(variables, names, error) ||
-        !array_expressions(point, p, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.tangent_plane: " + error);
-    return plane_result(
-        __func__, LMCAS::tangent_plane_checked({*f, names}, p));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_directional_derivative(ExprObj* value, ArrayObj* variables, ArrayObj* direction, LmInt order) noexcept try {
-    ensure_lmmc_runtime();
-    if (order <= 0 || order > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.directional_derivative: invalid order");
-    std::string error; const auto* f = checked_expr(value, error);
-    std::vector<std::string> names; std::vector<LMCAS::ExprPtr> vector;
-    if (!f || !math_internal::checked_symbol_names(variables, names, error) ||
-        !array_expressions(direction, vector, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.directional_derivative: " + error);
-    return expr_result_ok(LMCAS::directional_derivative_checked(
-        *f, names, vector, static_cast<int>(order)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_curve_integral_scalar(ExprObj* value, ArrayObj* path, ExprObj* parameter, ExprObj* lower, ExprObj* upper) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error; const auto* f = checked_expr(value, error);
-    const auto* a = checked_expr(lower, error); const auto* b = checked_expr(upper, error);
-    std::vector<LMCAS::ExprPtr> r;
-    if (!f || !a || !b || !checked_symbol_name(parameter, name, error) ||
-        !array_expressions(path, r, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.curve_integral_scalar: " + error);
-    return expr_result_ok(LMCAS::curve_integral_scalar_checked(*f, r, name, *a, *b));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_curve_integral_vector(ArrayObj* field, ArrayObj* path, ExprObj* parameter, ExprObj* lower, ExprObj* upper) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error; const auto* a = checked_expr(lower, error);
-    const auto* b = checked_expr(upper, error);
-    std::vector<LMCAS::ExprPtr> f, r;
-    if (!a || !b || !checked_symbol_name(parameter, name, error) ||
-        !array_expressions(field, f, error) || !array_expressions(path, r, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.curve_integral_vector: " + error);
-    return expr_result_ok(LMCAS::curve_integral_vector_checked(f, r, name, *a, *b));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_surface_integral_scalar(ExprObj* value, ArrayObj* path, ExprObj* u, ExprObj* v, ArrayObj* ub, ArrayObj* vb) noexcept try {
-    ensure_lmmc_runtime();
-    std::string un, vn, error; const auto* f = checked_expr(value, error);
-    std::vector<LMCAS::ExprPtr> r; std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr> u_bounds, v_bounds;
-    if (!f || !checked_symbol_name(u, un, error) || !checked_symbol_name(v, vn, error) ||
-        !array_expressions(path, r, error) || !checked_bounds(ub, u_bounds, error) ||
-        !checked_bounds(vb, v_bounds, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.surface_integral_scalar: " + error);
-    return expr_result_ok(LMCAS::surface_integral_scalar_checked(
-        *f, r, un, vn, u_bounds.first, u_bounds.second,
-        v_bounds.first, v_bounds.second));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_surface_integral_vector(ArrayObj* field, ArrayObj* path, ExprObj* u, ExprObj* v, ArrayObj* ub, ArrayObj* vb) noexcept try {
-    ensure_lmmc_runtime();
-    std::string un, vn, error; std::vector<LMCAS::ExprPtr> f, r;
-    std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr> u_bounds, v_bounds;
-    if (!checked_symbol_name(u, un, error) || !checked_symbol_name(v, vn, error) ||
-        !array_expressions(field, f, error) || !array_expressions(path, r, error) ||
-        !checked_bounds(ub, u_bounds, error) || !checked_bounds(vb, v_bounds, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.surface_integral_vector: " + error);
-    return expr_result_ok(LMCAS::surface_integral_vector_checked(
-        f, r, un, vn, u_bounds.first, u_bounds.second,
-        v_bounds.first, v_bounds.second));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_greens_theorem(ExprObj* p, ExprObj* q, ArrayObj* variables, ArrayObj* xb, ArrayObj* yb) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* pv = checked_expr(p, error); const auto* qv = checked_expr(q, error);
-    std::vector<std::string> names; std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr> x_bounds, y_bounds;
-    if (!pv || !qv || !math_internal::checked_symbol_names(variables, names, error) ||
-        names.size() != 2 || !checked_bounds(xb, x_bounds, error) ||
-        !checked_bounds(yb, y_bounds, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.greens_theorem: " + error);
-    return expr_result_ok(LMCAS::greens_theorem_checked(
-        *pv, *qv, names, x_bounds, y_bounds));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_divergence_theorem(ArrayObj* field, ArrayObj* variables, ArrayObj* xb, ArrayObj* yb, ArrayObj* zb) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; std::vector<LMCAS::ExprPtr> f; std::vector<std::string> names;
-    std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr> x_bounds, y_bounds, z_bounds;
-    if (!array_expressions(field, f, error) || !math_internal::checked_symbol_names(variables, names, error) ||
-        names.size() != 3 || !checked_bounds(xb, x_bounds, error) ||
-        !checked_bounds(yb, y_bounds, error) || !checked_bounds(zb, z_bounds, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.divergence_theorem: " + error);
-    return expr_result_ok(LMCAS::divergence_theorem_checked(
-        f, names, x_bounds, y_bounds, z_bounds));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_stokes_theorem(ArrayObj* field, ArrayObj* variables, ArrayObj* path, ExprObj* u, ExprObj* v, ArrayObj* ub, ArrayObj* vb) noexcept try {
-    ensure_lmmc_runtime();
-    std::string un, vn, error; std::vector<LMCAS::ExprPtr> f, r; std::vector<std::string> names;
-    std::pair<LMCAS::ExprPtr, LMCAS::ExprPtr> u_bounds, v_bounds;
-    if (!array_expressions(field, f, error) || !math_internal::checked_symbol_names(variables, names, error) ||
-        !array_expressions(path, r, error) || !checked_symbol_name(u, un, error) ||
-        !checked_symbol_name(v, vn, error) || !checked_bounds(ub, u_bounds, error) ||
-        !checked_bounds(vb, v_bounds, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.stokes_theorem: " + error);
-    return expr_result_ok(LMCAS::stokes_theorem_checked(
-        f, names, r, un, vn, u_bounds, v_bounds));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_vector_angle(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::angle(vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_find_extrema(ExprObj* value, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* f = checked_expr(value, error); std::vector<std::string> names;
-    if (!f || !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.find_extrema: " + error);
-    const auto result = LMCAS::find_extrema_checked(*f, names);
-    if (!result) return result_error(result.error());
-    auto output = make_owned_object<ArrayObj>();
-    for (const auto& critical : result.value()) {
-        std::vector<TableObj::Entry> entries;
-        for (const auto& [name, expression] : critical.point) {
-            auto value = take_object_value(
-                make_owned_object<ExprObj>(expression), ValueKind::Expr);
-            entries.emplace_back(name, std::move(value));
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_vector_dot(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::dot(vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_vector_cross(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::cross(vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), true, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_vector_project(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::project(
+            vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), true, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_scalar_project(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::scalar_project(
+            vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_vector_mixed(const LmValue* a, const LmValue* b, const LmValue* c) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::mixed(vector_argument(a, operation),
+            vector_argument(b, operation), vector_argument(c, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_point_plane_distance(const LmValue* point, const LmValue* plane) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::point_plane_distance(
+            vector_argument(point, operation), plane_argument(plane, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_line_from_two_points(const LmValue* lhs, const LmValue* rhs) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto line = require_value(kernel_take(lmcas::geometry::line_from_points(
+            vector_argument(lhs, operation), vector_argument(rhs, operation), math_context()), operation), operation);
+        return result_ok(new AdtObj(adt_type::Line, "Line", {vector_value(line.point, operation),
+            vector_value(line.direction, operation), conditions_value(line.conditions)}), ValueKind::Obj);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_plane_from_three_points(const LmValue* a, const LmValue* b, const LmValue* c) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return plane_result(require_value(kernel_take(lmcas::geometry::plane_from_points(
+            vector_argument(a, operation), vector_argument(b, operation), vector_argument(c, operation), math_context()), operation), operation), operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_line_plane_intersection(const LmValue* line, const LmValue* plane) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::line_plane_intersection(
+            line_argument(line, operation), plane_argument(plane, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), true, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_skew_lines_distance(const LmValue* first, const LmValue* second) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::skew_lines_distance(
+            line_argument(first, operation), line_argument(second, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_dihedral_angle(const LmValue* first, const LmValue* second) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::dihedral_angle(
+            plane_argument(first, operation), plane_argument(second, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_surface_normal(const LmValue* surface, const LmValue* variables, const LmValue* point) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::surface_normal({math_argument(surface), symbols(variables, false, operation)}, vector_argument(point, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), true, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_tangent_plane(const LmValue* surface, const LmValue* variables, const LmValue* point) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return plane_result(require_value(kernel_take(lmcas::geometry::tangent_plane(
+            {math_argument(surface), symbols(variables, false, operation)}, vector_argument(point, operation), math_context()), operation), operation), operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_directional_derivative(const LmValue* value, const LmValue* variables, const LmValue* direction, LmInt order) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::directional_derivative(math_argument(value), symbols(variables, false, operation), vector_argument(direction, operation), index(order, operation, true), math_context()), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_curve_integral_scalar(const LmValue* value, const LmValue* variables, const LmValue* path, const LmValue* parameter, const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        lmcas::IntegrationDomain domain{checked_symbol(math_argument(parameter), operation), math_argument(lower), math_argument(upper)};
+        auto result = require_value(kernel_take(lmcas::calculus::curve_integral_scalar(math_argument(value),
+            symbols(variables, false, operation), vector_argument(path, operation), std::move(domain), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_surface_integral_scalar(const LmValue* value, const LmValue* variables, const LmValue* path, const LmValue* u, const LmValue* v, const LmValue* ub, const LmValue* vb) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::calculus::surface_integral_scalar(math_argument(value),
+            symbols(variables, false, operation), vector_argument(path, operation),
+            bounds(checked_symbol(math_argument(u), operation), ub, operation),
+            bounds(checked_symbol(math_argument(v), operation), vb, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_curve_integral_vector(const LmValue* value, const LmValue* variables, const LmValue* path, const LmValue* parameter, const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        lmcas::IntegrationDomain domain{checked_symbol(math_argument(parameter), operation), math_argument(lower), math_argument(upper)};
+        auto result = require_value(kernel_take(lmcas::calculus::curve_integral_vector(vector_argument(value, operation),
+            symbols(variables, false, operation), vector_argument(path, operation), std::move(domain), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_surface_integral_vector(const LmValue* value, const LmValue* variables, const LmValue* path, const LmValue* u, const LmValue* v, const LmValue* ub, const LmValue* vb) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::calculus::surface_integral_vector(vector_argument(value, operation),
+            symbols(variables, false, operation), vector_argument(path, operation),
+            bounds(checked_symbol(math_argument(u), operation), ub, operation),
+            bounds(checked_symbol(math_argument(v), operation), vb, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_greens_theorem(const LmValue* field, const LmValue* variables, const LmValue* xb, const LmValue* yb) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto coordinates = symbols(variables, false, operation);
+        if (coordinates.size() != 2)
+            return result_error(MathErrorCode::InvalidArgument, operation, "Green's theorem requires two coordinates");
+        auto result = require_value(kernel_take(lmcas::calculus::greens_theorem(vector_argument(field, operation),
+            coordinates, bounds(coordinates[0], xb, operation), bounds(coordinates[1], yb, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_greens_theorem_area(const LmValue* path, const LmValue* parameter, const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        lmcas::IntegrationDomain domain{checked_symbol(math_argument(parameter), operation), math_argument(lower), math_argument(upper)};
+        auto result = require_value(kernel_take(lmcas::calculus::greens_theorem_area(
+            vector_argument(path, operation), std::move(domain), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_divergence_theorem(const LmValue* field, const LmValue* variables, const LmValue* xb, const LmValue* yb, const LmValue* zb) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto coordinates = symbols(variables, false, operation);
+        if (coordinates.size() != 3)
+            return result_error(MathErrorCode::InvalidArgument, operation, "divergence theorem requires three coordinates");
+        std::vector<lmcas::IntegrationDomain> domains{bounds(coordinates[0], xb, operation), bounds(coordinates[1], yb, operation), bounds(coordinates[2], zb, operation)};
+        auto result = require_value(kernel_take(lmcas::calculus::divergence_theorem(vector_argument(field, operation), coordinates, domains, math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_stokes_theorem(const LmValue* field, const LmValue* variables, const LmValue* path, const LmValue* u, const LmValue* v, const LmValue* ub, const LmValue* vb) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::calculus::stokes_theorem(vector_argument(field, operation), symbols(variables, false, operation), vector_argument(path, operation), bounds(checked_symbol(math_argument(u), operation), ub, operation), bounds(checked_symbol(math_argument(v), operation), vb, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_find_extrema(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto coordinates = symbols(variables, false, operation);
+        auto result = require_value(kernel_take(lmcas::calculus::find_extrema(math_argument(value), coordinates, math_context()), operation), operation);
+        auto output = make_owned_object<ArrayObj>();
+        auto parameters = make_owned_object<ArrayObj>();
+        for (const auto& point : result.points) {
+            std::vector<TableObj::Entry> entries;
+            for (std::size_t i = 0; i < coordinates.size(); ++i)
+                entries.emplace_back(std::string(coordinates[i].symbol_name()), Value(point.coordinates[i]));
+            entries.emplace_back("classification", take_object_value(make_owned_object<StringObj>(classification_name(point.classification)), ValueKind::Obj));
+            parameters->append(expressions_value(point.parameters));
+            output->append(take_object_value(make_owned_object<TableObj>(std::move(entries)), ValueKind::Table));
         }
-        auto classification = take_object_value(
-            make_owned_object<StringObj>(
-                classification_name(critical.classification)),
-            ValueKind::Obj);
-        entries.emplace_back("classification", std::move(classification));
-        output->append(take_object_value(
-            make_owned_object<TableObj>(std::move(entries)), ValueKind::Table));
-    }
-    return result_ok(output.release(), ValueKind::Obj);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_lagrange_multipliers(ExprObj* value, ArrayObj* constraints, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* f = checked_expr(value, error);
-    std::vector<LMCAS::ExprPtr> conditions; std::vector<std::string> names;
-    if (!f || !array_expressions(constraints, conditions, error) ||
-        !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.lagrange_multipliers: " + error);
-    const auto result = LMCAS::lagrange_multipliers_checked(*f, conditions, names);
-    if (!result) return result_error(result.error());
-    return result_ok(math_internal::solution_tables(result.value()), ValueKind::Obj);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_christoffel_first(ExprObj* metric, ArrayObj* variables, LmInt k, LmInt i, LmInt j) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0 || i < 0 || j < 0 || k > std::numeric_limits<int>::max() ||
-        i > std::numeric_limits<int>::max() || j > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.christoffel_first_kind: invalid index");
-    std::string error; const auto* g = checked_expr(metric, error); std::vector<std::string> names;
-    if (!g || !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.christoffel_first_kind: " + error);
-    return expr_result_ok(LMCAS::christoffel_first_kind_checked(
-        *g, names, static_cast<int>(k), static_cast<int>(i), static_cast<int>(j)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_christoffel_second(ExprObj* metric, ExprObj* inverse, ArrayObj* variables, LmInt k, LmInt i, LmInt j) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0 || i < 0 || j < 0 || k > std::numeric_limits<int>::max() ||
-        i > std::numeric_limits<int>::max() || j > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.christoffel_second_kind: invalid index");
-    std::string error; const auto* g = checked_expr(metric, error); const auto* inv = checked_expr(inverse, error);
-    std::vector<std::string> names;
-    if (!g || !inv || !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.christoffel_second_kind: " + error);
-    return expr_result_ok(LMCAS::christoffel_second_kind_checked(
-        *g, *inv, names, static_cast<int>(k), static_cast<int>(i), static_cast<int>(j)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_riemann(ExprObj* metric, ArrayObj* variables, LmInt rho, LmInt sigma, LmInt mu, LmInt nu) noexcept try {
-    ensure_lmmc_runtime();
-    if (rho < 0 || sigma < 0 || mu < 0 || nu < 0 ||
-        rho > std::numeric_limits<int>::max() || sigma > std::numeric_limits<int>::max() ||
-        mu > std::numeric_limits<int>::max() || nu > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.riemann_curvature_tensor: invalid index");
-    std::string error; const auto* g = checked_expr(metric, error); std::vector<std::string> names;
-    if (!g || !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.riemann_curvature_tensor: " + error);
-    return expr_result_ok(LMCAS::riemann_curvature_tensor_checked(
-        *g, names, static_cast<int>(rho), static_cast<int>(sigma),
-        static_cast<int>(mu), static_cast<int>(nu)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_exterior_derivative(ArrayObj* coefficients, LmInt degree, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    if (degree < 0 || degree > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.exterior_derivative: invalid degree");
-    std::string error; std::vector<LMCAS::ExprPtr> values; std::vector<std::string> names;
-    if (!array_expressions(coefficients, values, error) ||
-        !math_internal::checked_symbol_names(variables, names, error) ||
-        static_cast<std::size_t>(degree) > names.size())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.exterior_derivative: " + error);
-    return expr_array_result(LMCAS::exterior_derivative_checked(
-        values, static_cast<int>(degree), names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_lie_derivative(ExprObj* value, ArrayObj* field, ArrayObj* variables, LmInt order) noexcept try {
-    ensure_lmmc_runtime();
-    if (order <= 0 || order > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.lie_derivative: invalid order");
-    std::string error; const auto* f = checked_expr(value, error);
-    std::vector<LMCAS::ExprPtr> x; std::vector<std::string> names;
-    if (!f || !array_expressions(field, x, error) ||
-        !math_internal::checked_symbol_names(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.lie_derivative: " + error);
-    return expr_result_ok(LMCAS::lie_derivative_checked(
-        *f, x, names, static_cast<int>(order)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+        return result_ok(new AdtObj(adt_type::ExtremaResult, "ExtremaResult", {
+            take_object_value(std::move(output), ValueKind::Obj),
+            take_object_value(std::move(parameters), ValueKind::Obj), conditions_value(result.conditions)}), ValueKind::Obj);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_vector_dot(
-    ArrayObj* lhs, ArrayObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> left;
-    std::vector<LMCAS::ExprPtr> right;
-    std::string error;
-    if (!array_expressions(lhs, left, error) ||
-        !array_expressions(rhs, right, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.vector_dot: " + error);
-    LMCAS::ComputationContext context;
-    const auto result = LMCAS::vector_dot_checked(left, right, context);
-    if (!result) return result_error(result.error());
-    return expr_result_ok(LMCAS::simplify(result.value(), context));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_lagrange_multipliers(const LmValue* value, const LmValue* constraints, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto coordinates = symbols(variables, false, operation);
+        auto result = require_value(kernel_take(lmcas::calculus::lagrange_candidates(
+            math_argument(value), array_expressions(checked_object<ArrayObj>(constraints), operation), coordinates, math_context()), operation), operation);
+        auto output = make_owned_object<ArrayObj>();
+        for (const auto& point : result.values) {
+            std::vector<TableObj::Entry> entries;
+            for (std::size_t i = 0; i < coordinates.size(); ++i)
+                entries.emplace_back(std::string(coordinates[i].symbol_name()), Value(point[i]));
+            output->append(take_object_value(make_owned_object<TableObj>(std::move(entries)), ValueKind::Table));
+        }
+        return result_ok(new AdtObj(adt_type::GeometryResult, "GeometryResult", {
+            take_object_value(std::move(output), ValueKind::Obj), conditions_value(result.conditions)}), ValueKind::Obj);
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_vector_cross(
-    ArrayObj* lhs, ArrayObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> left;
-    std::vector<LMCAS::ExprPtr> right;
-    std::string error;
-    if (!array_expressions(lhs, left, error) ||
-        !array_expressions(rhs, right, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, "geometry.vector_cross: " + error);
-    const auto result = LMCAS::vector_cross_checked(left, right);
-    if (!result) return result_error(result.error());
-    return expr_array_result(result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_exterior_derivative(const LmValue* coefficients, LmInt degree, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::exterior_derivative(array_expressions(checked_object<ArrayObj>(coefficients), operation), index(degree, operation), symbols(variables, false, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), true, operation);
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_line_plane_intersection(
-    ArrayObj* point, ArrayObj* direction, ArrayObj* normal, ExprObj* offset) noexcept try {
-    ensure_lmmc_runtime();
-    LMCAS::LineSymbolic line;
-    LMCAS::PlaneSymbolic plane;
-    std::string error;
-    if (!array_expressions(point, line.point, error) ||
-        !array_expressions(direction, line.direction, error) ||
-        !array_expressions(normal, plane.normal, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, 
-            "geometry.line_plane_intersection: " + error);
-    const auto* checked_offset = checked_expr(offset, error);
-    if (!checked_offset) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    plane.d = *checked_offset;
-    const auto result =
-        LMCAS::line_plane_intersection_checked(line, plane);
-    if (!result) return result_error(result.error());
-    return expr_array_result(result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_geometry_metric_inverse(ExprObj* metric) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* checked = checked_expr(metric, error);
-    if (!checked) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto result = LMCAS::metric_inverse_checked(*checked);
-    if (!result) return result_error(result.error());
-    return result_ok(new ExprObj(result.value()), ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_geometry_lie_derivative(const LmValue* value, const LmValue* field, const LmValue* variables, LmInt order) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = require_value(kernel_take(lmcas::geometry::lie_derivative(math_argument(value),
+            array_expressions(checked_object<ArrayObj>(field), operation), symbols(variables, false, operation),
+            index(order, operation), math_context()), operation), operation);
+        return geometry_result(std::move(result), false, operation);
+    });
 }

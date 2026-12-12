@@ -1,0 +1,44 @@
+import std
+import std.cas.conditions
+import std.cas.geometry
+
+func contains(premises array<conditions.Condition>, expected conditions.Condition) -> bool {
+    match expected {
+        conditions.Condition(subject, property, truth) => {
+            var index = 0
+            loop premises.length {
+                let found = match premises[index] {
+                    conditions.Condition(value, name, holds) =>
+                        name == property and holds == truth
+                            and (std.cas.same_structure(value, subject)
+                                or std.cas.equivalent(value, subject) == std.cas.Equivalent),
+                    _ => false
+                }
+                if found { return true }
+                index = index + 1
+            }
+            false
+        },
+        _ => false
+    }
+}
+
+func unconditional(result geometry.GeometryResult<num>) -> num {
+    match result {
+        geometry.GeometryResult(value, premises) => {
+            if premises.length != 0 { raise("expected unconditional scalar") }
+            value
+        },
+        _ => raise("unresolved geometric result")
+    }
+}
+
+func unconditional(result geometry.GeometryResult<array<num>>) -> array<num> {
+    match result {
+        geometry.GeometryResult(value, premises) => {
+            if premises.length != 0 { raise("expected unconditional components") }
+            value
+        },
+        _ => raise("unresolved geometric result")
+    }
+}

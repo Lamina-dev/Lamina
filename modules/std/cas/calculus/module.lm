@@ -1,266 +1,310 @@
 import std.mathematics_error
 import std.cas.raw.calculus
+import std.cas.conditions
+import std.cas.raw.geometry
 
-func implicit_differentiate(value expr, independent text, dependent text) -> expr {
+func implicit_differentiate(value num, independent text, dependent text) -> conditions.ExpressionResult {
     match calculus.implicit_differentiate(value, independent, dependent) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func implicit_differentiate(value expr, independent expr, dependent expr) -> expr {
+func implicit_differentiate(value num, independent num, dependent num) -> conditions.ExpressionResult {
     match calculus.implicit_differentiate(value, independent, dependent) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func gradient(value expr, variables array<text>) -> array<expr> {
+func implicit_differentiate(equations array<num>, independent text, dependents array<text>) -> geometry.GeometryResult<array<num>> {
+    match calculus.implicit_differentiate(equations, independent, dependents) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func implicit_differentiate(equations array<num>, independent num, dependents array<num>) -> geometry.GeometryResult<array<num>> {
+    match calculus.implicit_differentiate(equations, independent, dependents) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gradient(value num, variables array<text>) -> geometry.GeometryResult<array<num>> {
     match calculus.gradient(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func gradient(value expr, variables array<expr>) -> array<expr> {
+func gradient(value num, variables array<num>) -> geometry.GeometryResult<array<num>> {
     match calculus.gradient(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func jacobian(functions array<expr>, variables array<text>) -> expr {
+func jacobian(functions array<num>, variables array<text>) -> geometry.GeometryResult<matrix<num>> {
     match calculus.jacobian(functions, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func jacobian(functions array<expr>, variables array<expr>) -> expr {
+func jacobian(functions array<num>, variables array<num>) -> geometry.GeometryResult<matrix<num>> {
     match calculus.jacobian(functions, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func hessian(value expr, variables array<text>) -> expr {
+func hessian(value num, variables array<text>) -> geometry.GeometryResult<matrix<num>> {
     match calculus.hessian(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func hessian(value expr, variables array<expr>) -> expr {
+func hessian(value num, variables array<num>) -> geometry.GeometryResult<matrix<num>> {
     match calculus.hessian(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func laplacian(value expr, variables array<text>) -> expr {
+func laplacian(value num, variables array<text>) -> geometry.GeometryResult<num> {
     match calculus.laplacian(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func laplacian(value expr, variables array<expr>) -> expr {
+func laplacian(value num, variables array<num>) -> geometry.GeometryResult<num> {
     match calculus.laplacian(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func volume_revolution_x(value expr, lower expr, upper expr) -> expr {
+func volume_revolution_x(value num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.volume_revolution_x(value, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func arc_length_x(value expr, lower expr, upper expr) -> expr {
+func arc_length_x(value num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.arc_length_x(value, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func total_differential(value expr, variables array<text>) -> array<table> {
+func total_differential(value num, variables array<text>) -> geometry.GeometryResult<array<table>> {
     match calculus.total_differential(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func total_differential(value expr, variables array<expr>) -> array<table> {
+func total_differential(value num, variables array<num>) -> geometry.GeometryResult<array<table>> {
     match calculus.total_differential(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func log_differentiate(value expr, variable text) -> expr {
-    match calculus.log_differentiate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func log_differentiate(value expr, variable expr) -> expr {
-    match calculus.log_differentiate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_derivative(value expr, variable text, point expr) -> expr {
+func inverse_derivative(value num, variable text, point num) -> conditions.ExpressionResult {
     match calculus.inverse_derivative(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_derivative(value expr, variable expr, point expr) -> expr {
+func inverse_derivative(value num, variable num, point num) -> conditions.ExpressionResult {
     match calculus.inverse_derivative(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_function(value expr, variable text, target expr) -> set<expr> {
+func inverse_function(value num, variable text, target num) -> set<num> {
     match calculus.inverse_function(value, variable, target) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_function(value expr, variable expr, target expr) -> set<expr> {
+func inverse_function(value num, variable num, target num) -> set<num> {
     match calculus.inverse_function(value, variable, target) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func asymptotes(value expr, variable text) -> calculus.Asymptotes {
+func asymptotes(value num, variable text) -> calculus.Asymptotes {
     match calculus.asymptotes(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func asymptotes(value expr, variable expr) -> calculus.Asymptotes {
+func asymptotes(value num, variable num) -> calculus.Asymptotes {
     match calculus.asymptotes(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func continuity_at(value expr, variable text, point expr) -> text {
+func continuity_at(value num, variable text, point num) -> text {
     match calculus.continuity_at(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func continuity_at(value expr, variable expr, point expr) -> text {
+func continuity_at(value num, variable num, point num) -> text {
     match calculus.continuity_at(value, variable, point) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inflection_points(value expr, variable text) -> set<expr> {
+func inflection_points(value num, variable text) -> geometry.GeometryResult<array<num>> {
     match calculus.inflection_points(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inflection_points(value expr, variable expr) -> set<expr> {
+func inflection_points(value num, variable num) -> geometry.GeometryResult<array<num>> {
     match calculus.inflection_points(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func curvature(value expr, variable text) -> expr {
+func inflection_points(context assumptions, value num, variable text) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_points(context, value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inflection_points(context assumptions, value num, variable num) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_points(context, value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inflection_candidates(value num, variable text) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_candidates(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inflection_candidates(value num, variable num) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_candidates(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inflection_candidates(context assumptions, value num, variable text) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_candidates(context, value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inflection_candidates(context assumptions, value num, variable num) -> geometry.GeometryResult<array<num>> {
+    match calculus.inflection_candidates(context, value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func curvature(value num, variable text) -> conditions.ExpressionResult {
     match calculus.curvature(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func curvature(value expr, variable expr) -> expr {
+func curvature(value num, variable num) -> conditions.ExpressionResult {
     match calculus.curvature(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func curvature_parametric(x expr, y expr, variable text) -> expr {
+func curvature_parametric(x num, y num, variable text) -> conditions.ExpressionResult {
     match calculus.curvature_parametric(x, y, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func curvature_parametric(x expr, y expr, variable expr) -> expr {
+func curvature_parametric(x num, y num, variable num) -> conditions.ExpressionResult {
     match calculus.curvature_parametric(x, y, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func surface_area_revolution_x(value expr, variable text, lower expr, upper expr) -> expr {
+func surface_area_revolution_x(value num, variable text, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.surface_area_revolution_x(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func surface_area_revolution_x(value expr, variable expr, lower expr, upper expr) -> expr {
+func surface_area_revolution_x(value num, variable num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.surface_area_revolution_x(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func surface_area_revolution_y(value expr, variable text, lower expr, upper expr) -> expr {
+func surface_area_revolution_y(value num, variable text, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.surface_area_revolution_y(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func surface_area_revolution_y(value expr, variable expr, lower expr, upper expr) -> expr {
+func surface_area_revolution_y(value num, variable num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.surface_area_revolution_y(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func volume_revolution_y(value expr, lower expr, upper expr) -> expr {
+func volume_revolution_y(value num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.volume_revolution_y(value, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func arc_length_y(value expr, lower expr, upper expr) -> expr {
+func arc_length_y(value num, lower num, upper num) -> conditions.ExpressionResult {
     match calculus.arc_length_y(value, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func integrate_multiple(value expr, variables array<text>, lowers array<expr>, uppers array<expr>) -> expr {
+func integrate_multiple(value num, variables array<text>, lowers array<num>, uppers array<num>) -> conditions.ExpressionResult {
     match calculus.integrate_multiple(value, variables, lowers, uppers) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func integrate_multiple(value expr, variables array<expr>, lowers array<expr>, uppers array<expr>) -> expr {
+func integrate_multiple(value num, variables array<num>, lowers array<num>, uppers array<num>) -> conditions.ExpressionResult {
     match calculus.integrate_multiple(value, variables, lowers, uppers) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)

@@ -2,15 +2,52 @@ import std
 import std.cas.calculus
 import std.cas.complex_analysis
 import std.cas.series
+import std.cas.conditions
+import condition_support
+import std.cas.assumptions
+import std.cas.geometry
+import std.cas.raw
+import std.mathematics_error
 
-func same(value expr, expected text) -> bool {
-    std.cas.equivalent(std.cas.simplify(value), std.cas.simplify(std.cas.parse(expected)))
+func at_one(result conditions.ExpressionResult, variable num) -> num {
+    match result {
+        conditions.Value(value) => std.cas.substitute_named(value, variable, 1),
+        conditions.Conditional(value, premises) => {
+            let context = assumptions.empty()
+            var index = 0
+            loop premises.length {
+                match premises[index] {
+                    conditions.Condition(subject, property, truth) => {
+                        let at_point = std.cas.substitute_named(subject, variable, 1)
+                        if assumptions.query(context, conditions.Condition(at_point, property, truth)) != assumptions.Proven {
+                            raise("curvature not defined at the sample point")
+                        }
+                    },
+                    _ => raise("unexpected scoped curvature condition")
+                }
+                index = index + 1
+            }
+            std.cas.substitute_named(value, variable, 1)
+        },
+        _ => raise("curvature unresolved")
+    }
+}
+
+func same(value num, expected text) -> bool {
+    std.cas.equivalent(std.cas.simplify(value), std.cas.simplify(std.cas.parse(expected))) == std.cas.Equivalent
+}
+
+func same(result conditions.ExpressionResult, expected num) -> bool {
+    match result {
+        conditions.Value(value) => std.cas.equivalent(value, expected) == std.cas.Equivalent,
+        _ => raise("expected unconditional geometric result")
+    }
 }
 
 func near(actual real, expected frac) -> bool {
     let delta = actual - expected
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"))
-    delta >= -tolerance and delta <= tolerance
+    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"), 30)
+    if delta >= -tolerance and delta <= tolerance { true } else { false }
 }
 
 sym x, y, n, t, z
@@ -21,35 +58,77 @@ let three = std.cas.parse("3")
 let four = std.cas.parse("4")
 
 {
-    let derivative = calculus.implicit_differentiate(std.cas.parse("x^2 + y^2 - 1"), x, y)
-    std.printf("%d|", near(std.cas.evaluate_real_with(derivative, ["x", "y"], [2, 4]), -0.5)
-        and near(std.cas.evaluate_real_with(derivative, ["x", "y"], [-3, 2]), 1.5))
+    # 两点均在半径为 5 的圆上，且偏导数 2*y 非零。
+    let equation = std.cas.parse("x^2 + y^2 - 25")
+    let derivative = match calculus.implicit_differentiate(equation, x, y) {
+        conditions.Conditional(value, premises) => {
+            if (if premises.length != 2 { true } else { false })
+                or not condition_support.contains(premises, conditions.Condition(equation, "Nonzero", false))
+                or not condition_support.contains(premises, conditions.Condition(2*y, "Nonzero", true)) {
+                raise("missing implicit derivative conditions")
+            }
+            value
+        },
+        _ => raise("expected conditional implicit derivative")
+    }
+    std.printf("%d|", near(std.cas.evaluate_real_with(derivative, ["x", "y"], [3, 4], 30), -0.75)
+        and near(std.cas.evaluate_real_with(derivative, ["x", "y"], [-3, 4], 30), 0.75))
 }
 {
-    let values = calculus.gradient(std.cas.parse("x^2 + y^2"), [x, y])
+    let equations = [std.cas.parse("x^2+y-z"), std.cas.parse("x+y*z-1")]
+    match calculus.implicit_differentiate(equations, x, [y, z]) {
+        geometry.GeometryResult(slopes, premises) => {
+            if slopes.length != 2 or not condition_support.contains(premises,
+                conditions.Condition(equations[0], "Nonzero", false))
+                or not condition_support.contains(premises, conditions.Condition(equations[1], "Nonzero", false)) {
+                raise("implicit system lost an equation")
+            }
+            if not same(std.cas.substitute_many(slopes[0], ["x", "y", "z"], [1, 0, 1]), "-1")
+                or not same(std.cas.substitute_many(slopes[1], ["x", "y", "z"], [1, 0, 1]), "1") {
+                raise("implicit derivatives do not satisfy the differentiated system")
+            }
+        },
+        _ => raise("missing coupled implicit derivatives")
+    }
+}
+{
+    let values = condition_support.unconditional(calculus.gradient(std.cas.parse("x^2 + y^2"), [x, y]))
     std.printf("%d|%d|", same(values[0], "2*x"), same(values[1], "2*y"))
 }
-std.printf("%d|", same(calculus.laplacian(std.cas.parse("x^2 + y^2"), [x, y]), "4"))
+std.printf("%d|", same(condition_support.unconditional(calculus.laplacian(std.cas.parse("x^2 + y^2"), [x, y])), "4"))
 {
-    let derivative = calculus.log_differentiate(std.cas.parse("x^3"), x)
-    std.printf("%d|", near(std.cas.evaluate_real_with(derivative, ["x"], [1]), 3.0)
-        and near(std.cas.evaluate_real_with(derivative, ["x"], [2]), 12.0)
-        and near(std.cas.evaluate_real_with(derivative, ["x"], [-2]), 12.0))
+    let derivative = std.cas.differentiate(std.cas.parse("x^3"), x)
+    std.printf("%d|", near(std.cas.evaluate_real_with(derivative, ["x"], [1], 30), 3.0)
+        and near(std.cas.evaluate_real_with(derivative, ["x"], [2], 30), 12.0)
+        and near(std.cas.evaluate_real_with(derivative, ["x"], [-2], 30), 12.0))
 }
-std.printf("%d|", same(calculus.inverse_derivative(x, x, four), "1"))
+std.printf("%d|", same(calculus.inverse_derivative(x, x, four), one))
 std.printf("%s|", calculus.continuity_at(std.cas.parse("x^2"), x, zero))
-std.printf("%.6f|", std.cas.evaluate_real_with(
-    calculus.curvature(std.cas.parse("x^2"), x), ["x"], [1]))
-std.printf("%.6f|", std.cas.evaluate_real_with(
-    calculus.curvature_parametric(t, std.cas.parse("t^2"), t), ["t"], [1]))
-std.printf("%d|", same(calculus.volume_revolution_x(x, zero, one), "pi/3"))
-std.printf("%d|", same(calculus.arc_length_x(zero, zero, one), "1"))
-std.printf("%d|", same(calculus.volume_revolution_y(x, zero, one), "x^2*pi"))
-std.printf("%d|", same(calculus.arc_length_y(zero, zero, one), "1"))
+std.printf("%.6f|", std.cas.evaluate_real(at_one(calculus.curvature(std.cas.parse("x^2"), x), x), 30))
+std.printf("%.6f|", std.cas.evaluate_real(at_one(
+    calculus.curvature_parametric(t, std.cas.parse("t^2"), t), t), 30))
+std.printf("%d|", same(calculus.volume_revolution_x(x, zero, one), std.math.pi/3))
+std.printf("%d|", same(calculus.arc_length_x(zero, zero, one), one))
+match calculus.volume_revolution_y(x, zero, one) {
+    conditions.Conditional(value, premises) => {
+        if not condition_support.contains(premises, conditions.Condition(x, "Real", true)) {
+            raise("missing real radius condition")
+        }
+        var domain = assumptions.empty()
+        var index = 0
+        loop premises.length {
+            domain = assumptions.with_condition(domain, premises[index])
+            index = index + 1
+        }
+        std.printf("%d|", assumptions.query(domain, value == x^2*std.math.pi, "Truth") == assumptions.Proven)
+    },
+    _ => raise("expected conditional cylinder volume")
+}
+std.printf("%d|", same(calculus.arc_length_y(zero, zero, one), one))
 std.printf("%d|", same(calculus.integrate_multiple(
-    std.cas.parse("x*y"), [x, y], [zero, zero], [one, one]), "1/4"))
-std.printf("%d|", same(calculus.surface_area_revolution_x(zero, x, zero, one), "0"))
-std.printf("%d|", same(calculus.surface_area_revolution_y(one, x, zero, one), "pi"))
+    std.cas.parse("x*y"), [x, y], [zero, zero], [one, one]), 1/4))
+std.printf("%d|", same(calculus.surface_area_revolution_x(zero, x, zero, one), zero))
+std.printf("%d|", same(calculus.surface_area_revolution_y(one, x, zero, one), std.math.pi))
 {
     let values = std.cas.set_to_array(
         calculus.inverse_function(std.cas.parse("x^2"), x, four))
@@ -57,12 +136,22 @@ std.printf("%d|", same(calculus.surface_area_revolution_y(one, x, zero, one), "p
     std.printf("%d|", std.cas.set_subset(values, expected) and std.cas.set_subset(expected, values))
 }
 {
-    let values = std.cas.set_to_array(
-        calculus.inflection_points(std.cas.parse("x^3"), x))
+    let values = condition_support.unconditional(calculus.inflection_points(std.cas.parse("x^3"), x))
+    let quartic = std.cas.parse("x^4")
+    let candidates = condition_support.unconditional(calculus.inflection_candidates(quartic, "x"))
+    let points = condition_support.unconditional(calculus.inflection_points(quartic, "x"))
+    if candidates.length != 1 or not same(candidates[0], "0") or points.length != 0 {
+        raise("stationary curvature without a sign change is only a candidate")
+    }
     std.printf("%d|", std.cas.set_subset(values, [zero]) and std.cas.set_subset([zero], values))
 }
 
-std.printf("%d|", same(series.laurent(std.cas.parse("1/x"), x, zero, 2, 2), "1/x"))
+{
+    let expansion = series.laurent(std.cas.parse("1/x"), x, zero, 2, 2)
+    let punctured = assumptions.with_condition(assumptions.empty(),
+        conditions.Condition(x, "Nonzero", true))
+    std.printf("%d|", assumptions.query(punctured, expansion == 1/x, "Truth") == assumptions.Proven)
+}
 std.printf("%d|", same(series.asymptotic(one, x, 3), "1"))
 std.printf("%d|", same(series.symbolic_sum(n, n, one, three), "6"))
 std.printf("%d|", same(series.symbolic_product(n, n, one, three), "6"))
@@ -78,14 +167,120 @@ std.printf("%d|", same(series.symbolic_product(n, n, one, three), "6"))
     let values = series.compose([one, two], [zero, one], 2)
     std.printf("%d,%d|", same(values[0], "1"), same(values[1], "2"))
 }
+{
+    let product = series.multiply([zero, zero, one, two], [zero, two, one, one])
+    if product.length != 5 or not same(product[3], "2") or not same(product[4], "5") {
+        raise("series product ignored the unknown tails")
+    }
+    let square = series.compose([zero, zero, one, zero], [zero, zero, one, two])
+    if square.length != 6 or not same(square[4], "1") or not same(square[5], "4") {
+        raise("series composition lost the first known powers")
+    }
+}
+match series.series(std.cas.parse("(x^2+x^3)^(1/3)"), x, 2) {
+    std.cas.raw.series.SeriesExpansion(value, remainder, _) => {
+        if not same(std.cas.substitute(value, x => one), "4/3")
+            or not std.cas.same_structure(remainder, x^(8/3))
+            or std.math.round_result(std.cas.substitute(remainder, x => 8), 45) != 256 {
+            raise("fractional power expansion has the wrong scale")
+        }
+    },
+    _ => raise("missing fractional series")
+}
+match series.series(std.cas.parse("x^x"), "x", 4) {
+    std.cas.raw.series.SeriesExpansion(value, remainder, _) => {
+        let logarithm = std.cas.parse("ln(x)")
+        let prefix = std.cas.substitute(value, logarithm => -2)
+        let tail = std.cas.substitute(remainder, logarithm => -2)
+        if not same(std.cas.substitute(prefix, x => one), "1/3")
+            or not same(std.cas.substitute(tail, x => one), "32") {
+            raise("logarithmic series lost its logarithm powers")
+        }
+    },
+    _ => raise("missing logarithmic series")
+}
+match series.series_at_infinity(std.cas.parse("atan(x)"), x, 5) {
+    std.cas.raw.series.SeriesExpansion(value, remainder, _) => {
+        if not same(std.cas.substitute(value, x => one), "acos(-1)/2-13/15")
+            or not same(std.cas.substitute(remainder, x => two), "1/128") {
+            raise("expansion at infinity lost its reciprocal powers")
+        }
+    },
+    _ => raise("missing inverse tangent expansion")
+}
+let unresolved = match series.series(std.cas.parse("x^(1/x)"), x, 4) {
+    std.cas.raw.series.UnresolvedSeries => true,
+    _ => false
+}
+if not unresolved { raise("unrecognized germ returned an expansion") }
+match std.cas.raw.series.series(x, x, -1) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.InvalidArgument {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("negative expansion order was not an error")
+}
+match series.series_coefficient(std.cas.parse("cos(sqrt(z))"), z, zero, n) {
+    conditions.Conditional(value, premises) => {
+        if not condition_support.contains(premises, conditions.Condition(n, "Integer", true))
+            or not condition_support.contains(premises, conditions.Condition(n, "Nonnegative", true))
+            or not same(std.cas.substitute(value, n => two), "1/24") {
+            raise("symbolic coefficient lost its integer domain or exact value")
+        }
+    },
+    _ => raise("missing symbolic coefficient conditions")
+}
+if not same(series.series_coefficient(std.cas.parse("1/(z^3*(1-z-z^2))"), "z", zero, -1), two) {
+    raise("incorrect negative Laurent coefficient")
+}
+match series.convergence_test_result(std.cas.parse("(-1)^n/n"), n) {
+    std.cas.raw.series.ConvergenceResult(verdict, method, premises) => {
+        if verdict != "convergent" or method != "leibniz" or premises.length != 0 {
+            raise("alternating harmonic series lost the Leibniz verdict")
+        }
+    }
+}
+match series.convergence_test(std.cas.parse("sin(n)"), "n") {
+    std.cas.raw.series.ConvergenceInfo(verdict, _) => if verdict != "inconclusive" {
+        raise("undecided convergence was mistaken for divergence")
+    }
+}
+if not same(series.convergence_radius(std.cas.parse("(-3)^n"), n), "1/3") {
+    raise("geometric coefficients treated as a finite polynomial")
+}
+match series.convergence_radius_result(std.cas.parse("x^n"), "n") {
+    std.cas.raw.series.ConditionedValue(_, premises) => if premises.length == 0 {
+        raise("parametric radius lost its premises")
+    }
+}
 # 有限多项式的收敛半径为正无穷；单侧极限提供独立的正无穷值，
 # 使结构比较以无穷值节点为基准。
-let positive_infinity = std.cas.limit(one/x, x, zero, "right")
-std.printf("%d|", std.cas.structurally_equal(
+let positive_infinity = match std.cas.limit(one/x, x, zero, "right") {
+    raw.Limit(result) => match result {
+        conditions.Value(value) => value,
+        _ => raise("expected an unconditional infinite limit")
+    },
+    _ => raise("right-hand infinite limit marked nonexistent")
+}
+std.printf("%d|", std.cas.same_structure(
     series.convergence_radius([one, one, one], n), positive_infinity))
 std.printf("%d|", same(series.limit_inferior(std.cas.parse("1/n"), n), "0"))
 std.printf("%d|", same(series.limit_superior(std.cas.parse("1/n"), n), "0"))
 
-std.printf("%d|", same(complex_analysis.residue(std.cas.parse("1/z"), z, zero, 1), "1"))
-std.printf("%d|", complex_analysis.is_analytic(std.cas.parse("z^2"), z))
-std.printf("%d", same(complex_analysis.real_part(std.cas.parse("1 + 2*I")), "1"))
+std.printf("%d|", same(complex_analysis.residue(std.cas.parse("1/z"), z, zero), "1"))
+if not same(complex_analysis.residue(std.cas.parse("z*exp(1/z)"), z, zero), "1/2") {
+    raise("residue was truncated at an assumed pole order")
+}
+match complex_analysis.residue_result(std.cas.parse("exp(1/(z-1/x))"), "z", std.cas.parse("1/x")) {
+    conditions.Conditional(value, premises) => if premises.length == 0 or not same(value, "1") {
+        raise("incorrect conditional residue")
+    },
+    _ => raise("residue discarded the symbolic center's domain")
+}
+let repeated = condition_support.unconditional(complex_analysis.quadratic_roots(one, -two, one))
+if repeated.length != 2 or not same(repeated[0], "1") or not same(repeated[1], "1") {
+    raise("quadratic roots lost multiplicity")
+}
+let analytic = complex_analysis.is_analytic(std.cas.parse("z^2"), z)
+if analytic.2.length != 0 { raise("expected unconditional entire polynomial") }
+std.printf("%d|", analytic.1 == assumptions.Proven)
+std.printf("%d", same(complex_analysis.real_part(1 + 2*I), "1"))

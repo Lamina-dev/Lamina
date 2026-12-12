@@ -1,607 +1,535 @@
+#include "bridge/value.hpp"
 #include "bridge/result.hpp"
 #include "bridge/conversions.hpp"
-#include "bridge/runtime_views.hpp"
-#include "bridge/unit_bridge.hpp"
-#include "limit_result.hpp"
-#include "integrator.hpp"
-#include <cstdarg>
+#include "bridge/calculus_internal.hpp"
+#include "runtime/math_context.hpp"
+#include "runtime/numeric.hpp"
+#include "runtime/object/assumptions.hpp"
+#include <lmcas/algebra.hpp>
+#include <lmcas/calculus.hpp>
+#include <lmcas/collections.hpp>
+#include <lmcas/expansions.hpp>
+#include <lmcas/equivalence.hpp>
+#include <limits>
+#include <lmcas/functions.hpp>
+#include <lmcas/rules.hpp>
+#include <lmcas/scalar_tasks.hpp>
+#include <lmcas/sets.hpp>
 
 using namespace lmx::bridge;
+using lmx::runtime::AssumptionsObj;
+using lmx::runtime::MathScope;
+using lmx::runtime::math_context;
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_simplify(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_simplify",
-                            std::move(error));
-    return expr_result_ok(LMCAS::simplify(*value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+namespace {
+using calculus_internal::coordinate_domain;
+using calculus_internal::named_symbol;
+
+lmcas::Expression substitute_many(lmcas::Expression expression,
+    const LmValue* variables, const LmValue* values, const char* operation) {
+    auto names = array_strings(checked_object<ArrayObj>(variables), operation);
+    auto replacements = array_expressions(checked_object<ArrayObj>(values), operation);
+    if (names.size() != replacements.size())
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "binding count mismatch"});
+    std::vector<lmcas::Rule> rules;
+    rules.reserve(names.size());
+    for (std::size_t i = 0; i < names.size(); ++i)
+        rules.push_back(kernel_take(lmcas::rule(named_symbol(names[i], operation), replacements[i], math_context()), operation));
+    return kernel_take(lmcas::substitute(std::move(expression), rules, math_context()), operation);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_expand(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_expand",
-                            std::move(error));
-    return expr_result_ok(LMCAS::expand(*value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+lmcas::Expression integral_call(const LmValue* value, lmcas::Expression variable,
+    const LmValue* lower, const LmValue* upper, const char* operation) {
+    return kernel_take(lmcas::integral(math_argument(value),
+        {std::move(variable), math_argument(lower), math_argument(upper)}, math_context()), operation);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_differentiate_by_name(ExprObj* expr, const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_differentiate_by_name",
-                            std::move(error));
-    return expr_result_ok(
-        LMCAS::differentiate(*value, variable ? variable : ""));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+AdtObj* definite_integral(const LmValue* value, lmcas::Expression variable,
+    const LmValue* lower, const LmValue* upper, const char* operation) {
+    auto integral = integral_call(value, std::move(variable), lower, upper, operation);
+    return result_ok(expression_result_value(kernel_take(
+        lmcas::calculus::integrate(std::move(integral), math_context()), operation)));
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_differentiate_by_symbol(ExprObj* expr, ExprObj* variable) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name;
-    std::string error;
-    if (!checked_symbol_name(variable, name, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_differentiate_by_name",
-                            std::move(error));
-    return lmx_computer_algebra_differentiate_by_name(expr, name.c_str());
-} catch (...) {
-    return c_abi_current_exception(__func__);
+lmcas::LimitDirection limit_direction(const StringObj* direction, const char* operation) {
+    const std::string_view token = direction->value();
+    auto side = lmcas::LimitDirection::Both;
+    if (token == "-" || token == "below" || token == "left" || token == "from_below")
+        side = lmcas::LimitDirection::FromBelow;
+    else if (token == "+" || token == "above" || token == "right" || token == "from_above")
+        side = lmcas::LimitDirection::FromAbove;
+    else if (!token.empty() && token != "both")
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "invalid limit direction"});
+    return side;
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_square_root(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_square_root", [](const auto& value) {
-        return LMCAS::sqrt(value);
+AdtObj* limit_result(lmcas::Expression expression, lmcas::Expression variable,
+    lmcas::Expression point, const StringObj* direction, const char* operation) {
+    const auto side = limit_direction(direction, operation);
+    auto call = kernel_take(lmcas::limit(std::move(expression),
+        {std::move(variable), std::move(point), lmcas::BindingDomain::Real, side}, math_context()), operation);
+    auto result = kernel_take(lmcas::calculus::limit(std::move(call), math_context()), operation);
+    if (auto* value = std::get_if<lmcas::semantics::Result>(&result))
+        return result_ok(new AdtObj(adt_type::LimitResult, "Limit", {expression_result_value(*value)}), ValueKind::Obj);
+    return result_ok(new AdtObj(adt_type::LimitResult, "DoesNotExist", {}), ValueKind::Obj);
+}
+
+AdtObj* series_result(lmcas::Expression expression, lmcas::Expression variable,
+    lmcas::Expression point, LmInt order, const char* operation) {
+    if (order < 0 || static_cast<std::uint64_t>(order) > std::numeric_limits<std::size_t>::max())
+        return result_error(MathErrorCode::InvalidArgument, operation, "invalid order");
+    auto expansion = require_value(kernel_take(lmcas::analysis::laurent_series(
+        std::move(expression), std::move(variable), std::move(point), 0,
+        static_cast<std::size_t>(order), math_context()), operation), operation);
+    if (expansion.singularity == lmcas::analysis::LaurentSingularity::Pole ||
+        expansion.singularity == lmcas::analysis::LaurentSingularity::Essential)
+        return result_error(MathErrorCode::DomainError, operation, "Taylor series requires a regular center");
+    require_conditions(expansion.conditions, operation);
+    return result_ok(Value(std::move(expansion.value)));
+}
+
+AdtObj* evaluate(lmcas::Expression expression, LmInt precision,
+    lmx::runtime::NumericConstraint constraint, const char* operation) {
+    expression = kernel_take(lmcas::approximate(std::move(expression), precision, math_context()), operation);
+    if (!kernel_take(lmcas::free_variables(expression, math_context()), operation).empty())
+        return result_error(MathErrorCode::UnboundSymbol, operation, "numeric evaluation has unbound symbols");
+    auto value = Value(std::move(expression));
+    lmx::runtime::require_numeric_constraint(value, constraint);
+    return result_ok(std::move(value));
+}
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_simplify(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(project_result(kernel_take(lmcas::semantics::simplify(math_argument(expr), math_context()), __func__), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_sine(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_sine", [](const auto& value) {
-        return LMCAS::sin(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_expand(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(project_result(kernel_take(lmcas::algebra::expand(math_argument(expr), math_context()), __func__), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_cosine(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_cosine", [](const auto& value) {
-        return LMCAS::cos(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_square_root(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Sqrt, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_tangent(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_tangent", [](const auto& value) {
-        return LMCAS::tan(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_sine(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Sin, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_inverse_sine(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_inverse_sine", [](const auto& value) {
-        return LMCAS::asin(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_cosine(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Cos, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_inverse_cosine(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_inverse_cosine", [](const auto& value) {
-        return LMCAS::acos(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_tangent(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Tan, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_inverse_tangent(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_inverse_tangent", [](const auto& value) {
-        return LMCAS::atan(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_inverse_sine(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Asin, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_exponential(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_exponential", [](const auto& value) {
-        return LMCAS::exp(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_inverse_cosine(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Acos, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_natural_logarithm(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_natural_logarithm", [](const auto& value) {
-        return LMCAS::log(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_inverse_tangent(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Atan, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_common_logarithm(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_common_logarithm", [](const auto& value) {
-        return LMCAS::log10(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_exponential(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Exp, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_floor(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_floor", [](const auto& value) {
-        return LMCAS::floor(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_natural_logarithm(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Ln, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_ceil(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_ceil", [](const auto& value) {
-        return LMCAS::ceil(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_common_logarithm(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Log10, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_round(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_round", [](const auto& value) {
-        return LMCAS::round(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_floor(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Floor, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_real_part(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_real_part", [](const auto& value) {
-        return LMCAS::real(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_ceil(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Ceil, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_imaginary_part(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_imaginary_part", [](const auto& value) {
-        return LMCAS::imag(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_round(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Round, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_conjugate(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_conjugate", [](const auto& value) {
-        return LMCAS::conj(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_real_part(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::RealPart, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_absolute_value(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    return unary_expression_result(expr, "lmx_computer_algebra_absolute_value", [](const auto& value) {
-        return LMCAS::abs(value);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_imaginary_part(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::ImagPart, math_argument(expr), math_context()), __func__)));
     });
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_clamp(ExprObj* expr, ExprObj* lower,
-                                    ExprObj* upper) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    const auto* lower_value = checked_expr(lower, error);
-    const auto* upper_value = checked_expr(upper, error);
-    if (!value || !lower_value || !upper_value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_clamp",
-                            std::move(error));
-    return expr_result_ok(
-        LMCAS::clamp(*value, *lower_value, *upper_value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_conjugate(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Conjugate, math_argument(expr), math_context()), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_by_name(ExprObj* expr,
-                                        const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_integrate_by_name",
-                            std::move(error));
-    LMCAS::ComputationContext context;
-    LMCAS::Integrator integrator;
-    auto integrated = integrator.integrate_checked(
-        **value, variable ? variable : "", context);
-    if (!integrated) { return result_error(integrated.error()); }
-    return expr_pointer_result(
-        std::make_shared<LMCAS::SymbolicExpr>(std::move(integrated.value())), __func__);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_absolute_value(const LmValue* expr) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::apply(lmcas::Function::Abs, math_argument(expr), math_context()), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_by_symbol(
-    ExprObj* expr, ExprObj* variable) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name;
-    std::string error;
-    if (!checked_symbol_name(variable, name, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_integrate_by_name",
-                            std::move(error));
-    return lmx_computer_algebra_integrate_by_name(expr, name.c_str());
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_clamp(const LmValue* expr, const LmValue* lower, const LmValue* upper) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(require_value(kernel_take(lmcas::scalar::clamp(math_argument(expr), math_argument(lower), math_argument(upper), math_context()), __func__), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_limit_by_name(
-    ExprObj* expr, const char* variable, ExprObj* point,
-    const char* direction) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    const auto* point_value = checked_expr(point, error);
-    if (!value || !point_value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_limit_by_name",
-                            std::move(error));
-    const std::string_view token = direction ? direction : "";
-    LMCAS::LimitDirection parsed_direction = LMCAS::LimitDirection::Both;
-    if (token == "-" || token == "below" || token == "left" ||
-        token == "from_below") {
-        parsed_direction = LMCAS::LimitDirection::FromBelow;
-    } else if (token == "+" || token == "above" || token == "right" ||
-               token == "from_above") {
-        parsed_direction = LMCAS::LimitDirection::FromAbove;
-    } else if (!token.empty() && token != "both") {
-        return result_error(
-            MathErrorCode::InvalidArgument,
-            "lmx_computer_algebra_limit_by_name",
-            "invalid limit direction");
-    }
-    auto result = LMCAS::limit_checked(
-        *value, variable ? variable : "", *point_value, parsed_direction);
-    if (!result) return result_error(result.error());
-    const auto& outcome = result.value().value;
-    std::shared_ptr<LMCAS::SymbolicExpr> expression;
-    if (const auto* finite = std::get_if<LMCAS::FiniteLimit>(&outcome)) {
-        expression = finite->value;
-    } else if (std::holds_alternative<LMCAS::PositiveInfinityLimit>(
-                   outcome)) {
-        expression = LMCAS::SymbolicExpr::infinity(1);
-    } else if (std::holds_alternative<LMCAS::NegativeInfinityLimit>(
-                   outcome)) {
-        expression = LMCAS::SymbolicExpr::infinity(-1);
-    } else {
-        return result_error(LMCAS::CasError{
-            LMCAS::CasErrc::Inconclusive,
-            "limit does not exist",
-            "lmx_computer_algebra_limit_by_name"});
-    }
-    return result_ok(new ExprObj(std::move(expression)), ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_derivative(const LmValue* value, const LmValue* variable,
+    const LmValue* point, const StringObj* domain) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto symbol = checked_symbol(math_argument(variable), operation);
+        return result_ok(Value(kernel_take(lmcas::derivative(math_argument(value),
+            {std::move(symbol), math_argument(point), coordinate_domain(domain, operation)},
+            math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_limit_by_symbol(
-    ExprObj* expr, ExprObj* variable, ExprObj* point, const char* direction) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name;
-    std::string error;
-    if (!checked_symbol_name(variable, name, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_limit_by_name",
-                            std::move(error));
-    return lmx_computer_algebra_limit_by_name(expr, name.c_str(), point, direction);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_primitive(const LmValue* value, const LmValue* variable,
+    const LmValue* point, const StringObj* domain) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto symbol = checked_symbol(math_argument(variable), operation);
+        return result_ok(Value(kernel_take(lmcas::primitive(math_argument(value),
+            {std::move(symbol), math_argument(point), coordinate_domain(domain, operation)},
+            math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_series_by_name(
-    ExprObj* expr, const char* variable, ExprObj* point, const LmInt order) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    const auto* point_value = checked_expr(point, error);
-    if (!value || !point_value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_series_by_name",
-                            std::move(error));
-    if (order < 0 || order > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_series_by_name",
-                            "invalid order");
-    return expr_pointer_result(
-        (*value)->series(variable ? variable : "", *point_value,
-                         static_cast<int>(order)),
-        "lmx_computer_algebra_series_by_name");
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_integral(const LmValue* value, const LmValue* variable,
+    const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto symbol = checked_symbol(math_argument(variable), operation);
+        return result_ok(Value(integral_call(value, std::move(symbol), lower, upper, operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_series_symbol(
-    ExprObj* expr, ExprObj* variable, ExprObj* point, const LmInt order) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name;
-    std::string error;
-    if (!checked_symbol_name(variable, name, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_series_by_name",
-                            std::move(error));
-    return lmx_computer_algebra_series_by_name(expr, name.c_str(), point, order);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_limit_expression(const LmValue* value, const LmValue* variable,
+    const LmValue* point, const StringObj* domain, const StringObj* direction) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto symbol = checked_symbol(math_argument(variable), operation);
+        return result_ok(Value(kernel_take(lmcas::limit(math_argument(value),
+            {std::move(symbol), math_argument(point), coordinate_domain(domain, operation),
+             limit_direction(direction, operation)}, math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_substitute(ExprObj* expr, AdtObj* binding) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value || !binding || binding->type_name() != "Binding" ||
-        binding->constructor() != "Binding" || binding->fields().size() != 2) {
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            value ? "expected Binding<expr, expr>"
-                                  : std::move(error));
-    }
-    const auto* symbol_field = binding->field(0);
-    const auto* value_field = binding->field(1);
-    if (!symbol_field || symbol_field->kind != ValueKind::Expr ||
-        !value_field || value_field->kind != ValueKind::Expr) {
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            "expected Binding<expr, expr>");
-    }
-    const auto* symbol = checked_expr(
-        reinterpret_cast<ExprObj*>(symbol_field->obj), error);
-    const auto* replacement = checked_expr(
-        reinterpret_cast<ExprObj*>(value_field->obj), error);
-    if (!symbol || !replacement)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            std::move(error));
-    const auto checked_binding = LMCAS::binding(*symbol, *replacement);
-    if (!checked_binding) return result_error(checked_binding.error());
-    return expr_result_ok(
-        LMCAS::substitute(*value, checked_binding.value()));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_differentiate_by_name(const LmValue* expr, const StringObj* variable) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(project_result(kernel_take(lmcas::calculus::differentiate(math_argument(expr), named_symbol(variable->value(), __func__), math_context()), __func__), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_substitute_named_by_name(
-    ExprObj* expr, const char* variable, ExprObj* replacement) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    const auto* replacement_value = checked_expr(replacement, error);
-    if (!value || !replacement_value || !variable || variable[0] == '\0') {
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            error.empty() ? "empty variable" : std::move(error));
-    }
-    return expr_result_ok(
-        LMCAS::substitute(*value, variable, *replacement_value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_by_name(const LmValue* expr, const StringObj* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::antiderivative(math_argument(expr), named_symbol(variable->value(), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_substitute_named_by_symbol(
-    ExprObj* expr, ExprObj* variable, ExprObj* replacement) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name;
-    std::string error;
-    if (!checked_symbol_name(variable, name, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            std::move(error));
-    return lmx_computer_algebra_substitute_named_by_name(expr, name.c_str(), replacement);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_differentiate_with_assumptions_by_name(
+    const LmValue* context, const LmValue* expr, const StringObj* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::differentiate(
+            math_argument(expr), named_symbol(variable->value(), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_substitute_many(
-    ExprObj* expr, ArrayObj* variables, ArrayObj* replacements) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    std::vector<std::string> names;
-    std::vector<LMCAS::ExprPtr> values;
-    if (!value || !array_strings(variables, names, error) ||
-        !array_expressions(replacements, values, error) ||
-        names.size() != values.size()) {
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_substitute",
-                            error.empty() ? "binding count mismatch"
-                                          : std::move(error));
-    }
-    std::vector<LMCAS::Binding> bindings;
-    bindings.reserve(names.size());
-    for (std::size_t index = 0; index < names.size(); ++index) {
-        const auto symbol = LMCAS::sym(names[index]);
-        if (!symbol) return result_error(symbol.error());
-        const auto checked = LMCAS::binding(symbol.value(), values[index]);
-        if (!checked) return result_error(checked.error());
-        bindings.push_back(checked.value());
-    }
-    return expr_result_ok(LMCAS::substitute(*value, bindings));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_with_assumptions_by_name(
+    const LmValue* context, const LmValue* expr, const StringObj* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::antiderivative(
+            math_argument(expr), named_symbol(variable->value(), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_finite_set(ArrayObj* elements) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> values;
-    std::string error;
-    if (!array_expressions(elements, values, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_finite_set",
-                            std::move(error));
-    return expr_result_ok(LMCAS::finite_set(std::move(values)));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_definite_integral_by_name(
+    const LmValue* context, const LmValue* expr, const StringObj* variable,
+    const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return definite_integral(expr, named_symbol(variable->value(), operation),
+            lower, upper, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_interval(
-    ExprObj* lower, ExprObj* upper, const bool lower_closed,
-    const bool upper_closed) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* lower_value = checked_expr(lower, error);
-    const auto* upper_value = checked_expr(upper, error);
-    if (!lower_value || !upper_value)
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_interval",
-                            std::move(error));
-    return expr_result_ok(LMCAS::interval(
-        *lower_value, *upper_value, lower_closed, upper_closed));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_limit_with_assumptions_by_name(
+    const LmValue* context, const LmValue* expr, const StringObj* variable,
+    const LmValue* point, const StringObj* direction) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return limit_result(math_argument(expr), named_symbol(variable->value(), operation),
+            math_argument(point), direction, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_match(ExprObj* pattern, ExprObj* target,
-                                     ArrayObj* wildcards) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* pattern_value = checked_expr(pattern, error);
-    if (!pattern_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* target_value = checked_expr(target, error);
-    if (!target_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    std::vector<std::string> names;
-    if (!array_strings(wildcards, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, error);
-    const auto result = LMCAS::expr_match(*pattern_value, *target_value,
-                                                names);
-    if (!result) return result_error(result.error());
-    if (!result.value().matched) return result_error(MathErrorCode::InvalidArgument, __func__, "CAS pattern did not match");
-    std::vector<TableObj::Entry> entries;
-    entries.reserve(result.value().bindings.size());
-    for (const auto& binding : result.value().bindings) {
-        entries.emplace_back(binding.name, take_object_value(
-            make_owned_object<ExprObj>(binding.value), ValueKind::Expr));
-    }
-    return result_ok(new TableObj(std::move(entries)), ValueKind::Table);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_limit_by_name(const LmValue* expr, const StringObj* variable, const LmValue* point, const StringObj* direction) noexcept {
+    return abi_result_call(__func__, [&] {
+        return limit_result(math_argument(expr), named_symbol(variable->value(), __func__), math_argument(point), direction, __func__);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_table_expr(TableObj* value, const char* key) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !key) return result_error(MathErrorCode::InvalidArgument, __func__, "CAS table lookup: invalid argument");
-    const auto* field = value->find(key);
-    if (!field || field->kind != ValueKind::Expr || !field->obj) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "CAS table lookup: key is missing or is not an expression");
-    }
-    return result_ok(field->obj->get(), ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_by_name(const LmValue* expr, const StringObj* variable, const LmValue* point, LmInt order) noexcept {
+    return abi_result_call(__func__, [&] {
+        return series_result(math_argument(expr), named_symbol(variable->value(), __func__), math_argument(point), order, __func__);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_evaluate_real(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto result = LMCAS::evalf(**value);
-    if (!result) return result_error(result.error());
-    return result_ok(result.value().value);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_substitute_named_by_name(const LmValue* expr, const StringObj* variable, const LmValue* replacement) noexcept {
+    return abi_result_call(__func__, [&] {
+        auto rule = kernel_take(lmcas::rule(named_symbol(variable->value(), __func__), math_argument(replacement), math_context()), __func__);
+        return result_ok(Value(kernel_take(lmcas::substitute(math_argument(expr), rule, math_context()), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_evaluate_real_with(ExprObj* expr, ArrayObj* variables,
-                                          ArrayObj* values) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* expression = checked_expr(expr, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    std::vector<std::string> names;
-    std::vector<double> numbers;
-    if (!array_strings(variables, names, error) ||
-        !array_numbers(values, numbers, error)) return result_error(MathErrorCode::InvalidArgument, __func__, error);
-    if (names.size() != numbers.size()) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "CAS numeric binding count mismatch");
-    }
-    LMCAS::NumericBindings bindings;
-    for (std::size_t index = 0; index < names.size(); ++index) {
-        bindings[names[index]] = numbers[index];
-    }
-    const auto result = LMCAS::evalf(**expression, bindings);
-    if (!result) return result_error(result.error());
-    return result_ok(result.value().value);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_differentiate_by_symbol(const LmValue* expr, const LmValue* variable) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(project_result(kernel_take(lmcas::calculus::differentiate(math_argument(expr), checked_symbol(math_argument(variable), __func__), math_context()), __func__), __func__)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_evaluate_complex(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto result = LMCAS::eval_complex(**value);
-    if (!result) return result_error(result.error());
-    return complex_result_ok({result.value().real.value,
-                              result.value().imag.value});
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_by_symbol(const LmValue* expr, const LmValue* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::antiderivative(math_argument(expr), checked_symbol(math_argument(variable), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_evaluate_complex_with(ExprObj* expr,
-                                                  ArrayObj* variables,
-                                                  ArrayObj* values) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* expression = checked_expr(expr, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    std::vector<std::string> names;
-    std::vector<double> numbers;
-    if (!array_strings(variables, names, error) ||
-        !array_numbers(values, numbers, error)) return result_error(MathErrorCode::InvalidArgument, __func__, error);
-    if (names.size() != numbers.size()) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "CAS numeric binding count mismatch");
-    }
-    LMCAS::NumericBindings bindings;
-    for (std::size_t index = 0; index < names.size(); ++index) {
-        bindings[names[index]] = numbers[index];
-    }
-    const auto result = LMCAS::eval_complex(**expression, bindings);
-    if (!result) return result_error(result.error());
-    return complex_result_ok({result.value().real.value,
-                              result.value().imag.value});
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_differentiate_with_assumptions_by_symbol(
+    const LmValue* context, const LmValue* expr, const LmValue* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::differentiate(
+            math_argument(expr), checked_symbol(math_argument(variable), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API bool lmx_computer_algebra_structurally_equal(ExprObj* lhs, ExprObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* left = checked_expr(lhs, error);
-    const auto* right = checked_expr(rhs, error);
-    return left && right && LMCAS::structurally_equal(**left, **right);
-} catch (...) {
-    return false;
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_with_assumptions_by_symbol(
+    const LmValue* context, const LmValue* expr, const LmValue* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::antiderivative(
+            math_argument(expr), checked_symbol(math_argument(variable), operation), math_context()), operation)));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_equivalent(ExprObj* lhs, ExprObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* left = checked_expr(lhs, error);
-    if (!left) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* right = checked_expr(rhs, error);
-    if (!right) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    LMCAS::ComputationContext context;
-    const auto result = LMCAS::equivalent(**left, **right, context);
-    if (!result) return result_error(result.error());
-    return result_ok(result.value());
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_definite_integral_by_symbol(
+    const LmValue* context, const LmValue* expr, const LmValue* variable,
+    const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return definite_integral(expr, checked_symbol(math_argument(variable), operation),
+            lower, upper, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_limit_with_assumptions_by_symbol(
+    const LmValue* context, const LmValue* expr, const LmValue* variable,
+    const LmValue* point, const StringObj* direction) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return limit_result(math_argument(expr), checked_symbol(math_argument(variable), operation),
+            math_argument(point), direction, operation);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_limit_by_symbol(const LmValue* expr, const LmValue* variable, const LmValue* point, const StringObj* direction) noexcept {
+    return abi_result_call(__func__, [&] {
+        return limit_result(math_argument(expr), checked_symbol(math_argument(variable), __func__), math_argument(point), direction, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_symbol(const LmValue* expr, const LmValue* variable, const LmValue* point, LmInt order) noexcept {
+    return abi_result_call(__func__, [&] {
+        return series_result(math_argument(expr), checked_symbol(math_argument(variable), __func__), math_argument(point), order, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_substitute_named_by_symbol(const LmValue* expr, const LmValue* variable, const LmValue* replacement) noexcept {
+    return abi_result_call(__func__, [&] {
+        auto rule = kernel_take(lmcas::rule(checked_symbol(math_argument(variable), __func__), math_argument(replacement), math_context()), __func__);
+        return result_ok(Value(kernel_take(lmcas::substitute(math_argument(expr), rule, math_context()), __func__)));
+    });
+}
+
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_substitute_many(const LmValue* expr, const LmValue* variables, const LmValue* replacements) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(substitute_many(math_argument(expr), variables, replacements, __func__)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_finite_set(const LmValue* elements) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::collections::finite_set(array_expressions(checked_object<ArrayObj>(elements), __func__), math_context()), __func__)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_interval(const LmValue* lower, const LmValue* upper, bool lower_closed, bool upper_closed) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::sets::interval(math_argument(lower), math_argument(upper), lower_closed, upper_closed, math_context()), __func__)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_match(const LmValue* expr, const LmValue* pattern, const LmValue* wildcards) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (math_argument(wildcards).kind() != lmcas::ExpressionKind::FiniteSet)
+            return result_error(MathErrorCode::InvalidPatternVariables, __func__, "expected finite pattern-variable set");
+        auto variables = expression_elements(wildcards, __func__);
+        auto captures = kernel_take(lmcas::match_expr(math_argument(expr), math_argument(pattern), variables, math_context()), __func__);
+        if (!captures) return result_ok(Value{});
+        std::vector<TableObj::Entry> entries;
+        entries.reserve(captures->size());
+        for (auto& capture : *captures)
+            entries.emplace_back(std::string(capture.variable.symbol_name()), Value(std::move(capture.value)));
+        return result_ok(new TableObj(std::move(entries)), ValueKind::Table);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_table_expr(const LmValue* value, const StringObj* key) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* field = checked_object<TableObj>(value)->find(key->value());
+        if (!field) return result_error(MathErrorCode::InvalidArgument, __func__, "CAS table lookup: key is missing");
+        lmx::runtime::require_numeric_constraint(*field, lmx::runtime::NumericConstraint::Any);
+        return result_ok(*field);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_evaluate_real_with_assumptions(
+    const LmValue* context, const LmValue* expr) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(context);
+        auto expression = math_argument(expr);
+        kernel_take(lmcas::free_variables(expression, math_context()), operation);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return result_ok(expression_result_value(kernel_take(lmcas::calculus::evaluate_real(
+            std::move(expression), math_context()), operation)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_evaluate_real(const LmValue* expr, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return evaluate(math_argument(expr), precision, lmx::runtime::NumericConstraint::Real, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_evaluate_real_with(const LmValue* expr, const LmValue* variables, const LmValue* values, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return evaluate(substitute_many(math_argument(expr), variables, values, __func__),
+            precision, lmx::runtime::NumericConstraint::Real, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_evaluate_complex(const LmValue* expr, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return evaluate(math_argument(expr), precision, lmx::runtime::NumericConstraint::Complex, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_evaluate_complex_with(const LmValue* expr, const LmValue* variables, const LmValue* values, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return evaluate(substitute_many(math_argument(expr), variables, values, __func__),
+            precision, lmx::runtime::NumericConstraint::Complex, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_structurally_equal(const LmValue* lhs, const LmValue* rhs) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(lmcas::same_structure(math_argument(lhs), math_argument(rhs)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_equivalent(const LmValue* lhs, const LmValue* rhs) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(lmx::runtime::numeric_verdict(kernel_take(lmcas::semantics::equivalent(math_argument(lhs), math_argument(rhs), math_context()), __func__), __func__)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_equivalent_with_options(
+    const LmValue* lhs, const LmValue* rhs, const char* profile,
+    LmInt steps, LmInt depth, LmInt growth) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (steps < 0 || depth < 0 || growth < 0 ||
+            static_cast<std::uint64_t>(steps) > std::numeric_limits<std::size_t>::max() ||
+            static_cast<std::uint64_t>(depth) > std::numeric_limits<std::size_t>::max() ||
+            static_cast<std::uint64_t>(growth) > std::numeric_limits<std::size_t>::max())
+            return result_error(MathErrorCode::InvalidArgument, __func__, "invalid equivalence budget");
+        lmcas::semantics::EquivalenceOptions options;
+        const std::string_view name = profile ? profile : "";
+        if (name == "Core") options.profile = lmcas::semantics::EquivalenceProfile::Core;
+        else if (name == "Trig-Basic") options.profile = lmcas::semantics::EquivalenceProfile::TrigBasic;
+        else if (name == "ExpLog-Basic") options.profile = lmcas::semantics::EquivalenceProfile::ExpLogBasic;
+        else return result_error(MathErrorCode::UnsupportedExpression, __func__, "unsupported equivalence profile");
+        options.max_steps = static_cast<std::size_t>(steps);
+        options.max_depth = static_cast<std::size_t>(depth);
+        options.max_node_growth = static_cast<std::size_t>(growth);
+        return result_ok(Value(lmx::runtime::numeric_verdict(kernel_take(lmcas::semantics::equivalent(
+            math_argument(lhs), math_argument(rhs), options, math_context()), __func__), __func__)));
+    });
 }

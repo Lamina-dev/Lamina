@@ -1,298 +1,206 @@
-#include "bridge/result.hpp"
-#include "bridge/conversions.hpp"
-#include "bridge/runtime_views.hpp"
-#include "bridge/unit_bridge.hpp"
-#include <cstdarg>
-#include "bridge/math_internal.hpp"
-#include "numerical_integration.hpp"
-#include "vector_calculus.hpp"
-#include "symbolic_geometry.hpp"
+#include "bridge/calculus_internal.hpp"
 #include "runtime/object/tuple.hpp"
+#include <lmcas/calculus.hpp>
+#include <lmcas/geometric_calculus.hpp>
+#include <lmcas/numeric_quadrature.hpp>
+#include <lmcas/text.hpp>
+#include <limits>
+
 using namespace lmx::bridge;
+using namespace lmx::bridge::calculus_internal;
+using lmx::runtime::math_context;
 
 namespace {
-AdtObj* quadrature_result(const LMCAS::Result<LMCAS::QuadratureEstimate>& result) {
-    if (!result) return result_error(result.error());
+AdtObj* quadrature_result(lmcas::numeric::QuadratureEstimate estimate, const char* operation) {
+    if (estimate.stop != lmcas::numeric::QuadratureStop::Complete)
+        return result_error(MathErrorCode::ConvergenceFailure, operation, "quadrature did not converge");
+    if (!estimate.value || !estimate.absolute_error)
+        return result_error(MathErrorCode::Inconclusive, operation, "quadrature estimate is incomplete");
     auto fields = std::make_unique<Value[]>(2);
-    fields[0] = result.value().value;
-    fields[1] = result.value().estimated_error;
+    fields[0] = Value(std::move(*estimate.value));
+    fields[1] = Value(std::move(*estimate.absolute_error));
     auto tuple = make_owned_object<lmx::runtime::TupleObj>(fields.get(), 2);
     fields.release();
     return result_ok(tuple.release(), ValueKind::Tuple);
 }
-}
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_simpson_by_name(ExprObj* expression,
-                                                  const char* variable,
-                                                  ExprObj* lower,
-                                                  ExprObj* upper,
-                                                  const LmInt intervals) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* lower_value = checked_expr(lower, error);
-    if (!lower_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* upper_value = checked_expr(upper, error);
-    if (!upper_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    if (intervals <= 0 || intervals > std::numeric_limits<int>::max()) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "Simpson integration: invalid interval count");
+AdtObj* quadrature(lmcas::numeric::QuadratureMethod method,
+    const LmValue* value, lmcas::Expression variable, const LmValue* lower, const LmValue* upper,
+    LmInt count, const LmValue* tolerance, LmInt precision, const char* operation) {
+    lmcas::numeric::QuadratureControls controls{};
+    controls.maximum_evaluations = std::numeric_limits<std::size_t>::max();
+    if (method == lmcas::numeric::QuadratureMethod::Simpson) controls.panels = index(count, operation, true);
+    else if (method == lmcas::numeric::QuadratureMethod::Legendre) controls.order = index(count, operation, true);
+    else {
+        controls.maximum_depth = index(count, operation, true);
+        controls.absolute_tolerance = math_argument(tolerance);
+        controls.relative_tolerance = kernel_take(lmcas::integer(0, math_context()), operation);
     }
-    const auto result = LMCAS::quadrature_simpson_numeric(
-        *value, variable ? variable : "", *lower_value, *upper_value,
-        static_cast<int>(intervals));
-    return quadrature_result(result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+    auto function = kernel_take(lmcas::numeric::scalar_function(math_argument(value), std::move(variable), math_context()), operation);
+    lmcas::numeric::QuadratureProblem problem{method, std::move(controls), std::move(function), math_argument(lower), math_argument(upper)};
+    return quadrature_result(kernel_take(lmcas::numeric::quadrature_estimate(problem, precision, math_context()), operation), operation);
+}
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_gaussian_by_name(ExprObj* expression,
-                                                   const char* variable,
-                                                   ExprObj* lower,
-                                                   ExprObj* upper,
-                                                   const LmInt points) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* lower_value = checked_expr(lower, error);
-    if (!lower_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* upper_value = checked_expr(upper, error);
-    if (!upper_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    if (points <= 0 || points > std::numeric_limits<int>::max()) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "Gaussian integration: invalid point count");
-    }
-    const auto result = LMCAS::quadrature_gaussian_numeric(
-        *value, variable ? variable : "", *lower_value, *upper_value,
-        static_cast<int>(points));
-    return quadrature_result(result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_simpson_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper, LmInt intervals, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::Simpson, value, named_symbol(variable->value(), operation), lower, upper, intervals, nullptr, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_adaptive_by_name(ExprObj* expression,
-                                                   const char* variable,
-                                                   ExprObj* lower,
-                                                   ExprObj* upper,
-                                                   const double tolerance,
-                                                   const LmInt max_depth) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* lower_value = checked_expr(lower, error);
-    if (!lower_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* upper_value = checked_expr(upper, error);
-    if (!upper_value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    if (max_depth <= 0 || max_depth > std::numeric_limits<int>::max()) {
-        return result_error(MathErrorCode::InvalidArgument, __func__, "Adaptive integration: invalid maximum depth");
-    }
-    const auto result = LMCAS::adaptive_simpson_numeric(
-        *value, variable ? variable : "", *lower_value, *upper_value,
-        tolerance, static_cast<int>(max_depth));
-    return quadrature_result(result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_simpson_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper, LmInt intervals, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::Simpson, value, checked_symbol(math_argument(variable), operation), lower, upper, intervals, nullptr, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_simpson_by_symbol(
-    ExprObj* e, ExprObj* v, ExprObj* l, ExprObj* u, LmInt n) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error;
-    if (!checked_symbol_name(v, name, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return lmx_computer_algebra_integrate_simpson_by_name(e, name.c_str(), l, u, n);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_gaussian_by_symbol(
-    ExprObj* e, ExprObj* v, ExprObj* l, ExprObj* u, LmInt n) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error;
-    if (!checked_symbol_name(v, name, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return lmx_computer_algebra_integrate_gaussian_by_name(e, name.c_str(), l, u, n);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_integrate_adaptive_by_symbol(
-    ExprObj* e, ExprObj* v, ExprObj* l, ExprObj* u, double t, LmInt d) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error;
-    if (!checked_symbol_name(v, name, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return lmx_computer_algebra_integrate_adaptive_by_name(e, name.c_str(), l, u, t, d);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_gaussian_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper, LmInt points, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::Legendre, value, named_symbol(variable->value(), operation), lower, upper, points, nullptr, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_gradient_by_names(ExprObj* expression,
-                                        ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    std::vector<std::string> names;
-    if (!array_strings(variables, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, error);
-    return expr_array_result(LMCAS::gradient_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_gaussian_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper, LmInt points, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::Legendre, value, checked_symbol(math_argument(variable), operation), lower, upper, points, nullptr, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_divergence_by_names(
-    ArrayObj* field, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> expressions;
-    std::vector<std::string> names;
-    std::string error;
-    if (!array_expressions(field, expressions, error) ||
-        !array_strings(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_calculus_divergence_by_names",
-                            std::move(error));
-    return expr_result_ok(LMCAS::divergence_checked(expressions, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_adaptive_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper, const LmValue* tolerance, LmInt max_depth, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::AdaptiveSimpson, value, named_symbol(variable->value(), operation), lower, upper, max_depth, tolerance, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_curl_by_names(ArrayObj* field, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> expressions;
-    std::vector<std::string> names;
-    std::string error;
-    if (!array_expressions(field, expressions, error) ||
-        !array_strings(variables, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, error);
-    return expr_array_result(LMCAS::curl_checked(expressions, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integrate_adaptive_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper, const LmValue* tolerance, LmInt max_depth, LmInt precision) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return quadrature(lmcas::numeric::QuadratureMethod::AdaptiveSimpson, value, checked_symbol(math_argument(variable), operation), lower, upper, max_depth, tolerance, precision, operation);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_laplacian_by_names(
-    ExprObj* expression, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    std::vector<std::string> names;
-    if (!value || !array_strings(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_calculus_laplacian_by_names",
-                            std::move(error));
-    return expr_result_ok(LMCAS::laplacian_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_gradient_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::total_differential(math_argument(value), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(vector_value(result.expression(), operation), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_jacobian_by_names(
-    ArrayObj* functions, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> expressions;
-    std::vector<std::string> names;
-    std::string error;
-    if (!array_expressions(functions, expressions, error) ||
-        !array_strings(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_calculus_jacobian_by_names",
-                            std::move(error));
-    return expr_result_ok(LMCAS::jacobian_checked(expressions, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_gradient_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::total_differential(math_argument(value), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(vector_value(result.expression(), operation), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_hessian_by_names(
-    ExprObj* expression, ArrayObj* variables) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    std::vector<std::string> names;
-    if (!value || !array_strings(variables, names, error))
-        return result_error(MathErrorCode::InvalidArgument, "lmx_computer_algebra_calculus_hessian_by_names",
-                            std::move(error));
-    return expr_result_ok(LMCAS::hessian_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_divergence_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::divergence(vector_argument(value, operation), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_gradient_by_symbols(ExprObj* e, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<std::string> names; std::string error;
-    if (!math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto* value = checked_expr(e, error);
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_array_result(LMCAS::gradient_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_divergence_by_symbols(ArrayObj* f, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> field; std::vector<std::string> names; std::string error;
-    if (!array_expressions(f, field, error) || !math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::divergence_checked(field, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_curl_by_symbols(ArrayObj* f, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> field; std::vector<std::string> names; std::string error;
-    if (!array_expressions(f, field, error) || !math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_array_result(LMCAS::curl_checked(field, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_laplacian_by_symbols(ExprObj* e, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<std::string> names; std::string error; const auto* value = checked_expr(e, error);
-    if (!value || !math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::laplacian_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_jacobian_by_symbols(ArrayObj* f, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<LMCAS::ExprPtr> values; std::vector<std::string> names; std::string error;
-    if (!array_expressions(f, values, error) || !math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::jacobian_checked(values, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_hessian_by_symbols(ExprObj* e, ArrayObj* v) noexcept try {
-    ensure_lmmc_runtime();
-    std::vector<std::string> names; std::string error; const auto* value = checked_expr(e, error);
-    if (!value || !math_internal::checked_symbol_names(v, names, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::hessian_checked(*value, names));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_divergence_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::divergence(vector_argument(value, operation), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_volume_revolution_x(
-    ExprObj* expression, ExprObj* lower, ExprObj* upper) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    const auto* lower_value = checked_expr(lower, error);
-    const auto* upper_value = checked_expr(upper, error);
-    if (!value || !lower_value || !upper_value)
-        return result_error(MathErrorCode::InvalidArgument,
-                            "lmx_computer_algebra_calculus_volume_revolution_x", std::move(error));
-    return expr_result_ok(LMCAS::volume_of_revolution_x_checked(
-        *value, *lower_value, *upper_value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_curl_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::curl(vector_argument(value, operation), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(vector_value(result.expression(), operation), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_calculus_arc_length_x(
-    ExprObj* expression, ExprObj* lower, ExprObj* upper) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error;
-    const auto* value = checked_expr(expression, error);
-    const auto* lower_value = checked_expr(lower, error);
-    const auto* upper_value = checked_expr(upper, error);
-    if (!value || !lower_value || !upper_value)
-        return result_error(MathErrorCode::InvalidArgument,
-                            "lmx_computer_algebra_calculus_arc_length_x", std::move(error));
-    return expr_result_ok(
-        LMCAS::arc_length_x_checked(*value, *lower_value, *upper_value));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_curl_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::curl(vector_argument(value, operation), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(vector_value(result.expression(), operation), result.conditions(), result.kind()));
+    });
 }
 
-extern "C" LM_API StringObj* lmx_computer_algebra_to_text(ExprObj* expr) noexcept try {
-    ensure_lmmc_runtime();
-    if (!expr) return new StringObj("CasError(InvalidArgument: null expr)");
-    return new StringObj(expr->to_string());
-} catch (...) {
-    return nullptr;
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_laplacian_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::laplacian(math_argument(value), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_laplacian_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::laplacian(math_argument(value), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_jacobian_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::jacobian(vector_argument(value, operation), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_jacobian_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::jacobian(vector_argument(value, operation), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_hessian_by_names(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::hessian(math_argument(value), symbols(variables, true, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_hessian_by_symbols(const LmValue* value, const LmValue* variables) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        auto result = kernel_take(lmcas::calculus::hessian(math_argument(value), symbols(variables, false, operation), math_context()), operation);
+        return result_ok(geometry_result_value(Value(result.expression()), result.conditions(), result.kind()));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_volume_revolution_x(const LmValue* value, const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        lmcas::IntegrationDomain domain{named_symbol("x", operation), math_argument(lower), math_argument(upper)};
+        auto result = require_value(kernel_take(lmcas::calculus::volume_of_revolution(math_argument(value), std::move(domain), math_context()), operation), operation);
+        return result_ok(expression_result_value(result));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_arc_length_x(const LmValue* value, const LmValue* lower, const LmValue* upper) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        lmcas::IntegrationDomain domain{named_symbol("x", operation), math_argument(lower), math_argument(upper)};
+        auto result = require_value(kernel_take(lmcas::calculus::arc_length(math_argument(value), std::move(domain), math_context()), operation), operation);
+        return result_ok(expression_result_value(result));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_to_text(const LmValue* value) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(new StringObj(kernel_take(lmcas::display(math_argument(value), math_context()), operation)), ValueKind::Obj);
+    });
 }

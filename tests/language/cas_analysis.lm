@@ -1,56 +1,112 @@
 import std.mathematics_error
 import std
+import std.cas.conditions
+import std.cas.assumptions
+import std.cas.calculus
+import std.cas.complex_analysis
+import std.cas.geometry
+import std.cas.integral_transforms
+import std.cas.series
+import condition_support
 
 func valid_estimate(estimate real) -> bool {
-    estimate >= 0.0 and estimate <= 1.0
+    if estimate >= 0.0 and estimate <= 1.0 { true } else { false }
 }
 
 
-let zero = 0 as expr
+let zero = 0 as num
 let one = std.cas.parse("1")
 
 {
-    let value = std.cas.integrate_simpson(std.cas.parse("x^2"), "x", zero, one, 100)
+    let value = std.cas.integrate_simpson(std.cas.parse("x^2"), "x", zero, one, 100, 30)
     std.printf("%.4f,%d|", value.1, valid_estimate(value.2))
 }
 
 {
-    let value = std.cas.integrate_gaussian(std.cas.parse("x^2"), "x", zero, one, 3)
+    let value = std.cas.integrate_gaussian(std.cas.parse("x^2"), "x", zero, one, 3, 30)
     std.printf("%.4f,%d|", value.1, valid_estimate(value.2))
 }
 
 {
     let value = std.cas.integrate_adaptive(
         std.cas.parse("x^2"), "x", zero, one,
-        std.cas.evaluate_real(std.cas.parse("1/10000000000")), 20)
+        1/10000000000, 20, 30)
     std.printf("%.4f,%d|", value.1, valid_estimate(value.2))
 }
 
 {
-    let values = std.cas.gradient(std.cas.parse("x^2 + y^2"), ["x", "y"])
-    std.printf("%d,%d|", std.cas.equivalent(values[0], std.cas.parse("2*x")),
-        std.cas.equivalent(values[1], std.cas.parse("2*y")))
+    let values = condition_support.unconditional(calculus.gradient(std.cas.parse("x^2 + y^2"), ["x", "y"]))
+    std.printf("%d,%d|", std.cas.equivalent(values[0], std.cas.parse("2*x")) == std.cas.Equivalent,
+        std.cas.equivalent(values[1], std.cas.parse("2*y")) == std.cas.Equivalent)
 }
 
-std.printf("%d|", std.cas.equivalent(std.cas.laplacian(
-    std.cas.parse("x^2 + y^2"), ["x", "y"]), 4 as expr))
-std.printf("%d|", std.cas.equivalent(std.cas.divergence(
-    [std.cas.parse("x^2"), std.cas.parse("y^2")], ["x", "y"]),
-    std.cas.parse("2*x + 2*y")))
+std.printf("%d|", std.cas.equivalent(condition_support.unconditional(calculus.laplacian(
+    std.cas.parse("x^2 + y^2"), ["x", "y"])), 4 as num) == std.cas.Equivalent)
+std.printf("%d|", std.cas.equivalent(condition_support.unconditional(geometry.divergence(
+    [std.cas.parse("x^2"), std.cas.parse("y^2")], ["x", "y"])),
+    std.cas.parse("2*x + 2*y")) == std.cas.Equivalent)
 {
-    let value = std.cas.laplace(one, "t", "s")
+    let value = integral_transforms.laplace(one, "t", "s")
+    var domain = assumptions.empty()
+    var index = 0
+    loop value.3.length {
+        domain = assumptions.with_condition(domain, value.3[index])
+        index = index + 1
+    }
     std.printf("%d,%d|",
-        std.cas.equivalent(std.cas.simplify(value.1),
-            std.cas.simplify(std.cas.parse("1/s"))),
-        std.cas.equivalent(value.3[0], std.cas.parse("s > 0")))
+        assumptions.query(domain, value.1 == std.cas.parse("1/s"), "Truth") == assumptions.Proven,
+        (if value.2.length == 0 and value.3.length == 2 { true } else { false })
+            and condition_support.contains(value.3, conditions.Condition(std.cas.symbol("s"), "Positive", true))
+            and condition_support.contains(value.3, conditions.Condition(std.cas.symbol("s"), "Real", true)))
 }
-std.printf("%d|", std.cas.equivalent(std.cas.residue(
-    std.cas.parse("1/z"), "z", zero, 1), one))
+{
+    let held = std.cas.parse("transform(\"laplace\", t, s, t)")
+    let evaluated = integral_transforms.evaluate_transform(held)
+    if not condition_support.contains(evaluated.3, conditions.Condition(std.cas.symbol("s"), "Positive", true))
+        or std.cas.equivalent(std.cas.substitute_named(evaluated.1, "s", 2), 1/4) != std.cas.Equivalent {
+        raise("held transform lost its value or spectral region")
+    }
+}
+std.printf("%d|", std.cas.equivalent(complex_analysis.residue(
+    std.cas.parse("1/z"), "z", zero), one) == std.cas.Equivalent)
+match std.cas.raw.complex_analysis.residue(std.cas.parse("sqrt(z)"), "z", zero) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
+        mathematics_error.raise(error)
+    },
+    Result.Ok(_) => raise("branch point was assigned a residue")
+}
 sym k
-std.printf("%d|", std.cas.equivalent(std.cas.symbolic_sum(
-    k, "k", one, std.cas.parse("3")), 6 as expr))
-let implicit_derivative = std.cas.implicit_differentiate(
-    std.cas.parse("x^2 + y^2 - 1"), "x", "y")
+std.printf("%d|", std.cas.equivalent(series.symbolic_sum(
+    k, "k", one, std.cas.parse("3")), 6 as num) == std.cas.Equivalent)
+# 两点 (3,4)、(-3,4) 满足 x^2+y^2=25，且 2*y 非零。
+let equation = std.cas.parse("x^2 + y^2 - 25")
+let implicit_derivative = match calculus.implicit_differentiate(equation, "x", "y") {
+    conditions.Conditional(value, premises) => {
+        if (if premises.length != 2 { true } else { false })
+            or not condition_support.contains(premises, conditions.Condition(equation, "Nonzero", false))
+            or not condition_support.contains(premises, conditions.Condition(std.cas.parse("2*y"), "Nonzero", true)) {
+            raise("missing implicit derivative conditions")
+        }
+        value
+    },
+    _ => raise("expected conditional implicit derivative")
+}
+{
+    let equations = [std.cas.parse("x^2+y-z"), std.cas.parse("x+y*z-1")]
+    match calculus.implicit_differentiate(equations, "x", ["z", "y"]) {
+        geometry.GeometryResult(slopes, premises) => {
+            if premises.length == 0 or slopes.length != 2 { raise("missing implicit system constraints") }
+            if std.cas.evaluate_real_with(slopes[0], ["x", "y", "z"], [1, 0, 1], 30) != 1 {
+                raise("wrong derivative of z")
+            }
+            if std.cas.evaluate_real_with(slopes[1], ["x", "y", "z"], [1, 0, 1], 30) != -1 {
+                raise("wrong derivative of y")
+            }
+        },
+        _ => raise("implicit system unresolved")
+    }
+}
 std.printf("%d",
-    std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [2, 4]) == -0.5
-    and std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [-3, 2]) == 1.5)
+    if std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [3, 4], 30) == -0.75
+        and std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [-3, 4], 30) == 0.75
+        { true } else { false })

@@ -1,158 +1,83 @@
-#include "bridge/result.hpp"
-#include "bridge/conversions.hpp"
-#include "bridge/runtime_views.hpp"
-#include "bridge/unit_bridge.hpp"
-#include <cstdarg>
-#include "bridge/math_internal.hpp"
-#include "complex_analysis.hpp"
-#include "symbolic.hpp"
-#include "symbolic_complex.hpp"
+#include "bridge/calculus_internal.hpp"
+#include <lmcas/complex_analysis.hpp>
 
 using namespace lmx::bridge;
-using lmx::bridge::math_internal::checked_expression_operation;
+using lmx::runtime::math_context;
 
 namespace {
-LMCAS::ExprResult complex_expression(const LMCAS::ComplexSymbolic& value) {
-    return LMCAS::complex(value.real, value.imag);
+AdtObj* roots_result(const lmcas::analysis::ComplexRoots& roots) {
+    return result_ok(geometry_result_value(expressions_value(roots.values), roots.conditions));
 }
 }
 
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_argument(ExprObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* expression = checked_expr(value, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto real = LMCAS::real_part_checked(*expression);
-    const auto imag = LMCAS::imag_part_checked(*expression);
-    if (!real) return result_error(real.error());
-    if (!imag) return result_error(imag.error());
-    return expr_result_ok(LMCAS::complex_arg_checked(
-        LMCAS::ComplexSymbolic{real.value(), imag.value()}));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_argument(const LmValue* value) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(Value(project_result(kernel_take(
+            lmcas::analysis::argument(math_argument(value), math_context()), operation), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_exponential_form(
-    ExprObj* radius, ExprObj* angle) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* r = checked_expr(radius, error);
-    const auto* t = checked_expr(angle, error);
-    if (!r || !t) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto result = LMCAS::complex_exp_form_checked(*r, *t);
-    if (!result) return result_error(result.error());
-    const auto expression = complex_expression(result.value());
-    if (!expression) return result_error(expression.error());
-    return result_ok(new ExprObj(expression.value()), ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_polar_form(const LmValue* radius, const LmValue* angle) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(expression_result_value(kernel_take(
+            lmcas::analysis::polar_form(math_argument(radius), math_argument(angle), math_context()), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_trigonometric_form(
-    ExprObj* radius, ExprObj* angle) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* r = checked_expr(radius, error);
-    const auto* t = checked_expr(angle, error);
-    if (!r || !t) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto result = LMCAS::complex_trig_form_checked(*r, *t);
-    if (!result) return result_error(result.error());
-    const auto expression = complex_expression(result.value());
-    if (!expression) return result_error(expression.error());
-    return result_ok(new ExprObj(expression.value()), ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_nth_roots(const LmValue* value, LmInt degree) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return roots_result(kernel_take(lmcas::analysis::nth_roots(
+            math_argument(value), calculus_internal::index(degree, operation, true), math_context()), operation));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_nth_roots(
-    ExprObj* value, LmInt degree) noexcept try {
-    ensure_lmmc_runtime();
-    if (degree <= 0 || degree > std::numeric_limits<int>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "complex.nth_roots: invalid degree");
-    std::string error; const auto* expression = checked_expr(value, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    auto roots_result = LMCAS::solve_complex_nth_root_checked(
-        *expression, static_cast<int>(degree));
-    if (!roots_result ||
-        roots_result.value().size() != static_cast<std::size_t>(degree)) {
-        const auto approximate = LMCAS::evalf(**expression);
-        if (approximate && approximate.value().is_finite()) {
-            roots_result = LMCAS::solve_complex_nth_root_checked(
-                LMCAS::SymbolicExpr::number(approximate.value().value),
-                static_cast<int>(degree));
-        }
-    }
-    if (!roots_result) return result_error(roots_result.error());
-    auto roots = std::move(roots_result.value());
-    if (roots.size() != static_cast<std::size_t>(degree)) {
-        return result_error(
-            MathErrorCode::Inconclusive, __func__,
-            "CasError(Inconclusive in complex.nth_roots)");
-    }
-    std::vector<LMCAS::ExprPtr> values;
-    for (const auto& root : roots) {
-        const auto converted = complex_expression(root);
-        if (!converted)
-            return result_error(converted.error());
-        values.push_back(converted.value());
-    }
-    return math_internal::unordered_expr_result(std::move(values));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_quadratic_roots(const LmValue* a, const LmValue* b, const LmValue* c) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return roots_result(kernel_take(lmcas::analysis::quadratic_roots(
+            math_argument(a), math_argument(b), math_argument(c), math_context()), operation));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_quadratic_roots(
-    ExprObj* a, ExprObj* b, ExprObj* c) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* av = checked_expr(a, error);
-    const auto* bv = checked_expr(b, error); const auto* cv = checked_expr(c, error);
-    if (!av || !bv || !cv) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const auto roots =
-        LMCAS::solve_complex_quadratic_checked(*av, *bv, *cv);
-    if (!roots) return result_error(roots.error());
-    std::vector<LMCAS::ExprPtr> values;
-    for (const auto& root : roots.value()) {
-        const auto converted = complex_expression(root);
-        if (!converted) return result_error(converted.error());
-        values.push_back(converted.value());
-    }
-    return math_internal::unordered_expr_result(std::move(values));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_circle_locus(const LmValue* center, const LmValue* radius, const LmValue* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(expression_result_value(kernel_take(lmcas::analysis::circle_locus(
+            math_argument(center), math_argument(radius), checked_symbol(math_argument(variable), operation), math_context()), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_analytic_continuation_by_name(
-    ExprObj* value, const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    if (!variable || variable[0] == '\0')
-        return result_error(MathErrorCode::InvalidArgument, __func__, "complex.analytic_continuation: empty variable");
-    return checked_expression_operation("complex.analytic_continuation", value,
-        [&](const auto& expression) {
-            return LMCAS::analytic_continuation(expression, variable);
-        });
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_perpendicular_bisector_locus(const LmValue* a, const LmValue* b, const LmValue* variable) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(expression_result_value(kernel_take(lmcas::analysis::perpendicular_bisector_locus(
+            math_argument(a), math_argument(b), checked_symbol(math_argument(variable), operation), math_context()), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_real_part(ExprObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* expression = checked_expr(value, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::real_part_checked(*expression));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_real_part(const LmValue* value) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(Value(project_result(kernel_take(
+            lmcas::analysis::real_part(math_argument(value), math_context()), operation), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_imag_part(ExprObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* expression = checked_expr(value, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::imag_part_checked(*expression));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_imag_part(const LmValue* value) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(Value(project_result(kernel_take(
+            lmcas::analysis::imag_part(math_argument(value), math_context()), operation), operation)));
+    });
 }
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_conjugate(ExprObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    std::string error; const auto* expression = checked_expr(value, error);
-    if (!expression) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_result_ok(LMCAS::conjugate_checked(*expression));
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_computer_algebra_complex_analysis_analytic_continuation_by_symbol(ExprObj* value, ExprObj* variable) noexcept try {
-    ensure_lmmc_runtime();
-    std::string name, error; if (!checked_symbol_name(variable, name, error)) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return lmx_computer_algebra_complex_analysis_analytic_continuation_by_name(value, name.c_str());
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_computer_algebra_complex_analysis_conjugate(const LmValue* value) noexcept {
+    const char* operation = __func__;
+    return abi_result_call(operation, [&] {
+        return result_ok(Value(project_result(kernel_take(
+            lmcas::analysis::conjugate(math_argument(value), math_context()), operation), operation)));
+    });
 }

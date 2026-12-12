@@ -1,149 +1,361 @@
 import std.mathematics_error
 import std.cas.raw.series
+import std.cas.conditions
 
-func laurent(value expr, variable text, center expr, negative_order int, positive_order int) -> expr {
+func series(value num, variable text, order int) -> series.SeriesExpansion {
+    match series.series(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func series(value num, variable num, order int) -> series.SeriesExpansion {
+    match series.series(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func series_at_infinity(value num, variable text, order int) -> series.SeriesExpansion {
+    match series.series_at_infinity(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func series_at_infinity(value num, variable num, order int) -> series.SeriesExpansion {
+    match series.series_at_infinity(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func series_coefficient(value num, variable text, center num, index num) -> conditions.ExpressionResult {
+    match series.series_coefficient(value, variable, center, index) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func series_coefficient(value num, variable num, center num, index num) -> conditions.ExpressionResult {
+    match series.series_coefficient(value, variable, center, index) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func laurent(value num, variable text, center num, negative_order int, positive_order int) -> num {
     match series.laurent(value, variable, center, negative_order, positive_order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func laurent(value expr, variable expr, center expr, negative_order int, positive_order int) -> expr {
+func laurent(value num, variable num, center num, negative_order int, positive_order int) -> num {
     match series.laurent(value, variable, center, negative_order, positive_order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func asymptotic(value expr, variable text, order int) -> expr {
+func asymptotic(value num, variable text, order int) -> num {
     match series.asymptotic(value, variable, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func asymptotic(value expr, variable expr, order int) -> expr {
+func asymptotic(value num, variable num, order int) -> num {
     match series.asymptotic(value, variable, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func symbolic_sum(value expr, variable text, lower expr, upper expr) -> expr {
+func symbolic_sum(value num, variable text, lower num, upper num) -> num {
     match series.symbolic_sum(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func symbolic_sum(value expr, variable expr, lower expr, upper expr) -> expr {
+func symbolic_sum(value num, variable num, lower num, upper num) -> num {
     match series.symbolic_sum(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func symbolic_product(value expr, variable text, lower expr, upper expr) -> expr {
+func symbolic_product(value num, variable text, lower num, upper num) -> num {
     match series.symbolic_product(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func symbolic_product(value expr, variable expr, lower expr, upper expr) -> expr {
+func symbolic_product(value num, variable num, lower num, upper num) -> num {
     match series.symbolic_product(value, variable, lower, upper) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func fourier_series(value expr, variable text, period expr, terms int) -> expr {
+func fourier_series(value num, variable text, period num, terms int) -> num {
     match series.fourier_series(value, variable, period, terms) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func fourier_series(value expr, variable expr, period expr, terms int) -> expr {
+func fourier_series(value num, variable num, period num, terms int) -> num {
     match series.fourier_series(value, variable, period, terms) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convergence_radius(coefficients array<expr>, variable text) -> expr {
+func convergence_radius(coefficients array<num>, variable text) -> num {
     match series.convergence_radius(coefficients, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convergence_radius(coefficients array<expr>, variable expr) -> expr {
+func convergence_radius(coefficients array<num>, variable num) -> num {
     match series.convergence_radius(coefficients, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convergence_test(value expr, variable text) -> series.ConvergenceInfo {
+func convergence_radius(coefficient num, variable text) -> num {
+    match series.convergence_radius(coefficient, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_radius(coefficient num, variable num) -> num {
+    match series.convergence_radius(coefficient, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_test(value num, variable text) -> series.ConvergenceInfo {
     match series.convergence_test(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convergence_test(value expr, variable expr) -> series.ConvergenceInfo {
+func convergence_test(value num, variable num) -> series.ConvergenceInfo {
     match series.convergence_test(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func limit_inferior(value expr, variable text) -> expr {
+func limit_inferior(value num, variable text) -> num {
     match series.limit_inferior(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func limit_inferior(value expr, variable expr) -> expr {
+func limit_inferior(value num, variable num) -> num {
     match series.limit_inferior(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func limit_superior(value expr, variable text) -> expr {
+func limit_superior(value num, variable text) -> num {
     match series.limit_superior(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func limit_superior(value expr, variable expr) -> expr {
+func limit_superior(value num, variable num) -> num {
     match series.limit_superior(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func add(lhs array<expr>, rhs array<expr>) -> array<expr> {
+func add(lhs array<num>, rhs array<num>) -> array<num> {
     match series.add(lhs, rhs) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func multiply(lhs array<expr>, rhs array<expr>, order int) -> array<expr> {
+func multiply(lhs array<num>, rhs array<num>) -> array<num> {
+    match series.multiply(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply(lhs array<num>, rhs array<num>, order int) -> array<num> {
     match series.multiply(lhs, rhs, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func compose(outer array<expr>, inner array<expr>, order int) -> array<expr> {
+func compose(outer array<num>, inner array<num>) -> array<num> {
+    match series.compose(outer, inner) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func compose(outer array<num>, inner array<num>, order int) -> array<num> {
     match series.compose(outer, inner, order) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
+
+func laurent_result(value num, variable text, center num, negative_order int, positive_order int) -> series.LaurentResult {
+    match series.laurent_result(value, variable, center, negative_order, positive_order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func laurent_result(value num, variable num, center num, negative_order int, positive_order int) -> series.LaurentResult {
+    match series.laurent_result(value, variable, center, negative_order, positive_order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func asymptotic_result(value num, variable text, order int) -> series.ExpansionResult {
+    match series.asymptotic_result(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func asymptotic_result(value num, variable num, order int) -> series.ExpansionResult {
+    match series.asymptotic_result(value, variable, order) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func symbolic_sum_result(value num, variable text, lower num, upper num) -> series.ExpansionResult {
+    match series.symbolic_sum_result(value, variable, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func symbolic_sum_result(value num, variable num, lower num, upper num) -> series.ExpansionResult {
+    match series.symbolic_sum_result(value, variable, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func symbolic_product_result(value num, variable text, lower num, upper num) -> series.ExpansionResult {
+    match series.symbolic_product_result(value, variable, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func symbolic_product_result(value num, variable num, lower num, upper num) -> series.ExpansionResult {
+    match series.symbolic_product_result(value, variable, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func fourier_series_result(value num, variable text, period num, terms int) -> series.ExpansionResult {
+    match series.fourier_series_result(value, variable, period, terms) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func fourier_series_result(value num, variable num, period num, terms int) -> series.ExpansionResult {
+    match series.fourier_series_result(value, variable, period, terms) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_radius_result(coefficients array<num>, variable text) -> series.ConditionedValue {
+    match series.convergence_radius_result(coefficients, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_radius_result(coefficients array<num>, variable num) -> series.ConditionedValue {
+    match series.convergence_radius_result(coefficients, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_radius_result(coefficient num, variable text) -> series.ConditionedValue {
+    match series.convergence_radius_result(coefficient, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_radius_result(coefficient num, variable num) -> series.ConditionedValue {
+    match series.convergence_radius_result(coefficient, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_test_result(value num, variable text) -> series.ConvergenceResult {
+    match series.convergence_test_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func convergence_test_result(value num, variable num) -> series.ConvergenceResult {
+    match series.convergence_test_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func limit_inferior_result(value num, variable text) -> series.ConditionedValue {
+    match series.limit_inferior_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func limit_inferior_result(value num, variable num) -> series.ConditionedValue {
+    match series.limit_inferior_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func limit_superior_result(value num, variable text) -> series.ConditionedValue {
+    match series.limit_superior_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func limit_superior_result(value num, variable num) -> series.ConditionedValue {
+    match series.limit_superior_result(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+

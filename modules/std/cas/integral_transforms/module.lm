@@ -1,86 +1,95 @@
 import std.mathematics_error
+import std.cas.conditions
 import std.cas.raw.integral_transforms
 
-func laplace(value expr, time_variable text, frequency_variable text) -> (expr, array<expr>, array<expr>) {
+func evaluate_transform(value num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
+    match integral_transforms.evaluate_transform(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func laplace(value num, time_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.laplace(value, time_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func laplace(value expr, time_variable expr, frequency_variable expr) -> (expr, array<expr>, array<expr>) {
+func laplace(value num, time_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.laplace(value, time_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_laplace(value expr, frequency_variable text, time_variable text) -> (expr, array<expr>, array<expr>) {
+func inverse_laplace(value num, frequency_variable text, time_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.inverse_laplace(value, frequency_variable, time_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_laplace(value expr, frequency_variable expr, time_variable expr) -> (expr, array<expr>, array<expr>) {
+func inverse_laplace(value num, frequency_variable num, time_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.inverse_laplace(value, frequency_variable, time_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func fourier(value expr, time_variable text, frequency_variable text) -> (expr, array<expr>, array<expr>) {
+func fourier(value num, time_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.fourier(value, time_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func fourier(value expr, time_variable expr, frequency_variable expr) -> (expr, array<expr>, array<expr>) {
+func fourier(value num, time_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.fourier(value, time_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_fourier(value expr, frequency_variable text, time_variable text) -> (expr, array<expr>, array<expr>) {
+func inverse_fourier(value num, frequency_variable text, time_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.inverse_fourier(value, frequency_variable, time_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func inverse_fourier(value expr, frequency_variable expr, time_variable expr) -> (expr, array<expr>, array<expr>) {
+func inverse_fourier(value num, frequency_variable num, time_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.inverse_fourier(value, frequency_variable, time_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func z(value expr, index_variable text, frequency_variable text) -> (expr, array<expr>, array<expr>) {
+func z(value num, index_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.z(value, index_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func z(value expr, index_variable expr, frequency_variable expr) -> (expr, array<expr>, array<expr>) {
+func z(value num, index_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.z(value, index_variable, frequency_variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convolve(lhs expr, rhs expr, variable text) -> (expr, array<expr>, array<expr>) {
+func convolve(lhs num, rhs num, variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.convolve(lhs, rhs, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func convolve(lhs expr, rhs expr, variable expr) -> (expr, array<expr>, array<expr>) {
+func convolve(lhs num, rhs num, variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
     match integral_transforms.convolve(lhs, rhs, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
+

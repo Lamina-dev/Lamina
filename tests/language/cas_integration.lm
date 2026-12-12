@@ -1,40 +1,59 @@
 import std.mathematics_error
 import std
 import std.complex
+import std.cas.conditions
+import condition_support
+
+func real_integral(result conditions.ExpressionResult, variable num) -> num {
+    match result {
+        conditions.Conditional(value, premises) => {
+            if (if premises.length != 1 { true } else { false })
+                or not condition_support.contains(premises, conditions.Condition(variable, "Real", true)) {
+                raise("missing primitive coordinate domain")
+            }
+            value
+        },
+        _ => raise("expected conditional primitive")
+    }
+}
 
 sym x
 
 let parsed = std.cas.parse("x^2 + 2*x + 1")
-let integral = std.cas.integrate(x, "x")
-let limit = std.cas.limit((x^2 - 1) / (x - 1), "x", 1 as expr, "")
-let series = std.cas.series(std.cas.cosine(x), "x", 0 as expr, 6)
+let integral = real_integral(std.cas.integrate(x, "x"), x)
+let limit = match std.cas.limit((x^2 - 1) / (x - 1), "x", 1 as num, "") {
+    std.cas.raw.Limit(conditions.Value(value)) => value,
+    _ => raise("expected a finite unconditional limit")
+}
+let series = std.cas.series(std.cas.cosine(x), "x", 0 as num, 6)
 let trig = std.cas.sine(std.cas.pi() / 2)
-let complex_value = std.cas.evaluate_complex(1 + 2 * I)
-let decimal = std.cas.parse("approx(0.1)")
-let decimal_integral = std.cas.integrate(decimal * x, "x")
-let decimal_cancelled = std.cas.parse("approx(0.1)+approx(0.2)-approx(0.3)")
+let complex_value = std.cas.evaluate_complex(1 + 2 * I, 30)
+let decimal = std.approximate(1/10, 15)
+let decimal_integral = real_integral(std.cas.integrate(decimal * x, "x"), x)
+let decimal_cancelled = decimal + std.approximate(1/5, 15) - std.approximate(3/10, 15)
 
 std.printf("%d|%d|%d|%d|",
-    std.cas.equivalent(parsed, x^2 + 2*x + 1)
-        and std.cas.equivalent(decimal_cancelled, 0 as expr)
-        and std.cas.equivalent(decimal, std.cas.parse("1/10")),
-    std.cas.equivalent(std.cas.differentiate(integral, "x"), x)
-        and std.cas.equivalent(decimal_integral, x^2/20)
-        and std.cas.evaluate_real(std.cas.substitute(decimal_integral, x => 2))
-            == std.cas.evaluate_real(std.cas.parse("1/5")),
-    std.cas.equivalent(limit, 2 as expr),
-    std.cas.equivalent(series, 1 - x^2/2 + x^4/24 - x^6/720))
+    std.cas.equivalent(parsed, x^2 + 2*x + 1) == std.cas.Equivalent
+        and std.cas.equivalent(decimal_cancelled, 0 as num) == std.cas.Equivalent
+        and not std.cas.same_structure(decimal_cancelled, 0)
+        and std.cas.equivalent(decimal, std.cas.parse("1/10")) == std.cas.Equivalent,
+    std.cas.equivalent(std.cas.differentiate(integral, "x"), x) == std.cas.Equivalent
+        and not std.cas.same_structure(decimal_integral, x^2/20)
+        and (if std.cas.evaluate_real(std.cas.substitute(decimal_integral, x => (2 as num)), 30)
+            == std.cas.evaluate_real(std.cas.parse("1/5"), 30) { true } else { false }),
+    std.cas.equivalent(limit, 2 as num) == std.cas.Equivalent,
+    std.cas.equivalent(series, 1 - x^2/2 + x^4/24 - x^6/720) == std.cas.Equivalent)
 
 {
-    let value = std.cas.evaluate_real(trig)
+    let value = std.cas.evaluate_real(trig, 30)
     std.printf("%.1f|", value)
 }
 
-std.printf("%.1f,%.1f|", std.complex.real_part(complex_value),
-    std.complex.imaginary_part(complex_value))
+std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(complex_value), 15),
+    std.approximate(std.complex.imaginary_part(complex_value), 15))
 
 {
-    let value = std.cas.equivalent(parsed, (x + 1)^2)
+    let value = std.cas.equivalent(parsed, (x + 1)^2) == std.cas.Equivalent
     std.printf("%d|", value)
 }
 
