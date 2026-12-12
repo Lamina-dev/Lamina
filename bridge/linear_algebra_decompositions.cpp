@@ -7,6 +7,13 @@ namespace la = lmcas::linear_algebra;
 namespace decomposition = lmcas::decomposition;
 namespace transport = lmx::bridge::linear_algebra;
 
+static void append_status(std::vector<Value>& fields, std::size_t iterations,
+                          std::uint32_t status, const char* operation) {
+    auto& context = math_context();
+    fields.emplace_back(kernel_take(lmcas::integer(transport::count(iterations, operation), context), operation));
+    fields.emplace_back(kernel_take(lmcas::integer(status, context), operation));
+}
+
 extern "C" LM_API LmValue* lmx_kernel_linear_algebra_lower_upper_factorization(const LmValue* value) noexcept {
     const char* operation = __func__;
     return abi_result_call(operation, [&] {
@@ -80,8 +87,7 @@ extern "C" LM_API LmValue* lmx_kernel_linalg_numeric_eigendecomposition(
         fields.reserve(result.vectors ? 4 : 3);
         fields.emplace_back(std::move(result.values));
         if (result.vectors) fields.emplace_back(std::move(*result.vectors));
-        fields.emplace_back(transport::count(result.iterations, operation));
-        fields.emplace_back(static_cast<LmInt>(result.numeric_status));
+        append_status(fields, result.iterations, result.numeric_status, operation);
         return result_ok(new AdtObj(adt_type::EigenResult, result.vectors ? "EigenResult" : "Eigenvalues",
             std::move(fields)), ValueKind::Obj);
     });
@@ -98,8 +104,7 @@ extern "C" LM_API LmValue* lmx_kernel_linalg_numeric_singular_value_decompositio
         fields.emplace_back(std::move(result.left));
         fields.emplace_back(std::move(result.singular_values));
         fields.emplace_back(std::move(result.right_transpose));
-        fields.emplace_back(transport::count(result.iterations, operation));
-        fields.emplace_back(static_cast<LmInt>(result.numeric_status));
+        append_status(fields, result.iterations, result.numeric_status, operation);
         return result_ok(new AdtObj(adt_type::SvdResult, "SvdResult", std::move(fields)), ValueKind::Obj);
     });
 }
