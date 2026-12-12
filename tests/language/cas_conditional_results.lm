@@ -1,0 +1,165 @@
+import std
+import std.cas.assumptions
+import std.cas.calculus
+import std.cas.complex_analysis
+import std.cas.conditions
+import std.cas.geometry
+import std.cas.symbolic_matrix
+import std.cas.raw
+import std.mathematics_error
+import std.linalg
+import condition_support
+
+func context_from(premises array<conditions.Condition>) -> assumptions {
+    var domain = assumptions.empty()
+    var index = 0
+    loop premises.length {
+        domain = assumptions.with_condition(domain, premises[index])
+        index = index + 1
+    }
+    domain
+}
+
+sym x, a, z
+let f = std.cas.symbolic_function("f", 1)
+let formal = std.cas.differentiate(f(x), x)
+
+match calculus.jacobian([std.cas.parse("x/x"), f(x)], [x]) {
+    geometry.GeometryUnevaluated(value, premises) => {
+        if not condition_support.contains(premises, conditions.Condition(x, "Nonzero", true)) {
+            raise("Jacobian lost its excluded point")
+        }
+        if assumptions.query(context_from(premises), linalg.element_at(value, 0, 0) == 0,
+            "Truth") != assumptions.Proven {
+            raise("Jacobian changed the resolved component")
+        }
+        let retained = linalg.element_at(value, 1, 0)
+        if not std.cas.same_structure(retained, formal) {
+            raise("Jacobian changed the complete formal derivative")
+        }
+        if not std.cas.same_structure(std.cas.parse_serialized_expr(std.cas.serialize_expr(retained)), formal) {
+            raise("formal derivative encoding changed its binding")
+        }
+    },
+    _ => raise("expected a partially evaluated Jacobian")
+}
+
+match calculus.gradient(std.cas.parse("ln(x)"), [x]) {
+    geometry.GeometryResult(value, premises) => {
+        if premises.length == 0 { raise("logarithmic gradient lost its domain") }
+        let domain = context_from(premises)
+        if assumptions.query(domain, value[0] == 1/x, "Truth") != assumptions.Proven {
+            raise("logarithmic gradient changed its coefficient")
+        }
+    },
+    _ => raise("unresolved geometric result")
+}
+
+match symbolic_matrix.gram_schmidt([[x]], true) {
+    geometry.GeometryResult(basis, premises) => {
+        if premises.length == 0 { raise("normalized basis lost its domain") }
+        let component = basis[0][0]
+        if std.cas.evaluate_real_with(component, ["x"], [2], 30) != 1
+            or std.cas.evaluate_real_with(component, ["x"], [-2], 30) != -1 {
+            raise("normalized symbolic basis has the wrong orientation")
+        }
+    },
+    _ => raise("unresolved geometric result")
+}
+
+func check_polar(result conditions.ExpressionResult, radius num) {
+    match result {
+        conditions.Conditional(value, premises) => {
+            if not condition_support.contains(premises, conditions.Condition(radius, "Real", true)) {
+                raise("polar form lost the real radius condition")
+            }
+            if not std.cas.same_structure(value, radius) { raise("zero-angle polar form changed radius") }
+        },
+        _ => raise("expected conditional polar form")
+    }
+}
+check_polar(complex_analysis.polar_form(x, 0), x)
+
+let analytic = complex_analysis.is_analytic(1/a, z)
+if analytic.1 != assumptions.Proven { raise("constant function analyticity was not retained") }
+if not condition_support.contains(analytic.2, conditions.Condition(1/a, "Finite", true)) {
+    raise("analyticity lost its parameter premise")
+}
+
+func extend(domain assumptions, premises array<conditions.Condition>) -> assumptions {
+    var result = domain
+    var index = 0
+    loop premises.length {
+        result = assumptions.with_condition(result, premises[index])
+        index = index + 1
+    }
+    result
+}
+
+func check_derivative(result conditions.ExpressionResult, expected num, domain assumptions) {
+    var actual num = 0
+    var proof_domain = domain
+    match result {
+        conditions.Value(value) => { actual = value },
+        conditions.Conditional(value, premises) => {
+            actual = value
+            proof_domain = extend(domain, premises)
+        },
+        conditions.Unevaluated(_, _) => raise("real primitive derivative remains unevaluated")
+    }
+    match std.cas.equivalence_proof(proof_domain, actual, expected) {
+        raw.Proof(verdict, premises) => {
+            if verdict != std.cas.Equivalent { raise("real primitive derivative differs from integrand") }
+            var index = 0
+            loop premises.length {
+                if assumptions.query(proof_domain, premises[index]) != assumptions.Proven {
+                    raise("derivative proof added an unresolved premise")
+                }
+                index = index + 1
+            }
+        }
+    }
+}
+
+func check_real_primitive(result conditions.ExpressionResult, expected num, domain assumptions) {
+    match result {
+        conditions.Conditional(value, premises) => {
+            let extended = extend(domain, premises)
+            if assumptions.query(extended, 16-x^4, "Nonzero") != assumptions.Proven {
+                raise("I25 primitive lost its poles")
+            }
+            check_derivative(std.cas.differentiate(extended, value, "x"), expected, extended)
+            check_derivative(std.cas.differentiate(extended, value, x), expected, extended)
+        },
+        _ => raise("expected conditional I25 primitive")
+    }
+}
+
+let real_domain = assumptions.with_domain(assumptions.empty(), "x", "Real")
+let snapshot = assumptions.serialize(real_domain)
+let integrand = std.cas.parse("1/(16-x^4)")
+check_real_primitive(std.cas.integrate(real_domain, integrand, "x"), integrand, real_domain)
+check_real_primitive(std.cas.integrate(real_domain, integrand, x), integrand, real_domain)
+if assumptions.serialize(real_domain) != snapshot { raise("calculus changed caller assumptions") }
+
+let empty = assumptions.empty()
+match raw.differentiate(empty, std.cas.parse("abs(x)"), x) {
+    Result.Err(error) => {
+        if mathematics_error.code(error) != mathematics_error.DomainError {
+            raise("empty-context absolute derivative changed its domain error")
+        }
+    },
+    Result.Ok(_) => raise("empty context changed complex differentiation")
+}
+match std.cas.integrate(real_domain, std.cas.parse("1/x+sin(x^3)"), x) {
+    conditions.Unevaluated(value, premises) => {
+        if not condition_support.contains(premises,
+            conditions.Condition(x, "Nonzero", true)) {
+            raise("retained primitive lost its denominator premise")
+        }
+        if not std.cas.same_structure(value, std.cas.parse_serialized_expr(std.cas.serialize_expr(value))) {
+            raise("retained primitive changed during transport")
+        }
+    },
+    _ => raise("expected retained primitive")
+}

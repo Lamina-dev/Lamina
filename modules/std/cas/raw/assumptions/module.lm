@@ -1,18 +1,23 @@
 import std.mathematics_error
+import std.cas.conditions
 
 type Truth = Proven | Disproven | Undetermined
 
 static "liblamina"
 
-func empty() -> assumptions = "lmx_cas_assumptions_empty"
-func push(value assumptions) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_push"
-func pop(value assumptions) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_pop"
-func with_domain(value assumptions, symbol text, domain text) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_with_domain"
-func with_sign(value assumptions, symbol text, sign text) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_with_sign"
-func with_relation(value assumptions, relation expr) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_with_relation"
-func with_conditional(value assumptions, condition expr, conclusion expr) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_with_conditional"
-func query(value assumptions, expression expr, property text) -> Result<Truth, mathematics_error.MathError> = "lmx_cas_assumptions_query"
-func query_periodic(value assumptions, expression expr, variable text) -> Result<Truth, mathematics_error.MathError> = "lmx_cas_assumptions_query_periodic"
-func period(value assumptions, expression expr, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_assumptions_period"
-func serialize(value assumptions) -> text = "lmx_cas_assumptions_serialize"
-func parse(source text) -> Result<assumptions, mathematics_error.MathError> = "lmx_cas_assumptions_parse"
+func empty() -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_empty"
+func push(value assumptions) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_push"
+func pop(value assumptions) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_pop"
+func with_domain(value assumptions, symbol text, domain text) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_with_domain"
+func with_sign(value assumptions, symbol text, sign text) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_with_sign"
+func with_relation(value assumptions, relation num) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_with_relation"
+func with_conditional(value assumptions, condition num, conclusion num) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_with_conditional"
+func query(value assumptions, expression num, property text) -> Result<Truth, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_query"
+func query(value assumptions, expression matrix<num>, property text) -> Result<Truth, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_query"
+func query_periodic(value assumptions, expression num, variable text) -> Result<Truth, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_query_periodic"
+func period(value assumptions, expression num, variable text) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_period"
+func serialize(value assumptions) -> Result<text, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_serialize"
+func parse(source text) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_parse"
+func with_condition(value assumptions, condition conditions.Condition) -> Result<assumptions, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_with_condition"
+func query(value assumptions, condition conditions.Condition) -> Result<Truth, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_query_condition"
+func facts(value assumptions) -> Result<array<conditions.Condition>, mathematics_error.MathError> = "lmx_kernel_cas_assumptions_facts"

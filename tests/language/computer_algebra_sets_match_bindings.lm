@@ -4,17 +4,17 @@ import std
 sym x, y
 sym fallback
 
-let one = 1 as expr
-let two = 2 as expr
-let three = 3 as expr
+let one = 1 as num
+let two = 2 as num
+let three = 3 as num
 
-std.printf("%s|", std.cas.to_text(std.cas.substitute_named(
-    std.cas.parse("x + 1"), "x", two)))
-std.printf("%s|", std.cas.to_text(std.cas.substitute_many(
-    std.cas.parse("x + y"), ["x", "y"], [two, three])))
+std.printf("%d|", (std.cas.substitute_named(
+    std.cas.parse("x + 1"), "x", two) === three) == std.cas.Equivalent)
+std.printf("%d|", (std.cas.substitute_many(
+    std.cas.parse("x + y"), ["x", "y"], [two, three]) === 5) == std.cas.Equivalent)
 
 {
-    let value = std.cas.evaluate_real_with(std.cas.parse("x^2 + y"), ["x", "y"], [3, 4])
+    let value = std.cas.evaluate_real_with(std.cas.parse("x^2 + y"), ["x", "y"], [3, 4], 30)
     std.printf("%.1f|", value)
 }
 
@@ -28,8 +28,8 @@ std.printf("%s|", std.cas.to_text(std.cas.substitute_many(
 }
 {
     let values = std.cas.set_union([x, y], [y, one])
-    std.printf("%s,%s,%s|", std.cas.to_text(values[0]),
-        std.cas.to_text(values[1]), std.cas.to_text(values[2]))
+    std.printf("%d|", std.cas.set_subset(values, [one, x, y])
+        and std.cas.set_subset([one, x, y], values))
 }
 
 {
@@ -46,12 +46,20 @@ std.printf("%s|", std.cas.to_text(std.cas.substitute_many(
 }
 
 {
-    let bindings = std.cas.match_bindings(std.cas.parse("A^2"),
-                             std.cas.parse("x^2"), ["A"])
-let value = std.cas.table_expr(bindings, "A")
-    std.printf("%lld,%d,%s|", std.cas.table_size(bindings),
-            std.cas.table_has(bindings, "A"), std.cas.to_text(value))
+    sym A
+    let bindings = match std.cas.match_expr(x^2, A^2, {A}) {
+        null => raise("expected pattern match"),
+        captures => captures
+    }
+    let value = bindings["A"]
+    std.printf("%lld,%d,%d|", std.cas.table_size(bindings),
+        std.cas.table_has(bindings, "A"), std.cas.same_structure(value, x))
+}
+if std.cas.match_expr(x, std.cas.parse("sin(A)"), {std.cas.symbol("A")}) != null {
+    raise("mismatched expression returned bindings")
 }
 
-std.printf("%s|%s", std.cas.to_text(std.cas.finite_set([one, two])),
-    std.cas.to_text(std.cas.interval(one, two, true, false)))
+let finite = std.cas.finite_set([one, two])
+std.printf("%d|%d", std.cas.same_structure(finite, {one, two}),
+    std.cas.same_structure(std.cas.interval(one, two, true, false),
+        std.cas.parse_interval("interval(1,2,1,0)")))

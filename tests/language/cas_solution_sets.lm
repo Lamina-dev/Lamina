@@ -1,20 +1,23 @@
 import std
 import std.cas.raw
 import std.mathematics_error
+import std.cas.assumptions
+import std.cas.conditions
+import condition_support
 
-sym x
+sym x, a
 
 func two_roots(solution raw.SolutionSet) -> bool {
     match solution {
-        raw.Finite(values) => match values[0] {
+        raw.Finite(values, premises) => match values[0] {
             raw.FiniteSolution(first, first_order, _) => match values[1] {
                 raw.FiniteSolution(second, second_order, _) =>
-                    first_order == 1 and second_order == 1
-                    and not std.cas.equivalent(first, second)
-                    and ((std.cas.equivalent(first, -1 as expr)
-                        and std.cas.equivalent(second, 1 as expr))
-                        or (std.cas.equivalent(first, 1 as expr)
-                            and std.cas.equivalent(second, -1 as expr)))
+                    (if values.length == 2 and premises.length == 0 and first_order == 1 and second_order == 1 { true } else { false })
+                    and std.cas.equivalent(first, second) == std.cas.Different
+                    and ((std.cas.equivalent(first, -1 as num) == std.cas.Equivalent
+                        and std.cas.equivalent(second, 1 as num) == std.cas.Equivalent)
+                        or (std.cas.equivalent(first, 1 as num) == std.cas.Equivalent
+                            and std.cas.equivalent(second, -1 as num) == std.cas.Equivalent))
             }
         },
         _ => false
@@ -23,9 +26,10 @@ func two_roots(solution raw.SolutionSet) -> bool {
 
 func repeated(solution raw.SolutionSet) -> bool {
     match solution {
-        raw.Finite(values) => match values[0] {
+        raw.Finite(values, premises) => match values[0] {
             raw.FiniteSolution(value, multiplicity, _) =>
-                multiplicity == 2 and std.cas.equivalent(value, 1 as expr)
+                (if values.length == 1 and premises.length == 0 and multiplicity == 2 { true } else { false })
+                    and std.cas.equivalent(value, 1 as num) == std.cas.Equivalent
         },
         _ => false
     }
@@ -33,19 +37,20 @@ func repeated(solution raw.SolutionSet) -> bool {
 
 func universal(solution raw.SolutionSet) -> bool {
     match solution {
-        raw.Universal => true,
+        raw.Universal(domain, premises) => (if premises.length == 0 { true } else { false })
+            and std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")")),
         _ => false
     }
 }
 
 func empty(solution raw.SolutionSet) -> bool {
     match solution {
-        raw.Empty => true,
+        raw.Empty(premises) => if premises.length == 0 { true } else { false },
         _ => false
     }
 }
 
-let zero expr = 0
+let zero num = 0
 std.printf("%d|%d|%d|%d|",
     two_roots(std.cas.solve_set(x^2 - 1 == 0, "x")),
     two_roots(std.cas.solve_set(x^2 - 1 == 0, x)),
@@ -61,7 +66,7 @@ match raw.roots_set(zero*x - 1, "x") {
     Result.Err(_) => std.printf("0|")
 }
 let old_roots = std.cas.set_to_array(std.cas.solve(x^2 == 1, "x"))
-let expected = [-1 as expr, 1 as expr]
+let expected = [-1 as num, 1 as num]
 std.printf("%d|", std.cas.set_subset(old_roots, expected)
     and std.cas.set_subset(expected, old_roots))
 match raw.roots(zero*x, "x") {
@@ -70,4 +75,87 @@ match raw.roots(zero*x, "x") {
         mathematics_error.Inconclusive => std.printf("1"),
         _ => std.printf("0")
     }
+}
+
+let complex_exponential = std.cas.exponential(x) == -1
+match std.cas.solve_set(complex_exponential, x) {
+    raw.Conditional(preimage) => match preimage {
+        raw.ConditionSet(variable, domain, predicate, _) => {
+            if not std.cas.same_structure(variable, x)
+                or not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")"))
+                or not std.cas.same_structure(predicate, complex_exponential) {
+                raise("complex exponential request was not retained")
+            }
+        }
+    },
+    _ => raise("complex exponential solutions were lost")
+}
+let unresolved_projection = match raw.solve(complex_exponential, x) {
+    Result.Err(error) => match mathematics_error.code(error) {
+        mathematics_error.Inconclusive => true,
+        _ => false
+    },
+    _ => false
+}
+if not unresolved_projection { raise("complex exponential finite projection must remain Inconclusive") }
+
+let guard = conditions.Condition(a, "Nonzero", true)
+match std.cas.roots_set(std.cas.parse("(a/a)*x-1"), x) {
+    raw.Finite(values, premises) => match values[0] {
+        raw.FiniteSolution(root, order, _) => {
+            if values.length != 1 or order != 1 or not std.cas.same_structure(root, 1 as num)
+                or not condition_support.contains(premises, guard) { raise("lost guarded polynomial root") }
+        }
+    },
+    _ => raise("expected finite conditional roots")
+}
+match std.cas.roots_set(std.cas.parse("(a/a-1)*x"), "x") {
+    raw.Universal(domain, premises) => {
+        if not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")"))
+            or not condition_support.contains(premises, guard) { raise("lost identity condition") }
+    },
+    _ => raise("expected conditional identity")
+}
+match std.cas.roots_set(std.cas.parse("a/a"), x) {
+    raw.Empty(premises) => {
+        if not condition_support.contains(premises, guard) { raise("lost empty-set condition") }
+    },
+    _ => raise("expected conditional empty set")
+}
+
+let reals = assumptions.with_domain(assumptions.empty(), "x", "Real")
+match std.cas.solve_set(reals, std.cas.parse("abs(x)") == x, x) {
+    raw.Interval(region, premises) => {
+        if premises.length != 0 or not std.cas.same_structure(region,
+            std.cas.parse_set("interval_union(interval(0,infinity(1),1,0))")) {
+            raise("expected the closed nonnegative half-line")
+        }
+    },
+    _ => raise("real interval solution was lost")
+}
+match std.cas.solve_set(reals, std.cas.parse("sin(x)") == 0, "x") {
+    raw.Parametric(families) => match families[0] {
+        raw.ParametricSolution(value, parameters, premises) => {
+            if families.length != 1 or parameters.length != 1 or premises.length != 0 {
+                raise("expected a single integer family")
+            }
+            let k = parameters[0]
+            let sample = std.cas.substitute(value, k => 1)
+            if std.cas.equivalent(sample, std.cas.parse("acos(-1)")) != std.cas.Equivalent {
+                raise("incorrect sine period")
+            }
+        }
+    },
+    _ => raise("sine family was lost")
+}
+match std.cas.solve_set(reals, std.cas.exponential(x) == a, x) {
+    raw.Finite(values, _) => match values[0] {
+        raw.FiniteSolution(value, _, premises) => {
+            if values.length != 1 or not condition_support.contains(premises, conditions.Condition(a, "Positive", true))
+                or not std.cas.same_structure(value, std.cas.parse("ln(a)")) {
+                raise("exponential inversion lost its domain")
+            }
+        }
+    },
+    _ => raise("expected a guarded logarithm")
 }

@@ -1,64 +1,86 @@
 import std.mathematics_error
 import std.cas.raw.algebra
+import std.cas.conditions
 
-func factor(value expr) -> expr {
+func factor(value num) -> conditions.ExpressionResult {
     match algebra.factor(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func cancel(value expr) -> expr {
+func cancel(value num) -> conditions.ExpressionResult {
     match algebra.cancel(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func simplify_trigonometric(value expr) -> expr {
+func simplify_trigonometric(value num) -> conditions.ExpressionResult {
     match algebra.simplify_trigonometric(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func factor_multivariate(value expr) -> expr {
-    match algebra.factor_multivariate(value) {
+func factor_multivariate(value num, variables array<num>) -> algebra.MultivariateFactorization {
+    match algebra.factor_multivariate(value, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func multivariate_greatest_common_divisor(lhs expr, rhs expr) -> expr {
-    match algebra.multivariate_greatest_common_divisor(lhs, rhs) {
+func multivariate_greatest_common_divisor(lhs num, rhs num, variables array<num>) -> num {
+    match algebra.multivariate_greatest_common_divisor(lhs, rhs, variables) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func factor_transcendental(value expr, variable text) -> set<expr> {
+func factor_transcendental(value num, variable text) -> algebra.TranscendentalFactorization {
     match algebra.factor_transcendental(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func factor_transcendental(value expr, variable expr) -> set<expr> {
+func factor_transcendental(value num, variable num) -> algebra.TranscendentalFactorization {
     match algebra.factor_transcendental(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func polynomial_greatest_common_divisor(lhs expr, rhs expr) -> expr {
+func polynomial_greatest_common_divisor(lhs num, rhs num) -> conditions.ExpressionResult {
     match algebra.polynomial_greatest_common_divisor(lhs, rhs) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func polynomial_resultant(lhs expr, rhs expr, variable text) -> expr {
+func polynomial_resultant(lhs num, rhs num, variable text) -> conditions.ExpressionResult {
     match algebra.polynomial_resultant(lhs, rhs, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func polynomial_resultant(lhs num, rhs num, variable num) -> conditions.ExpressionResult {
+    match algebra.polynomial_resultant(lhs, rhs, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func polynomial_coefficients(value num, variable text) -> algebra.PolynomialCoefficients {
+    match algebra.polynomial_coefficients(value, variable) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func polynomial_coefficients(value num, variable num) -> algebra.PolynomialCoefficients {
+    match algebra.polynomial_coefficients(value, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }

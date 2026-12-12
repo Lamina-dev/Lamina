@@ -1,29 +1,48 @@
+import std.cas.conditions
 import std.mathematics_error
 
-type ParametricCase = ParametricCase(expr, array<table>)
-type ParametricPiecewise = ParametricPiecewise(array<ParametricCase>)
+type ParametricCase = ParametricCase(array<conditions.Condition>, array<table>)
+type ParametricPiecewise = ParametricPiecewise(array<ParametricCase>) | ParametricUnsolved
+type PolynomialSystemSolutions =
+    PolynomialSystemSolutions(set<num>, array<table>, array<conditions.Condition>, array<ParametricCase>)
+    | PolynomialSystemUnsolved
+type IntervalCase = IntervalCase(set<num>, array<conditions.Condition>)
+type InequalitySolutions = Intervals(array<IntervalCase>) | InequalityUnsolved
 
 static "liblamina"
 
-func with_assumptions(context assumptions, equation expr, variable text) -> Result<array<expr>, mathematics_error.MathError> = "lmx_cas_solve_with_assumptions"
-func system(equations array<expr>, variables array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_system_by_names"
-func system(equations array<expr>, variables array<expr>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_system_by_symbols"
-func polynomial_system(equations array<expr>, variables array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_polynomial_system_by_names"
-func polynomial_system(equations array<expr>, variables array<expr>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_polynomial_system_by_symbols"
-func parametric_system(equations array<expr>, unknowns array<text>, parameters array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_parametric_system_by_names"
-func parametric_system(equations array<expr>, unknowns array<expr>, parameters array<expr>) -> Result<array<table>, mathematics_error.MathError> = "lmx_cas_parametric_system_by_symbols"
-func parametric_piecewise(equations array<expr>, unknowns array<text>, parameters array<text>) -> Result<ParametricPiecewise, mathematics_error.MathError> = "lmx_cas_parametric_piecewise_by_names"
-func parametric_piecewise(equations array<expr>, unknowns array<expr>, parameters array<expr>) -> Result<ParametricPiecewise, mathematics_error.MathError> = "lmx_cas_parametric_piecewise_by_symbols"
-func groebner_basis(polynomials array<expr>, variables array<text>) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_groebner_basis_by_names"
-func groebner_basis(polynomials array<expr>, variables array<expr>) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_groebner_basis_by_symbols"
-func reduced_groebner_basis(polynomials array<expr>, variables array<text>) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_reduced_groebner_basis_by_names"
-func reduced_groebner_basis(polynomials array<expr>, variables array<expr>) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_reduced_groebner_basis_by_symbols"
-func ideal_membership(polynomial expr, basis array<expr>, variables array<text>) -> Result<bool, mathematics_error.MathError> = "lmx_cas_ideal_membership_by_names"
-func ideal_membership(polynomial expr, basis array<expr>, variables array<expr>) -> Result<bool, mathematics_error.MathError> = "lmx_cas_ideal_membership_by_symbols"
-func elimination_ideal(basis array<expr>, variables array<text>, count int) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_elimination_ideal_by_names"
-func elimination_ideal(basis array<expr>, variables array<expr>, count int) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_elimination_ideal_by_symbols"
-func inequalities(expressions array<expr>, relations array<text>, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_inequalities_by_name"
-func inequalities(expressions array<expr>, relations array<text>, variable expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_inequalities_by_symbol"
-func rational_inequality(numerator expr, denominator expr, relation text, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_rational_inequality_by_name"
-func rational_inequality(numerator expr, denominator expr, relation text, variable expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_rational_inequality_by_symbol"
-func inequality(expression expr, relation text, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_inequality"
+func with_assumptions(context assumptions, equation num, variable text) -> Result<array<num>, mathematics_error.MathError> = "lmx_kernel_cas_solve_with_assumptions"
+func system(equations array<num>, variables array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_system_by_names"
+func system(equations array<num>, variables array<num>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_system_by_symbols"
+func polynomial_system(equations array<num>, variables array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_system_by_names"
+func polynomial_system(equations array<num>, variables array<num>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_system_by_symbols"
+func polynomial_system_result(equations array<num>, variables array<text>, domain text) -> Result<PolynomialSystemSolutions, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_system_result_by_names"
+func polynomial_system_result(equations array<num>, variables array<num>, domain text) -> Result<PolynomialSystemSolutions, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_system_result_by_symbols"
+func parametric_system(equations array<num>, unknowns array<text>, parameters array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_parametric_system_by_names"
+func parametric_system(equations array<num>, unknowns array<num>, parameters array<num>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_parametric_system_by_symbols"
+func parametric_system(context assumptions, equations array<num>, unknowns array<text>, parameters array<text>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_parametric_system_with_assumptions_by_names"
+func parametric_system(context assumptions, equations array<num>, unknowns array<num>, parameters array<num>) -> Result<array<table>, mathematics_error.MathError> = "lmx_kernel_cas_parametric_system_with_assumptions_by_symbols"
+func parametric_piecewise(equations array<num>, unknowns array<text>, parameters array<text>) -> Result<ParametricPiecewise, mathematics_error.MathError> = "lmx_kernel_cas_parametric_piecewise_by_names"
+func parametric_piecewise(equations array<num>, unknowns array<num>, parameters array<num>) -> Result<ParametricPiecewise, mathematics_error.MathError> = "lmx_kernel_cas_parametric_piecewise_by_symbols"
+func groebner_basis(polynomials array<num>, variables array<text>) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_groebner_basis_by_names"
+func groebner_basis(polynomials array<num>, variables array<num>) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_groebner_basis_by_symbols"
+func reduced_groebner_basis(polynomials array<num>, variables array<text>) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_reduced_groebner_basis_by_names"
+func reduced_groebner_basis(polynomials array<num>, variables array<num>) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_reduced_groebner_basis_by_symbols"
+func ideal_membership(polynomial num, basis array<num>, variables array<text>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_ideal_membership_by_names"
+func ideal_membership(polynomial num, basis array<num>, variables array<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_cas_ideal_membership_by_symbols"
+func elimination_ideal(basis array<num>, variables array<text>, count int) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_elimination_ideal_by_names"
+func elimination_ideal(basis array<num>, variables array<num>, count int) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_elimination_ideal_by_symbols"
+func inequalities(expressions array<num>, relations array<text>, variable text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_inequalities_by_name"
+func inequalities(expressions array<num>, relations array<text>, variable num) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_inequalities_by_symbol"
+func rational_inequality(numerator num, denominator num, relation text, variable text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_rational_inequality_by_name"
+func rational_inequality(numerator num, denominator num, relation text, variable num) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_rational_inequality_by_symbol"
+func inequality(expression num, relation text, variable text) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_inequality"
+func inequality(expression num, relation text, variable num) -> Result<set<num>, mathematics_error.MathError> = "lmx_kernel_cas_inequality_by_symbol"
+func inequality_result(expression num, relation text, variable text) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_inequality_result_by_name"
+func inequality_result(expression num, relation text, variable num) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_inequality_result_by_symbol"
+func inequalities_result(expressions array<num>, relations array<text>, variable text) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_inequalities_result_by_name"
+func inequalities_result(expressions array<num>, relations array<text>, variable num) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_inequalities_result_by_symbol"
+func rational_inequality_result(numerator num, denominator num, relation text, variable text) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_rational_inequality_result_by_name"
+func rational_inequality_result(numerator num, denominator num, relation text, variable num) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_rational_inequality_result_by_symbol"
+func parametric_inequality(expression num, relation text, variable text, parameters array<text>) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_parametric_inequality_by_name"
+func parametric_inequality(expression num, relation text, variable num, parameters array<num>) -> Result<InequalitySolutions, mathematics_error.MathError> = "lmx_kernel_cas_parametric_inequality_by_symbol"

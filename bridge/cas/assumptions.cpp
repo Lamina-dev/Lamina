@@ -1,248 +1,243 @@
 #include "bridge/result.hpp"
 #include "bridge/conversions.hpp"
+#include "bridge/cas/solutions.hpp"
+#include "bridge/cas/conditions.hpp"
 #include "runtime/object/assumptions.hpp"
-#include "assumption_context.hpp"
-#include "query_interface.hpp"
-#include "solver.hpp"
-#include "symbolic.hpp"
+#include <lmcas/relations.hpp>
 
 using namespace lmx::bridge;
+using lmx::runtime::AssumptionsObj;
+using lmx::runtime::MathScope;
+using lmx::runtime::math_context;
 
 namespace {
-using lmx::runtime::AssumptionsObj;
-
-std::optional<LMCAS::Domain> assumption_domain(const char* value) {
-    const std::string name = value ? value : "";
-    if (name == "complex") return LMCAS::Domain::Complex;
-    if (name == "real") return LMCAS::Domain::Real;
-    if (name == "algebraic") return LMCAS::Domain::Algebraic;
-    if (name == "rational") return LMCAS::Domain::Rational;
-    if (name == "integer") return LMCAS::Domain::Integer;
-    if (name == "natural") return LMCAS::Domain::Natural;
-    if (name == "positive_int") return LMCAS::Domain::PositiveInt;
-    return std::nullopt;
+lmcas::semantics::Property property(std::string_view name, const char* operation) {
+    const auto parsed = lmcas::semantics::property_from_name(name);
+    if (!parsed)
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "unknown assumption property"});
+    return *parsed;
+}
 }
 
-std::optional<LMCAS::Sign> assumption_sign(const char* value) {
-    const std::string name = value ? value : "";
-    if (name == "positive") return LMCAS::Sign::Positive;
-    if (name == "negative") return LMCAS::Sign::Negative;
-    if (name == "nonnegative") return LMCAS::Sign::NonNegative;
-    if (name == "nonpositive") return LMCAS::Sign::NonPositive;
-    if (name == "zero") return LMCAS::Sign::Zero;
-    if (name == "nonzero") return LMCAS::Sign::NonZero;
-    return std::nullopt;
+namespace lmx::bridge::cas {
+
+lmcas::semantics::Condition condition_argument(const LmValue* handle, const char* operation) {
+    const auto* object = checked_object<AdtObj>(handle);
+    const auto& type = object->type_name();
+    const auto& constructor = object->constructor();
+    const auto& fields = object->fields();
+    const bool scoped = constructor == "ScopedCondition";
+    if (type != adt_type::Condition ||
+        fields.size() != (scoped ? 5 : 3))
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "expected mathematical condition"});
+    auto subject = lmx::runtime::numeric_expression(fields[0]);
+    const auto shape = subject.shape();
+    if (!shape)
+        throw lmx::runtime::VmFault({MathErrorCode::Inconclusive, operation, "condition subject shape is unresolved"});
+    bool matches = false;
+    switch (shape->kind) {
+    case lmcas::ShapeKind::Scalar:
+        matches = constructor == "Condition" || scoped;
+        break;
+    case lmcas::ShapeKind::Proposition:
+        matches = constructor == "Condition";
+        break;
+    case lmcas::ShapeKind::Vector:
+        matches = constructor == "VectorCondition";
+        break;
+    case lmcas::ShapeKind::Matrix:
+        matches = constructor == "MatrixCondition";
+        break;
+    case lmcas::ShapeKind::Set:
+        matches = constructor == (subject.kind() == lmcas::ExpressionKind::Interval
+            ? "IntervalCondition" : "SetCondition");
+        break;
+    case lmcas::ShapeKind::Tensor:
+        matches = constructor == "TensorCondition";
+        break;
+    }
+    if (!matches || fields[1].kind != ValueKind::Obj || !fields[1].obj ||
+        fields[1].obj->get_kind() != lmx::runtime::ObjectKind::String ||
+        fields[2].kind != ValueKind::Bool)
+        throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "invalid mathematical condition fields"});
+    const auto* name = static_cast<const StringObj*>(fields[1].obj);
+    lmcas::semantics::Condition result{
+        std::move(subject), property(name->value(), operation), fields[2].bool_val};
+    if (scoped)
+        result.scope = lmcas::semantics::FunctionalScope{
+            lmx::runtime::numeric_expression(fields[3]), lmx::runtime::numeric_expression(fields[4])};
+    return result;
+}
 }
 
-AdtObj* assumptions_result(AssumptionsObj* value) {
-    return result_ok(value, ValueKind::Assumptions);
+namespace {
+
+AdtObj* truth_result(lmcas::semantics::Proof proof, const char* operation) {
+    const auto verdict = lmx::runtime::numeric_verdict(proof, operation);
+    return result_ok(truth_value(verdict));
 }
 
-AdtObj* truth_result(const LMCAS::Tribool value) {
-    const char* constructor = value == LMCAS::Tribool::True
-        ? "Proven" : value == LMCAS::Tribool::False
-            ? "Disproven" : "Undetermined";
-    return result_ok(
-        new AdtObj("Truth", constructor, {}), ValueKind::Obj);
-}
-
-template <typename Result>
-AdtObj* checked_truth(const Result& result) {
-    if (!result) return result_error(result.error());
-    return truth_result(result.value());
-}
-
-bool assumption_expr(
-    ExprObj* expression, LMCAS::ExprPtr& output, std::string& error) {
-    const auto* checked = checked_expr(expression, error);
-    if (!checked) return false;
-    output = *checked;
-    return true;
-}
-
-}
-
-extern "C" LM_API AssumptionsObj* lmx_cas_assumptions_empty() noexcept try {
-    ensure_lmmc_runtime();
-    return new AssumptionsObj();
-} catch (...) {
-    return nullptr;
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_push(AssumptionsObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.push: null context");
+AdtObj* extend(const AssumptionsObj* value, lmcas::semantics::Condition fact,
+    const char* operation) {
     auto result = adopt_object(value->copy());
-    result->context().push();
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
+    auto snapshot = value->snapshot();
+    if (!snapshot) snapshot = kernel_take(lmcas::Assumptions::empty(math_context()), operation);
+    result->replace(kernel_take(snapshot->with_facts({std::move(fact)}, math_context()), operation));
+    return result_ok(result.release(), ValueKind::Assumptions);
 }
-extern "C" LM_API AdtObj* lmx_cas_assumptions_pop(AssumptionsObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.pop: null context");
-    auto result = adopt_object(value->copy());
-    auto popped = result->context().pop();
-    if (!popped) return result_error(popped.error());
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_with_domain(
-    AssumptionsObj* value, const char* symbol, const char* domain) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !symbol)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_domain: invalid argument");
-    const auto checked_domain = assumption_domain(domain);
-    if (!checked_domain)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_domain: unknown domain");
-    auto result = adopt_object(value->copy());
-    const auto status =
-        result->context().assume_domain_checked(symbol, *checked_domain);
-    if (!status) return result_error(status.error());
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_with_sign(
-    AssumptionsObj* value, const char* symbol, const char* sign) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !symbol)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_sign: invalid argument");
-    const auto checked_sign = assumption_sign(sign);
-    if (!checked_sign)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_sign: unknown sign");
-    auto result = adopt_object(value->copy());
-    const auto status =
-        result->context().assume_sign_checked(symbol, *checked_sign);
-    if (!status) return result_error(status.error());
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_with_relation(
-    AssumptionsObj* value, ExprObj* relation) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_relation: null context");
-    std::string error;
-    LMCAS::ExprPtr expression;
-    if (!assumption_expr(relation, expression, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    auto result = adopt_object(value->copy());
-    const auto status = result->context().assume_checked(*expression);
-    if (!status) return result_error(status.error());
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_with_conditional(
-    AssumptionsObj* value, ExprObj* condition, ExprObj* conclusion) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.with_conditional: null context");
-    std::string error;
-    LMCAS::ExprPtr checked_condition;
-    LMCAS::ExprPtr checked_conclusion;
-    if (!assumption_expr(condition, checked_condition, error) ||
-        !assumption_expr(conclusion, checked_conclusion, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    auto result = adopt_object(value->copy());
-    const auto status = result->context().assume_conditional_checked(
-        *checked_condition, *checked_conclusion);
-    if (!status) return result_error(status.error());
-    return assumptions_result(result.release());
-} catch (...) {
-    return c_abi_current_exception(__func__);
 }
 
-extern "C" LM_API AdtObj* lmx_cas_assumptions_query(
-    AssumptionsObj* value, ExprObj* expression, const char* property) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !property)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.query: invalid argument");
-    std::string error;
-    LMCAS::ExprPtr checked;
-    if (!assumption_expr(expression, checked, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const LMCAS::QueryInterface query(value->context());
-    const std::string name(property);
-    if (name == "positive") return checked_truth(query.query_positive_checked(*checked));
-    if (name == "negative") return checked_truth(query.query_negative_checked(*checked));
-    if (name == "nonnegative") return checked_truth(query.query_nonnegative_checked(*checked));
-    if (name == "real") return checked_truth(query.query_real_checked(*checked));
-    if (name == "integer") return checked_truth(query.query_integer_checked(*checked));
-    if (name == "nonzero") return checked_truth(query.query_nonzero_checked(*checked));
-    if (name == "algebraic") return checked_truth(query.query_algebraic_checked(*checked));
-    if (name == "transcendental") return checked_truth(query.query_transcendental_checked(*checked));
-    if (name == "finite") return checked_truth(query.query_finite_checked(*checked));
-    if (name == "divergent") return checked_truth(query.query_divergent_checked(*checked));
-    if (name == "positive_definite") return checked_truth(query.query_positive_definite_checked(*checked));
-    if (name == "positive_semidefinite") return checked_truth(query.query_positive_semidefinite_checked(*checked));
-    return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.query: unknown property");
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_empty() noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(new AssumptionsObj(kernel_take(lmcas::Assumptions::empty(math_context()), __func__)), ValueKind::Assumptions);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_cas_assumptions_query_periodic(
-    AssumptionsObj* value, ExprObj* expression, const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !variable)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.query_periodic: invalid argument");
-    std::string error;
-    LMCAS::ExprPtr checked;
-    if (!assumption_expr(expression, checked, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const LMCAS::QueryInterface query(value->context());
-    return checked_truth(query.query_periodic_checked(*checked, variable));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_push(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        auto result = adopt_object(checked_object<AssumptionsObj>(value)->copy());
+        result->push();
+        return result_ok(result.release(), ValueKind::Assumptions);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_cas_assumptions_period(
-    AssumptionsObj* value, ExprObj* expression, const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !variable)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "assumptions.period: invalid argument");
-    std::string error;
-    LMCAS::ExprPtr checked;
-    if (!assumption_expr(expression, checked, error))
-        return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    const LMCAS::QueryInterface query(value->context());
-    const auto result = query.get_period_checked(*checked, variable);
-    if (!result) return result_error(result.error());
-    if (!result.value())
-        return result_error(MathErrorCode::Inconclusive, __func__, "assumptions.period: undetermined");
-    return result_ok(
-        new ExprObj(std::make_shared<LMCAS::SymbolicExpr>(*result.value())),
-        ValueKind::Expr);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API StringObj* lmx_cas_assumptions_serialize(
-    AssumptionsObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return new StringObj(value ? value->context().serialize() : "");
-} catch (...) {
-    return nullptr;
-}
-extern "C" LM_API AdtObj* lmx_cas_assumptions_parse(const char* source) noexcept try {
-    ensure_lmmc_runtime();
-    const auto result =
-        LMCAS::AssumptionContext::deserialize_checked(source ? source : "");
-    if (!result) return result_error(result.error());
-    return assumptions_result(new AssumptionsObj(result.value()));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_pop(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        auto result = adopt_object(checked_object<AssumptionsObj>(value)->copy());
+        result->pop();
+        return result_ok(result.release(), ValueKind::Assumptions);
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_cas_solve_with_assumptions(
-    AssumptionsObj* assumptions, ExprObj* equation, const char* variable) noexcept try {
-    ensure_lmmc_runtime();
-    if (!assumptions || !variable)
-        return result_error(MathErrorCode::InvalidArgument, __func__, "solve.with_assumptions: invalid argument");
-    std::string error;
-    const auto* checked = checked_expr(equation, error);
-    if (!checked) return result_error(MathErrorCode::InvalidArgument, __func__, std::move(error));
-    return expr_array_result(LMCAS::solve_with_assumptions_checked(
-        *checked, variable, &assumptions->context()));
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_with_domain(const LmValue* value, const StringObj* symbol, const StringObj* domain) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        const auto selected = property(domain->value(), __func__);
+        using lmcas::semantics::Property;
+        if (selected != Property::Complex && selected != Property::Real &&
+            selected != Property::Algebraic && selected != Property::Rational &&
+            selected != Property::Integer && selected != Property::Natural &&
+            selected != Property::PositiveInteger)
+            return result_error(MathErrorCode::InvalidArgument, __func__, "unknown assumption domain");
+        auto subject = kernel_take(lmcas::symbol(symbol->value(), math_context()), __func__);
+        return extend(assumptions, {std::move(subject), selected, true}, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_with_sign(const LmValue* value, const StringObj* symbol, const StringObj* sign) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        const auto selected = property(sign->value(), __func__);
+        using lmcas::semantics::Property;
+        if (selected != Property::Positive && selected != Property::Negative &&
+            selected != Property::Nonnegative && selected != Property::Nonpositive &&
+            selected != Property::Zero && selected != Property::Nonzero)
+            return result_error(MathErrorCode::InvalidArgument, __func__, "unknown assumption sign");
+        auto subject = kernel_take(lmcas::symbol(symbol->value(), math_context()), __func__);
+        return extend(assumptions, {std::move(subject), selected, true}, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_with_relation(const LmValue* value, const LmValue* relation) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return extend(assumptions, {math_argument(relation), lmcas::semantics::Property::Truth, true}, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_with_conditional(const LmValue* value, const LmValue* condition, const LmValue* conclusion) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        auto proposition = kernel_take(lmcas::relations::logical_implies(math_argument(condition), math_argument(conclusion), math_context()), __func__);
+        return extend(assumptions, {std::move(proposition), lmcas::semantics::Property::Truth, true}, __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_query(const LmValue* value, const LmValue* expression, const StringObj* property_name) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return truth_result(kernel_take(lmcas::semantics::query(math_argument(expression),
+            property(property_name->value(), __func__), math_context()), __func__), __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_query_periodic(const LmValue* value, const LmValue* expression, const StringObj* variable) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        auto variable_value = kernel_take(lmcas::symbol(variable->value(), math_context()), __func__);
+        auto result = kernel_take(lmcas::semantics::periodicity(math_argument(expression), variable_value, math_context()), __func__);
+        return truth_result(std::move(result.proof), __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_period(const LmValue* value, const LmValue* expression, const StringObj* variable) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        auto variable_value = kernel_take(lmcas::symbol(variable->value(), math_context()), __func__);
+        auto result = kernel_take(lmcas::semantics::periodicity(math_argument(expression), variable_value, math_context()), __func__);
+        require_conditions(result.proof.conditions(), __func__);
+        return result_ok(Value(require_value(std::move(result.period), __func__)));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_serialize(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        auto snapshot = checked_object<AssumptionsObj>(value)->snapshot();
+        if (!snapshot) snapshot = kernel_take(lmcas::Assumptions::empty(math_context()), __func__);
+        return result_ok(new StringObj(kernel_take(snapshot->encode(math_context()), __func__)), ValueKind::Obj);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_parse(const StringObj* source) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(new AssumptionsObj(kernel_take(lmcas::Assumptions::decode(source->value(), math_context()), __func__)), ValueKind::Assumptions);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_solve_with_assumptions(const LmValue* value, const LmValue* equation, const StringObj* variable) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        auto symbol = kernel_take(lmcas::symbol(variable->value(), math_context()), __func__);
+        auto result = adopt_object(cas::solve(math_argument(equation), std::move(symbol), true, false, __func__));
+        if (result->constructor() == "Err") return result.release();
+        auto set = lmx::runtime::numeric_expression(*result->field(0));
+        auto values = make_owned_object<ArrayObj>();
+        for (std::size_t i = 0; i < set.child_count(); ++i)
+            values->append(Value(kernel_take(set.child(i), __func__)));
+        return result_ok(values.release(), ValueKind::Obj);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_with_condition(
+    const LmValue* value, const LmValue* condition) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return extend(assumptions, cas::condition_argument(condition, __func__), __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_query_condition(
+    const LmValue* value, const LmValue* condition) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto* assumptions = checked_object<AssumptionsObj>(value);
+        MathScope scope(math_context().budget(), math_context().numerical(), assumptions->snapshot());
+        return truth_result(kernel_take(lmcas::semantics::query(
+            cas::condition_argument(condition, __func__), math_context()), __func__), __func__);
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_cas_assumptions_facts(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        const auto& snapshot = checked_object<AssumptionsObj>(value)->snapshot();
+        return result_ok(snapshot ? conditions_value(snapshot->facts()) : conditions_value({}));
+    });
 }

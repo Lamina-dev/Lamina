@@ -2,8 +2,10 @@ import std
 import std.mathematics_error
 import std.cas.assumptions
 import std.cas.equation_solving
+import std.cas.conditions
+import condition_support
 
-func p(source text) -> expr {
+func p(source text) -> num {
     std.cas.parse(source)
 }
 
@@ -36,7 +38,7 @@ let base = assumptions.empty()
 
 {
     let context = assumptions.with_domain(base, "x", "positive_int")
-let values = equation_solving.with_assumptions(context, p("x^2-1"), "x")
+let values = equation_solving.with_assumptions(context, p("x^2-1") == 0, "x")
     std.printf("%s|", std.cas.to_text(values[0]))
 }
 
@@ -51,5 +53,139 @@ let y_value = std.cas.table_expr(solutions[0], "y")
 
 {
     let value = equation_solving.inequality(p("x^2-1"), "<", "x")
-    std.printf("%s", std.cas.to_text(value))
+    std.printf("%d", std.cas.same_structure(value,
+        std.cas.parse_set("interval_union(interval(-1,1,0,0))")))
+}
+
+sym a, y
+let nonzero = conditions.Condition(a, "Nonzero", true)
+let guarded = p("(a/a)*x-1")
+match equation_solving.inequalities_result([guarded, p("(a/a)*(x-2)/(x-2)")], [">", ">"], x) {
+    std.cas.raw.equation_solving.Intervals(cases) => match cases[0] {
+        std.cas.raw.equation_solving.IntervalCase(region, premises) => {
+            if cases.length != 1 or premises.length != 1 or not condition_support.contains(premises, nonzero)
+                or not std.cas.same_structure(region, std.cas.parse_set(
+                    "interval_union(interval(1,2,0,0),interval(2,infinity(1),0,0))")) {
+                raise("lost coefficient guard or pole in conjunction")
+            }
+        }
+    },
+    _ => raise("expected guarded conjunction")
+}
+match equation_solving.rational_inequality_result(guarded, x - 1, ">", "x") {
+    std.cas.raw.equation_solving.Intervals(cases) => match cases[0] {
+        std.cas.raw.equation_solving.IntervalCase(region, premises) => {
+            if cases.length != 1 or not condition_support.contains(premises, nonzero)
+                or not std.cas.same_structure(region, std.cas.parse_set(
+                    "interval_union(interval(infinity(-1),1,0,0),interval(1,infinity(1),0,0))")) {
+                raise("cancelled divisor must still exclude one")
+            }
+        }
+    },
+    _ => raise("expected guarded rational inequality")
+}
+match std.cas.raw.equation_solving.inequality(guarded, ">", x) {
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
+        raise("conditional inequality is not a domain failure")
+    },
+    _ => raise("projected away unresolved guard")
+}
+match equation_solving.inequality_result(p("sin(x)"), ">", "x") {
+    std.cas.raw.equation_solving.InequalityUnsolved => 0,
+    _ => raise("unsupported inequality is not empty")
+}
+match equation_solving.parametric_inequality(a*x^2, ">", x, [a]) {
+    std.cas.raw.equation_solving.Intervals(cases) => {
+        var index = 0
+        var positive = false
+        var zero = false
+        var negative = false
+        loop cases.length {
+            match cases[index] {
+                std.cas.raw.equation_solving.IntervalCase(region, premises) => {
+                    if condition_support.contains(premises, conditions.Condition(a, "Positive", true)) {
+                        positive = std.cas.same_structure(region, std.cas.parse_set(
+                            "interval_union(interval(infinity(-1),0,0,0),interval(0,infinity(1),0,0))"))
+                    } else {
+                        if not std.cas.same_structure(region, std.cas.parse_set("interval_union()")) {
+                            raise("nonpositive coefficient permits no strict positive values")
+                        }
+                        if condition_support.contains(premises, conditions.Condition(a, "Nonzero", false)) { zero = true }
+                        if condition_support.contains(premises, conditions.Condition(a, "Nonnegative", false)) { negative = true }
+                    }
+                }
+            }
+            index = index + 1
+        }
+        if cases.length != 3 or not positive or not zero or not negative { raise("missing parameter sign branch") }
+    },
+    _ => raise("expected parametric quadratic inequality")
+}
+
+match equation_solving.polynomial_system_result([x^2 == 1, x > 0], [x], "Real") {
+    std.cas.raw.equation_solving.PolynomialSystemSolutions(domain, points, premises, components) => {
+        if not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"R\")"))
+            or points.length != 1 or premises.length != 0 or components.length != 0
+            or not std.cas.same_structure(std.cas.table_expr(points[0], "x"), 1 as num) {
+            raise("real system constraint was not applied")
+        }
+    },
+    _ => raise("expected a constrained real point")
+}
+match equation_solving.polynomial_system_result([x*y - 1], ["x", "y"], "Real") {
+    std.cas.raw.equation_solving.PolynomialSystemSolutions(_, points, premises, components) => match components[0] {
+        std.cas.raw.equation_solving.ParametricCase(guards, rows) => {
+            if points.length != 0 or premises.length != 0 or components.length != 1 or rows.length != 1 {
+                raise("expected one hyperbola component")
+            }
+            let u = std.cas.table_expr(rows[0], "x")
+            let v = std.cas.table_expr(rows[0], "y")
+            let parameter = if std.cas.same_structure(u, x) { x } else { y }
+            if not std.cas.same_structure(u, x) and not std.cas.same_structure(v, y) { raise("free coordinate lost") }
+            if not condition_support.contains(guards, conditions.Condition(parameter, "Nonzero", true))
+                or std.cas.equivalent(std.cas.substitute(u*v, parameter => 2), 1 as num) != std.cas.Equivalent {
+                raise("incorrect hyperbola parametrization")
+            }
+        }
+    },
+    _ => raise("missing hyperbola")
+}
+match equation_solving.polynomial_system_result([a*x + 1], [x], "Complex") {
+    std.cas.raw.equation_solving.PolynomialSystemSolutions(_, points, premises, _) => {
+        if points.length != 1 or not condition_support.contains(premises, nonzero) {
+            raise("missing global polynomial system guard")
+        }
+    },
+    _ => raise("expected guarded linear system")
+}
+match equation_solving.parametric_piecewise([a*x + 1], [x], [a]) {
+    std.cas.raw.equation_solving.ParametricPiecewise(cases) => {
+        var index = 0
+        var impossible = false
+        var solved = false
+        loop cases.length {
+            match cases[index] {
+                std.cas.raw.equation_solving.ParametricCase(guards, rows) => {
+                    if guards.length == 0 { raise("parameter case must have a guard") }
+                    if rows.length == 0 {
+                        impossible = true
+                    } else {
+                        let root = std.cas.table_expr(rows[0], "x")
+                        solved = std.cas.equivalent(std.cas.substitute(root, a => 2), p("-1/2")) == std.cas.Equivalent
+                    }
+                }
+            }
+            index = index + 1
+        }
+        if not impossible or not solved { raise("lost degenerate or regular linear case") }
+    },
+    _ => raise("expected both parameter cases")
+}
+let selected = equation_solving.parametric_system(assumptions.with_sign(base, "a", "Nonzero"),
+    [a*x + 1], ["x"], ["a"])
+if selected.length != 1 or std.cas.equivalent(std.cas.substitute(std.cas.table_expr(selected[0], "x"),
+    a => 2), p("-1/2")) != std.cas.Equivalent { raise("nonzero parameter case was not selected") }
+match equation_solving.parametric_piecewise([x^4 + x + a], [x], [a]) {
+    std.cas.raw.equation_solving.ParametricUnsolved => 0,
+    _ => raise("unsupported parametric quartic is not an empty solution")
 }

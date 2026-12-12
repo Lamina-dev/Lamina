@@ -1,8 +1,12 @@
 import std.mathematics_error
 import std.cas.raw.assumptions
+import std.cas.conditions
 
 func empty() -> assumptions {
-    assumptions.empty()
+    match assumptions.empty() {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
 }
 
 func push(value assumptions) -> assumptions {
@@ -33,35 +37,42 @@ func with_sign(value assumptions, symbol text, sign text) -> assumptions {
     }
 }
 
-func with_relation(value assumptions, relation expr) -> assumptions {
+func with_relation(value assumptions, relation num) -> assumptions {
     match assumptions.with_relation(value, relation) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func with_conditional(value assumptions, condition expr, conclusion expr) -> assumptions {
+func with_conditional(value assumptions, condition num, conclusion num) -> assumptions {
     match assumptions.with_conditional(value, condition, conclusion) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func query(value assumptions, expression expr, property text) -> assumptions.Truth {
+func query(value assumptions, expression num, property text) -> assumptions.Truth {
     match assumptions.query(value, expression, property) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func query_periodic(value assumptions, expression expr, variable text) -> assumptions.Truth {
+func query(value assumptions, expression matrix<num>, property text) -> assumptions.Truth {
+    match assumptions.query(value, expression, property) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func query_periodic(value assumptions, expression num, variable text) -> assumptions.Truth {
     match assumptions.query_periodic(value, expression, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func period(value assumptions, expression expr, variable text) -> expr {
+func period(value assumptions, expression num, variable text) -> num {
     match assumptions.period(value, expression, variable) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
@@ -69,11 +80,35 @@ func period(value assumptions, expression expr, variable text) -> expr {
 }
 
 func serialize(value assumptions) -> text {
-    assumptions.serialize(value)
+    match assumptions.serialize(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
 }
 
 func parse(source text) -> assumptions {
     match assumptions.parse(source) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func with_condition(value assumptions, condition conditions.Condition) -> assumptions {
+    match assumptions.with_condition(value, condition) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func query(value assumptions, condition conditions.Condition) -> assumptions.Truth {
+    match assumptions.query(value, condition) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func facts(value assumptions) -> array<conditions.Condition> {
+    match assumptions.facts(value) {
         Result.Ok(value) => value,
         Result.Err(error) => mathematics_error.raise(error)
     }

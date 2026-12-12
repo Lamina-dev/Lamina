@@ -1,13 +1,22 @@
+import std.cas.conditions
 import std.mathematics_error
+
+type MultivariateFactor = MultivariateFactor(num, num)
+type MultivariateFactorization = MultivariateFactorization(num, array<MultivariateFactor>, num, bool)
+type PolynomialCoefficients = PolynomialCoefficients(array<num>, array<conditions.Condition>)
+type TranscendentalFactorization = TranscendentalFactorization(array<num>, array<conditions.Condition>)
 
 static "liblamina"
 
-func factor(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_factor"
-func cancel(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_cancel"
-func simplify_trigonometric(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_simplify_trigonometric"
-func factor_multivariate(value expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_factor_multivariate"
-func multivariate_greatest_common_divisor(lhs expr, rhs expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_polynomial_gcd"
-func factor_transcendental(value expr, variable text) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_factor_transcendental_by_name"
-func factor_transcendental(value expr, variable expr) -> Result<set<expr>, mathematics_error.MathError> = "lmx_cas_factor_transcendental_by_symbol"
-func polynomial_greatest_common_divisor(lhs expr, rhs expr) -> Result<expr, mathematics_error.MathError> = "lmx_cas_polynomial_gcd"
-func polynomial_resultant(lhs expr, rhs expr, variable text) -> Result<expr, mathematics_error.MathError> = "lmx_cas_polynomial_resultant"
+func factor(value num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_factor"
+func cancel(value num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_cancel"
+func simplify_trigonometric(value num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_simplify_trigonometric"
+func factor_multivariate(value num, variables array<num>) -> Result<MultivariateFactorization, mathematics_error.MathError> = "lmx_kernel_cas_factor_multivariate"
+func multivariate_greatest_common_divisor(lhs num, rhs num, variables array<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_cas_multivariate_gcd"
+func factor_transcendental(value num, variable text) -> Result<TranscendentalFactorization, mathematics_error.MathError> = "lmx_kernel_cas_factor_transcendental_by_name"
+func factor_transcendental(value num, variable num) -> Result<TranscendentalFactorization, mathematics_error.MathError> = "lmx_kernel_cas_factor_transcendental_by_symbol"
+func polynomial_greatest_common_divisor(lhs num, rhs num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_gcd"
+func polynomial_resultant(lhs num, rhs num, variable text) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_resultant_by_name"
+func polynomial_resultant(lhs num, rhs num, variable num) -> Result<conditions.ExpressionResult, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_resultant_by_symbol"
+func polynomial_coefficients(value num, variable text) -> Result<PolynomialCoefficients, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_coefficients_by_name"
+func polynomial_coefficients(value num, variable num) -> Result<PolynomialCoefficients, mathematics_error.MathError> = "lmx_kernel_cas_polynomial_coefficients_by_symbol"

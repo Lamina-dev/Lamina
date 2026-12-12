@@ -1,0 +1,13 @@
+type Condition =
+    Condition(num, text, bool)
+    | ScopedCondition(num, text, bool, num, interval<num>)
+    | VectorCondition(vector<num>, text, bool)
+    | MatrixCondition(matrix<num>, text, bool)
+    | SetCondition(set<num>, text, bool)
+    | IntervalCondition(interval<num>, text, bool)
+    | TensorCondition(tensor<num>, text, bool)
+
+type ExpressionResult =
+    Value(num)
+    | Conditional(num, array<Condition>)
+    | Unevaluated(num, array<Condition>)

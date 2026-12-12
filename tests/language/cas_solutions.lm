@@ -1,13 +1,14 @@
 import std
 import std.cas
 import std.mathematics_error
+import std.cas.assumptions
+import std.cas.equation_solving
 
 sym x
 
-func show_exact(label text, count int, values set<expr>, expected array<expr>) {
+func show_exact(label text, count int, values set<num>, expected array<num>) {
     let items = std.cas.set_to_array(values)
-    # 双向包含保证根集完整且精确；RootOf 身份以集合成员关系为准，
-    # 返回顺序可任意。
+    # 双向包含验证完整根集；规范化后的代数根按集合成员关系比较。
     let complete = std.cas.set_subset(items, expected)
         and std.cas.set_subset(expected, items)
     var index = 0
@@ -19,55 +20,55 @@ func show_exact(label text, count int, values set<expr>, expected array<expr>) {
     std.printf("complete=%d\n", complete)
 }
 
-func show_complex_pair(label text, values set<expr>) {
+func show_complex_pair(label text, values set<num>) {
     let items = std.cas.set_to_array(values)
-    let imaginary = [std.cas.imaginary_part(items[0]),
-        std.cas.imaginary_part(items[1])]
-    let negative = std.cas.set_contains(imaginary, -1 as expr)
-    let positive = std.cas.set_contains(imaginary, 1 as expr)
+    let imaginary = [std.cas.simplify(std.cas.imaginary_part(items[0])),
+        std.cas.simplify(std.cas.imaginary_part(items[1]))]
+    let negative = std.cas.set_contains(imaginary, -1 as num)
+    let positive = std.cas.set_contains(imaginary, 1 as num)
     let complete = std.cas.set_subset(items, [items[0], items[1]])
-        and std.cas.set_subset(imaginary, [-1 as expr, 1 as expr])
-        and std.cas.structurally_equal(std.cas.real_part(items[0]), 0 as expr)
-        and std.cas.structurally_equal(std.cas.real_part(items[1]), 0 as expr)
+        and std.cas.set_subset(imaginary, [-1 as num, 1 as num])
+        and std.cas.equivalent(std.cas.real_part(items[0]), 0 as num) == std.cas.Equivalent
+        and std.cas.equivalent(std.cas.real_part(items[1]), 0 as num) == std.cas.Equivalent
     std.printf("%s%d|%d|complete=%d\n", label, negative, positive,
         negative and positive and complete)
 }
 
-func show_error(label text, result Result<set<expr>, mathematics_error.MathError>) {
+func show_error(label text, result Result<set<num>, mathematics_error.MathError>) {
     match result {
         Result.Ok(_) => std.printf("%sunexpected\n", label),
         Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => std.printf("%s!InvalidArgument:%s\n",
-                label, mathematics_error.operation(error)),
+            mathematics_error.InvalidArgument => std.printf("%s!InvalidArgument\n", label),
             _ => std.printf("%sunexpected error\n", label)
         }
     }
 }
 
-func show_quadratic(label text, values set<expr>, expected array<expr>) {
+func show_quadratic(label text, values set<num>, expected array<num>) {
     let items = std.cas.set_to_array(values)
-    let first = std.cas.evaluate_real(items[0])
-    let second = std.cas.evaluate_real(items[1])
+    let first = std.cas.evaluate_real(items[0], 30)
+    let second = std.cas.evaluate_real(items[1], 30)
     let first_residual = first*first + 2.0*first - 6.0
     let second_residual = second*second + 2.0*second - 6.0
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000"))
-    let expected_first = std.cas.evaluate_real(expected[0])
-    let expected_second = std.cas.evaluate_real(expected[1])
+    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000"), 30)
+    let expected_first = std.cas.evaluate_real(expected[0], 30)
+    let expected_second = std.cas.evaluate_real(expected[1], 30)
     let direct_first = first - expected_first
     let direct_second = second - expected_second
     let swapped_first = first - expected_second
     let swapped_second = second - expected_first
-    let pair_matches = ((direct_first > -tolerance and direct_first < tolerance)
+    let pair_matches = if ((direct_first > -tolerance and direct_first < tolerance)
         and (direct_second > -tolerance and direct_second < tolerance))
         or ((swapped_first > -tolerance and swapped_first < tolerance)
             and (swapped_second > -tolerance and swapped_second < tolerance))
+        { true } else { false }
     let exact_cardinality = std.cas.set_subset(items, [items[0], items[1]])
         and std.cas.set_subset([items[0], items[1]], items)
     let complete = pair_matches and exact_cardinality
-    let residuals = first_residual > -tolerance
+    let residuals = if first_residual > -tolerance
         and first_residual < tolerance
         and second_residual > -tolerance
-        and second_residual < tolerance
+        and second_residual < tolerance { true } else { false }
     std.printf("%sresiduals=%d|complete=%d\n", label, residuals, complete)
 }
 
@@ -84,11 +85,11 @@ show_quadratic("roots-q:", std.cas.roots(x^2 + 2*x - 6, "x"),
     quadratic_roots)
 show_error("solve-neq:", std.cas.raw.solve(x^2 + 1 < 3, "x"))
 let quintic_roots = [
-    std.cas.parse("RootOf(x^5-x-1, x, 0)"),
-    std.cas.parse("RootOf(x^5-x-1, x, 1)"),
-    std.cas.parse("RootOf(x^5-x-1, x, 2)"),
-    std.cas.parse("RootOf(x^5-x-1, x, 3)"),
-    std.cas.parse("RootOf(x^5-x-1, x, 4)")
+    std.cas.parse("algebraic_root(x, 0, x^5-x-1)"),
+    std.cas.parse("algebraic_root(x, 1, x^5-x-1)"),
+    std.cas.parse("algebraic_root(x, 2, x^5-x-1)"),
+    std.cas.parse("algebraic_root(x, 3, x^5-x-1)"),
+    std.cas.parse("algebraic_root(x, 4, x^5-x-1)")
 ]
 show_exact("solve-deg5:", 5, std.cas.solve(x^5 - x - 1 == 0, "x"), quintic_roots)
 show_complex_pair("solve-complex:", std.cas.solve(x^2 + 1 == 0, "x"))
@@ -96,23 +97,67 @@ show_complex_pair("solve-complex:", std.cas.solve(x^2 + 1 == 0, "x"))
 show_exact("roots-repeated:", 1, std.cas.roots((x - 1)^2, "x"),
     [std.cas.parse("1")])
 
+match std.cas.raw.roots(std.cas.parse("(a/a)*x-1"), x) {
+    Result.Err(error) => {
+        if mathematics_error.code(error) != mathematics_error.Inconclusive { raise("unexpected projection error") }
+    },
+    _ => raise("coefficient condition was dropped by finite projection")
+}
+
 {
-    let items = std.cas.set_to_array(
-        std.cas.solve(x + std.cas.exponential(x) == 0, "x"))
-    let root = std.cas.evaluate_real(items[0])
+    let context = assumptions.with_domain(assumptions.empty(), "x", "Real")
+    let items = equation_solving.with_assumptions(context,
+        x + std.cas.exponential(x) == 0, "x")
+    let root = std.cas.evaluate_real(items[0], 30)
     let residual = root
-        + std.cas.evaluate_real(std.cas.exponential(items[0]))
+        + std.cas.evaluate_real(std.cas.exponential(items[0]), 30)
     let expected = std.cas.evaluate_real(
-        std.cas.parse("-0.5671432904097838"))
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/10000000000"))
+        std.cas.parse("-0.5671432904097838"), 30)
+    let tolerance = std.cas.evaluate_real(std.cas.parse("1/10000000000"), 30)
     let value_delta = root - expected
-    let value_matches = value_delta >= -tolerance
-        and value_delta <= tolerance
-    let residual_matches = residual >= -tolerance
-        and residual <= tolerance
+    let value_matches = if value_delta >= -tolerance
+        and value_delta <= tolerance { true } else { false }
+    let residual_matches = if residual >= -tolerance
+        and residual <= tolerance { true } else { false }
     # A non-empty set contained in its first singleton has exactly one value.
     let complete = std.cas.set_subset(items, [items[0]])
         and std.cas.set_subset([items[0]], items)
     std.printf("solve-lambert:value=%d|residuals=%d|complete=%d\n",
         value_matches, residual_matches, complete)
+}
+
+{
+    let base = assumptions.empty()
+    let real_context = assumptions.with_domain(base, "x", "Real")
+    let real_roots = equation_solving.with_assumptions(real_context, x^2 + 1 == 0, "x")
+    if real_roots.length != 0 { raise("nonreal roots in real domain") }
+    let positive_context = assumptions.with_sign(base, "x", "Positive")
+    let positive_roots = equation_solving.with_assumptions(positive_context, x^2 - 1 == 0, "x")
+    if positive_roots.length != 1 { raise("incorrect positive root count") }
+    if std.cas.equivalent(positive_roots[0], 1 as num) != std.cas.Equivalent {
+        raise("incorrect positive root")
+    }
+    let real_exponential = equation_solving.with_assumptions(real_context,
+        std.cas.exponential(x) == -1, "x")
+    if real_exponential.length != 0 { raise("real exponential has negative value") }
+    sym a
+    let restricted = assumptions.with_relation(real_context, x > a)
+    let unresolved = match std.cas.raw.equation_solving.with_assumptions(restricted, x == 1, "x") {
+        Result.Err(error) => match mathematics_error.code(error) {
+            mathematics_error.Inconclusive => true,
+            _ => false
+        },
+        _ => false
+    }
+    if not unresolved { raise("unresolved restriction must remain Inconclusive") }
+    match std.cas.solve_set(restricted, x == 1, x) {
+        std.cas.raw.Finite(rows, _) => match rows[0] {
+            std.cas.raw.FiniteSolution(root, order, premises) => {
+                if rows.length != 1 or order != 1 or premises.length == 0
+                    or not std.cas.same_structure(root, 1 as num) { raise("lost conditional real root") }
+            }
+        },
+        _ => raise("expected a restricted finite root")
+    }
+    0
 }
