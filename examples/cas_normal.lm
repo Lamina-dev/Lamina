@@ -1,0 +1,37 @@
+import std
+import std.cas.assumptions
+import std.cas.calculus
+import std.cas.conditions
+import std.cas.geometry
+import std.special
+
+sym x, m, s
+let real_mean = assumptions.with_domain(assumptions.empty(), "m", "Real")
+let normal = assumptions.with_sign(real_mean, "s", "Positive")
+let density = std.cas.exponential(-((x-m)^2)/(2*s^2)) / (s*std.cas.square_root(2*std.cas.pi()))
+
+let bounds = match calculus.inflection_points(normal, density, x) {
+    geometry.GeometryResult(points, premises) => {
+        if premises.length != 0 or points.length != 2 { raise("expected two proved inflections") }
+        points
+    },
+    _ => raise("inflections unresolved")
+}
+if std.cas.equivalent(bounds[0], m-s) != std.cas.Equivalent
+    or std.cas.equivalent(bounds[1], m+s) != std.cas.Equivalent { raise("inflection coordinates") }
+std.printf("inflections: %s, %s\n", std.cas.to_text(bounds[0]), std.cas.to_text(bounds[1]))
+
+let mass = match std.cas.integrate(normal, density, x, bounds[0], bounds[1]) {
+    conditions.Value(value) => value,
+    conditions.Conditional(_, _) => raise("unresolved domain of the integral"),
+    conditions.Unevaluated(_, _) => raise("integral unresolved")
+}
+let saved = std.cas.serialize_expr(mass)
+let restored = std.cas.parse_serialized_expr(saved)
+if not std.cas.same_structure(restored, mass)
+    or std.cas.equivalent(restored, special.error_function(std.cas.square_root(1/2))) != std.cas.Equivalent {
+    raise("exact probability changed")
+}
+let probability = std.math.round_result(restored, 2)
+if probability != 68/100 { raise("expected probability rounded to two places") }
+std.printf("mass: %s\nprobability: %.2f\n", std.cas.to_text(mass), probability)

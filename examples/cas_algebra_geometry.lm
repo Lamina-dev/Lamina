@@ -1,46 +1,94 @@
 import std.mathematics_error
 import std
+import std.cas.conditions
 
 sym x, y, z
-let zero expr = 0
-let one expr = 1
-let two expr = 2
+let zero num = 0
+let one num = 1
+let two num = 2
 
-# 高层代数函数通过 Result 表达结果和错误。
 {
-    let value = std.cas.algebra.factor_multivariate(x^2 - y^2)
+    let value = match std.cas.algebra.factor(x^2 - y^2) {
+        conditions.Value(value) => value,
+        _ => raise("expected unconditional factorization")
+    }
+    if std.cas.equivalent(value, (x - y)*(x + y)) != std.cas.Equivalent {
+        raise("multivariate factorization")
+    }
     std.printf("factor: %s\n", std.cas.to_text(value))
 }
 
 {
-    let value = std.cas.algebra.multivariate_greatest_common_divisor(x^2*y, x*y^2)
+    let value = std.cas.algebra.multivariate_greatest_common_divisor(x^2*y, x*y^2, [x, y])
+    if std.cas.equivalent(value, x*y) != std.cas.Equivalent { raise("multivariate gcd") }
     std.printf("gcd: %s\n", std.cas.to_text(value))
 }
 
-std.printf("Groebner basis computed\n")
+{
+    let generators = [x + y - 1, x - y]
+    let basis = std.cas.set_to_array(std.cas.equation_solving.groebner_basis(generators, [x, y]))
+    if not std.cas.equation_solving.ideal_membership(generators[0], basis, [x, y])
+        or not std.cas.equation_solving.ideal_membership(generators[1], basis, [x, y])
+        or not std.cas.equation_solving.ideal_membership(2*y - 1, basis, [x, y])
+        or std.cas.equation_solving.ideal_membership(one, basis, [x, y]) {
+        raise("Groebner basis")
+    }
+    std.printf("Groebner basis computed\n")
+}
 
-# 符号矩阵使用 expr 表示，构造和算法结果通过 Result 传递。
 {
     let value = std.cas.symbolic_matrix.from_rows([[two, zero], [zero, one]])
-{
     let trace = std.cas.symbolic_matrix.trace(value)
+    if trace != 3 { raise("matrix trace") }
     std.printf("matrix trace: %s\n", std.cas.to_text(trace))
+    let eigenvalues = std.cas.symbolic_matrix.eigenvalues(value)
+    if std.linalg.vector_size(eigenvalues) != 2 or std.linalg.element_at(eigenvalues, 0) + std.linalg.element_at(eigenvalues, 1) != 3
+        or std.linalg.element_at(eigenvalues, 0) * std.linalg.element_at(eigenvalues, 1) != 2 {
+        raise("matrix eigenvalues")
+    }
+    std.printf("matrix eigenvalues computed\n")
 }
-        std.printf("matrix eigenvalues computed\n")
-}
-
-# 几何函数使用 array<expr> 表示坐标和有序向量。
-{
-    let value = std.cas.geometry.directional_derivative(x^2 + y^2, [x, y], [one, zero], 1)
-    std.printf("directional derivative: %s\n", std.cas.to_text(value))
-}
-
-std.printf("plane through three points computed\n")
-
-# 复数多根结果使用 set<expr>。
-std.printf("roots of z^2 + 1 computed\n")
 
 {
-    let value = std.cas.complex_analysis.conjugate(1 + 2*I)
+    match std.cas.geometry.directional_derivative(x^2 + y^2, [x, y], [one, zero], 1) {
+        std.cas.geometry.GeometryResult(value, premises) => {
+            if premises != [] or std.cas.equivalent(value, 2*x) != std.cas.Equivalent {
+                raise("directional derivative")
+            }
+            std.printf("directional derivative: %s\n", std.cas.to_text(value))
+        },
+        _ => raise("unresolved geometric result")
+    }
+}
+
+{
+    match std.cas.geometry.plane_from_three_points([zero, zero, zero], [one, zero, zero], [zero, one, zero]) {
+        std.cas.geometry.Plane(normal, offset, premises) => {
+            if premises != [] or normal[0] != 0 or normal[1] != 0 or normal[2] == 0 or offset != 0 {
+                raise("plane through three points")
+            }
+        }
+    }
+    std.printf("plane through three points computed\n")
+}
+
+{
+    let roots = match std.cas.complex_analysis.quadratic_roots(one, zero, one) {
+        std.cas.geometry.GeometryResult(values, premises) => {
+            if premises.length != 0 { raise("unexpected root conditions") }
+            values
+        },
+        _ => raise("quadratic unresolved")
+    }
+    let expected = [std.math.I, -std.math.I]
+    if not std.cas.set_subset(roots, expected) or not std.cas.set_subset(expected, roots) {
+        raise("roots of z^2 + 1")
+    }
+    std.printf("roots of z^2 + 1 computed\n")
+}
+
+{
+    let value = std.cas.complex_analysis.conjugate(1 + 2*std.math.I)
+    if std.cas.equivalent(value, 1 - 2*std.math.I) != std.cas.Equivalent { raise("conjugate") }
     std.printf("conjugate: %s\n", std.cas.to_text(value))
 }

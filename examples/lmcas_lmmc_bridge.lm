@@ -1,16 +1,26 @@
-import std.mathematics_error
 import std
 
 sym x, y
 
 let expr = x^2 + 1
 let derivative = std.cas.differentiate(expr, "x")
-let value = std.cas.evaluate_real(8 as expr)
+let value = std.cas.evaluate_real(8 as num, 30)
 let rational_expr = 5/2 + x
-let complex_expr = x + 2 * I
+let complex_expr = x + 2 * std.math.I
 let neg_expr = -x
-let eight expr = 8
-let three expr = 3
+let eight num = 8
+let three num = 3
+if std.cas.equivalent(derivative, 2*x) != std.cas.Equivalent or value != 8 {
+    raise("expression differentiation and evaluation")
+}
+if std.math.binary_logarithm(eight) != 3 or std.math.binary_exponential(three) != 8 {
+    raise("binary logarithm and exponential")
+}
+let hypotenuse = std.math.approximate(std.math.hypotenuse(eight, eight), 30)
+if hypotenuse <= 11.3137084989847603904135097936
+    or hypotenuse >= 11.3137084989847603904135097938 {
+    raise("hypotenuse approximation")
+}
 
 std.printf("%s\n", std.cas.to_text(expr))
 std.printf("%s\n", std.cas.to_text(derivative))
@@ -18,15 +28,6 @@ std.printf("%.1f\n", value)
 std.printf("%s\n", std.cas.to_text(rational_expr))
 std.printf("%s\n", std.cas.to_text(complex_expr))
 std.printf("%s\n", std.cas.to_text(neg_expr))
-match std.math.hypotenuse(eight, eight) {
-    Result.Ok(number) => std.printf("%.1f\n", number),
-    Result.Err(error) => std.printf("%s\n", mathematics_error.message(error))
-}
-match std.math.binary_logarithm(eight) {
-    Result.Ok(number) => std.printf("%.1f\n", number),
-    Result.Err(error) => std.printf("%s\n", mathematics_error.message(error))
-}
-match std.math.binary_exponential(three) {
-    Result.Ok(number) => std.printf("%.1f\n", number),
-    Result.Err(error) => std.printf("%s\n", mathematics_error.message(error))
-}
+std.printf("%.1f\n", hypotenuse)
+std.printf("%.1f\n", std.math.approximate(std.math.binary_logarithm(eight), 30))
+std.printf("%.1f\n", std.math.approximate(std.math.binary_exponential(three), 30))

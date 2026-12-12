@@ -1,0 +1,91 @@
+import std
+import std.cas.assumptions
+import std.cas.conditions
+import std.cas.equation_solving
+import std.cas.ordinary_differential_equations
+import std.cas.raw
+import std.cas.series
+import std.cas.symbolic_matrix
+import std.linalg
+import std.special
+
+sym x, a, t
+let reals = assumptions.with_domain(assumptions.empty(), "x", "Real")
+match std.cas.solve_set(reals, std.cas.absolute_value(x) == x, x) {
+    raw.Interval(region, premises) => {
+        if premises.length != 0 { raise("unexpected real-domain guard") }
+        std.printf("abs(x) = x: %s\n", std.cas.to_text(region))
+    },
+    _ => raise("expected a real interval")
+}
+match std.cas.solve_set(reals, std.cas.sine(x) == 0, "x") {
+    raw.Parametric(families) => match families[0] {
+        raw.ParametricSolution(value, parameters, guards) => {
+            if parameters.length != 1 or guards.length != 0 { raise("parameter domain lost") }
+            let sample = std.cas.substitute(value, parameters[0] => 2)
+            if std.cas.sine(sample) != 0 { raise("invalid member of the solution family") }
+            std.printf("sin(x) = 0: %s, %s in Z\n", std.cas.to_text(value), std.cas.to_text(parameters[0]))
+        }
+    },
+    _ => raise("expected a parameterized family")
+}
+
+let guarded = equation_solving.rational_inequality_result((a/a)*x-1, x-1, ">", x)
+match guarded {
+    raw.equation_solving.Intervals(cases) => match cases[0] {
+        raw.equation_solving.IntervalCase(region, guards) => {
+            if guards.length != 1 { raise("lost denominator guard") }
+            match guards[0] {
+                conditions.Condition(subject, property, truth) => {
+                    if not truth or property != "Nonzero" or not std.cas.same_structure(subject, a) {
+                        raise("unexpected guard")
+                    }
+                    std.printf("inequality: %s if %s(%s)\n", std.cas.to_text(region), property, std.cas.to_text(subject))
+                },
+                _ => raise("unexpected scoped condition")
+            }
+        }
+    },
+    _ => raise("inequality unresolved")
+}
+
+let time = assumptions.with_domain(assumptions.empty(), "t", "Real")
+match ordinary_differential_equations.linear_initial_value(time, [1, 0], 3*t^2, t, 0, [2]) {
+    ordinary_differential_equations.LinearSolution(basis, value, parameters, guards) => {
+        var index = 0
+        loop guards.length {
+            if assumptions.query(time, guards[index]) != assumptions.Proven { raise("ODE domain") }
+            index = index + 1
+        }
+        if basis.length != 0 or parameters.length != 0
+            or std.cas.substitute(value, t => 2) != 10 { raise("ODE initial data") }
+        std.printf("y' = 3t^2, y(0) = 2: %s\n", std.cas.to_text(value))
+    },
+    _ => raise("expected a unique solution")
+}
+
+let matrix_value = linalg.matrix([[2, -3/2], [0, 2]])
+match symbolic_matrix.jordan(matrix_value) {
+    symbolic_matrix.JordanForm(basis, form) => {
+        let rebuilt = linalg.multiply(linalg.multiply(basis, form), linalg.inverse(basis))
+        if not std.cas.same_structure(rebuilt, matrix_value) { raise("invalid Jordan basis") }
+        std.printf("Jordan form: %s\n", std.cas.to_text(form))
+    }
+}
+
+match series.series(x^x, x, 4) {
+    raw.series.SeriesExpansion(value, tail, guards) => {
+        std.printf("x^x: %s + O(%s); guards=%d\n", std.cas.to_text(value), std.cas.to_text(tail), guards.length)
+    },
+    _ => raise("logarithmic series unresolved")
+}
+let exact = special.zeta(100)
+let rounded = std.math.round_result(exact, 45)
+let direct = special.zeta(std.math.approximate(100, 45))
+let stepwise = std.math.approximate(exact, 45)
+if not std.cas.same_structure(rounded, direct)
+    or rounded != 1.00000000000000000000000000000078886090522101
+    or stepwise != 1.00000000000000000000000000000078886090522103 { raise("zeta precision paths") }
+std.printf("zeta(100), final: %s\nstepwise: %s\n", std.cas.to_text(rounded), std.cas.to_text(stepwise))
+std.printf("Si(1): %s\nE(-1): %s\n", std.cas.to_text(std.math.round_result(special.sine_integral(1), 45)),
+    std.cas.to_text(std.math.round_result(special.elliptic_e(-1), 45)))
