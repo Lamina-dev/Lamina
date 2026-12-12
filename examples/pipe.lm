@@ -1,6 +1,7 @@
 static "liblamina"
+import std
 import std.io
-func printf(fmt text, ...) -> int = "printf"
+func printf(fmt text, ...) -> int = "lmx_printf"
 
 func foo(a int) {
     a + a
@@ -20,4 +21,4 @@ printf("%lld\n",
     |> foo_ref
     |> println_int(2)
 )
-printf("%.1f\n", io.bar()(5))
+printf("%.1f\n", std.math.approximate(io.bar()(5), 30))

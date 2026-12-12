@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.printf("%d", x == 1)

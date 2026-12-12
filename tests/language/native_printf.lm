@@ -1,0 +1,10 @@
+import std
+
+std.printf("%f,%f,%f|", std.math.square_root(4), std.math.pi, 3.0)
+std.printf("%s,%s|", 42 as num, 18446744073709551617 as num)
+std.printf("%*.*f|", 8, 2, 1.25)
+let integer int = 42
+std.printf("%hhd,%hd,%ld,%lld,%jd,%zd,%td|",
+    integer, integer, integer, integer, integer, integer, integer)
+std.printf("%.1a|%%", 1 as num)
+std.printf("|%u,%u", 2 in {1, 2}, 3 in {1, 2})

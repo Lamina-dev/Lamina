@@ -1,6 +1,7 @@
 static "liblamina"
 import examples.bernoulli
-func printf(fmt text, ...) -> int = "printf"
+import std
+func printf(fmt text, ...) -> int = "lmx_printf"
 
 let arr = [7,0,3]
 
@@ -15,6 +16,8 @@ func foo(a int) {
 let tup = (3,5)
 printf("%lld\n", tup.1)
 tup.1 = 6
-printf("%f %lld %lld\n", bernoulli.bernoulli(10), arr[1], foo(9).2()[1])
+let value = bernoulli.bernoulli(10)
+if value != 5/66 { raise("Bernoulli B10") }
+printf("%f %lld %lld\n", std.math.approximate(value, 30), arr[1], foo(9).2()[1])
 arr[1] = 5
 printf("%lld %lld %lld\n", tup.0, tup.1, arr[1])
