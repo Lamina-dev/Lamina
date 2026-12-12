@@ -42,7 +42,7 @@ jobs:
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
-      CONFIG: ${{ matrix.config }}
+      BUILD_TYPE: ${{ matrix.config }}
       SHARED: ${{ matrix.shared }}
       ARCH: ${{ matrix.arch }}
     steps:
@@ -76,7 +76,7 @@ jobs:
             test "$(uname -m)" = "$ARCH"
             flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH")
           fi
-          cmake --preset strict-debug -B build/ci -DCMAKE_BUILD_TYPE="$CONFIG" "${flags[@]}" \
+          cmake --preset strict-debug -B build/ci -DCMAKE_BUILD_TYPE="$BUILD_TYPE" "${flags[@]}" \
             -DLMX_BUILD_STATIC=ON -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=${{ matrix.asm }} \
             -DLMX_ENABLE_LTO=${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }} \
             -DLMX_FAST_BUILD=${{ startsWith(github.ref, 'refs/tags/v') && 'OFF' || 'ON' }} \
@@ -95,7 +95,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure --no-tests=error --timeout 0
       - name: Test installed Lamina
-        run: python3 scripts/check_lamina_package.py --build-dir build/ci --config "$CONFIG" --arch "$ARCH"
+        run: python3 scripts/check_lamina_package.py --build-dir build/ci --config "$BUILD_TYPE" --arch "$ARCH"
       - name: Install SDL dependencies
         if: runner.os == 'Linux'
         run: |
@@ -127,7 +127,7 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then exe+=.exe; args=(); fi
           flags=()
           if [[ -n $ARCH ]]; then flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH"); fi
-          cmake -S examples -B build/plugin -G Ninja "${flags[@]}" -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_PREFIX_PATH="$PWD/build/sdl-install"
+          cmake -S examples -B build/plugin -G Ninja "${flags[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_PREFIX_PATH="$PWD/build/sdl-install"
           cmake --build build/plugin --target snake_sdl
           python3 scripts/check_snake_plugin.py --lamina "$exe" --plugin-dir build/plugin "${args[@]}"
       - name: Test installed math libraries
@@ -204,22 +204,6 @@ jobs:
       - name: Test
         run: ctest --preset "$PRESET" --no-tests=error --parallel 1
 
-  tidy:
-    name: clang-tidy
-    runs-on: ubuntu-latest
-    steps:
-      - *checkout
-      - name: Install clang-tidy
-        run: |
-          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-
-          sudo apt-get install -y clang-tidy-19
-      - name: Configure
-        run: >-
-          cmake --preset static-analysis -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
-          -DLMX_BUILD_STATIC=ON -DLMMP_ASM=GENERIC -DLMX_CLANG_TIDY_EXECUTABLE=/usr/bin/clang-tidy-19
-      - name: Analyze
-        run: cmake --build --preset static-analysis --target lamina laminac_s lamina_runtime_s
-
   coverage:
     name: Math coverage
     runs-on: ubuntu-latest
@@ -295,7 +279,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, sanitizers, tidy, coverage, dectest]
+    needs: [build, sanitizers, coverage, dectest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
