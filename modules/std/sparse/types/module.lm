@@ -1,0 +1,2 @@
+type IterativeOptions = IterativeOptions(num, num, int, int, text, num, int)
+type IterativeResult = IterativeResult(vector<num>, bool, int, num, num)

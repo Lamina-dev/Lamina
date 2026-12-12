@@ -1,0 +1,22 @@
+import std.mathematics_error
+
+static "liblamina"
+
+func from_flat(values vector<num>, shape array<int>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_from_flat"
+func shape(value tensor<num>) -> Result<array<int>, mathematics_error.MathError> = "lmx_kernel_tensor_shape"
+func element_at(value tensor<num>, indices array<int>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_tensor_element_at"
+func reshape(value tensor<num>, shape array<int>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_reshape"
+func permute(value tensor<num>, permutation array<int>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_permute"
+func contract(lhs tensor<num>, rhs tensor<num>, lhs_axes array<int>, rhs_axes array<int>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_contract"
+func mode_n_product(value tensor<num>, matrix matrix<num>, mode int) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_mode_n_product"
+func add(lhs tensor<num>, rhs tensor<num>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_add"
+func subtract(lhs tensor<num>, rhs tensor<num>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_subtract"
+func multiply(lhs tensor<num>, rhs tensor<num>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_multiply"
+func divide(lhs tensor<num>, rhs tensor<num>) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_divide"
+func scale(value tensor<num>, scalar num) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_scale"
+func norm(value tensor<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_tensor_norm"
+func sum(value tensor<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_tensor_sum"
+func minimum(value tensor<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_tensor_minimum"
+func maximum(value tensor<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_tensor_maximum"
+func sum_axis(value tensor<num>, axis int) -> Result<matrix<num>, mathematics_error.MathError> = "lmx_kernel_tensor_sum_axis"
+func slice(value tensor<num>, begin0 int, end0 int, begin1 int, end1 int, begin2 int, end2 int) -> Result<tensor<num>, mathematics_error.MathError> = "lmx_kernel_tensor_slice"

@@ -3,39 +3,28 @@ import std
 import std.complex
 import std.linalg
 
-match std.math.constant("EARTH_GRAVITY") {
-    Result.Ok(value) => std.printf("%.5f|", value),
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
-match std.math.constant_unit("EARTH_GRAVITY") {
-    Result.Ok(unit_text) => std.printf("%s|", unit_text),
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+std.printf("%.5f|", std.approximate(std.math.constant("EARTH_GRAVITY"), 15))
+std.printf("%s|", std.math.constant_unit("EARTH_GRAVITY"))
 std.printf("%s,%s|", std.math.constants()[0], std.math.constants()[19])
 
 let imaginary = complex.from_cartesian(0.0, 1.0)
-std.printf("%.1f,%.1f|", complex.real_part(imaginary),
-    complex.imaginary_part(imaginary))
+std.printf("%.1f,%.1f|", std.approximate(complex.real_part(imaginary), 15),
+    std.approximate(complex.imaginary_part(imaginary), 15))
 
-match linalg.matrix([[2.0, 0.0], [0.0, 3.0]]) {
+match linalg.raw.matrix([[2.0, 0.0], [0.0, 3.0]]) {
     Result.Ok(matrix) => {
-        match linalg.eigendecomposition(matrix) {
-            Result.Ok(eig) => match linalg.eigen_real_values(eig) {
-                Result.Ok(values) => match linalg.element_at(values, 0, 0) {
-                    Result.Ok(first) => std.printf("%lld,%.1f|", linalg.column_count(values), first),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
+        match linalg.raw.numeric_eigendecomposition(matrix, true, false, 100, 30) {
+            Result.Ok(eig) => match eig {
+                linalg.types.Eigenvalues(values, _, _) => std.printf("%lld,%.1f|",
+                    linalg.vector_size(values), std.approximate(linalg.element_at(values, 0), 15)),
+                _ => raise("unexpected eigenvectors")
             },
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match linalg.singular_value_decomposition(matrix) {
-            Result.Ok(svd) => match linalg.svd_s(svd) {
-                Result.Ok(values) => match linalg.element_at(values, 0, 0) {
-                    Result.Ok(first) => std.printf("%lld,%.1f", linalg.column_count(values), first),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
+        match linalg.raw.numeric_singular_value_decomposition(matrix, 100, 30) {
+            Result.Ok(svd) => match svd {
+                linalg.types.SvdResult(_, values, _, _, _) => std.printf("%lld,%.1f",
+                    linalg.vector_size(values), std.approximate(linalg.element_at(values, 0), 15))
             },
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }

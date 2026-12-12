@@ -1,14 +1,14 @@
 import std
 import std.linalg
 
-match linalg.matrix([[4.0, 1.0], [2.0, 3.0]]) {
-    Result.Ok(a) => match linalg.vector([1.0, 2.0]) {
+match linalg.raw.matrix([[4.0, 1.0], [2.0, 3.0]]) {
+    Result.Ok(a) => match linalg.raw.vector([1.0, 2.0]) {
         Result.Ok(b) => {
-            match linalg.lower_upper_factorization(a) {
-                Result.Ok(factor) => match linalg.solve_with_lower_upper_factorization(factor, b) {
-                    Result.Ok(x) => match linalg.element_at(x, 0) {
-                        Result.Ok(x0) => match linalg.element_at(x, 1) {
-                            Result.Ok(x1) => std.printf("%.3f,%.3f|", x0, x1),
+            match linalg.raw.lower_upper_factorization(a) {
+                Result.Ok(factor) => match linalg.raw.solve_with_lower_upper_factorization(factor, b) {
+                    Result.Ok(x) => match linalg.raw.element_at(x, 0) {
+                        Result.Ok(x0) => match linalg.raw.element_at(x, 1) {
+                            Result.Ok(x1) => std.printf("%.3f,%.3f|", std.approximate(x0, 15), std.approximate(x1, 15)),
                             Result.Err(_) => std.printf("err|")
                         },
                         Result.Err(_) => std.printf("err|")
@@ -17,11 +17,11 @@ match linalg.matrix([[4.0, 1.0], [2.0, 3.0]]) {
                 },
                 Result.Err(_) => std.printf("err|")
             }
-            match linalg.orthogonal_triangular_factorization(a) {
-                Result.Ok(factor) => match linalg.solve_with_orthogonal_triangular_factorization(factor, b) {
-                    Result.Ok(x) => match linalg.element_at(x, 0) {
-                        Result.Ok(x0) => match linalg.element_at(x, 1) {
-                            Result.Ok(x1) => std.printf("%.3f,%.3f|", x0, x1),
+            match linalg.raw.orthogonal_triangular_factorization(a) {
+                Result.Ok(factor) => match linalg.raw.solve_with_orthogonal_triangular_factorization(factor, b) {
+                    Result.Ok(x) => match linalg.raw.element_at(x, 0) {
+                        Result.Ok(x0) => match linalg.raw.element_at(x, 1) {
+                            Result.Ok(x1) => std.printf("%.3f,%.3f|", std.approximate(x0, 15), std.approximate(x1, 15)),
                             Result.Err(_) => std.printf("err|")
                         },
                         Result.Err(_) => std.printf("err|")
@@ -36,13 +36,13 @@ match linalg.matrix([[4.0, 1.0], [2.0, 3.0]]) {
     Result.Err(_) => std.printf("err|err|")
 }
 
-match linalg.matrix([[4.0, 1.0], [1.0, 3.0]]) {
-    Result.Ok(spd) => match linalg.cholesky_factor(spd) {
-        Result.Ok(lower) => match linalg.transpose(lower) {
-            Result.Ok(upper) => match linalg.multiply(lower, upper) {
-                Result.Ok(rebuilt) => match linalg.element_at(rebuilt, 0, 0) {
-                    Result.Ok(first) => match linalg.element_at(rebuilt, 1, 1) {
-                        Result.Ok(last) => std.printf("%.3f,%.3f|", first, last),
+match linalg.raw.matrix([[4.0, 1.0], [1.0, 3.0]]) {
+    Result.Ok(spd) => match linalg.raw.cholesky_factor(spd) {
+        Result.Ok(lower) => match linalg.raw.transpose(lower) {
+            Result.Ok(upper) => match linalg.raw.multiply(lower, upper) {
+                Result.Ok(rebuilt) => match linalg.raw.element_at(rebuilt, 0, 0) {
+                    Result.Ok(first) => match linalg.raw.element_at(rebuilt, 1, 1) {
+                        Result.Ok(last) => std.printf("%.3f,%.3f|", std.approximate(first, 15), std.approximate(last, 15)),
                         Result.Err(_) => std.printf("err|")
                     },
                     Result.Err(_) => std.printf("err|")
@@ -56,35 +56,88 @@ match linalg.matrix([[4.0, 1.0], [1.0, 3.0]]) {
     Result.Err(_) => std.printf("err|")
 }
 
-match linalg.matrix([[2.0, 0.0], [0.0, 3.0]]) {
+match linalg.raw.matrix([[2.0, 0.0], [0.0, 3.0]]) {
     Result.Ok(diagonal) => {
-        match linalg.eigendecomposition(diagonal) {
-            Result.Ok(result) => match linalg.eigen_real_values(result) {
-                Result.Ok(values) => match linalg.element_at(values, 0, 0) {
-                    Result.Ok(first) => match linalg.element_at(values, 0, 1) {
-                        Result.Ok(second) => std.printf("%.3f,%.3f|", first, second),
-                        Result.Err(_) => std.printf("err|")
-                    },
-                    Result.Err(_) => std.printf("err|")
+        match linalg.raw.numeric_eigendecomposition(diagonal, true, true, 100, 30) {
+            Result.Ok(result) => match result {
+                linalg.types.EigenResult(values, vectors, _, _) => {
+                    if linalg.multiply(diagonal, vectors) != linalg.multiply(vectors, linalg.diagonal_matrix(values)) {
+                        raise("numeric eigenvectors")
+                    }
+                    std.printf("%.3f,%.3f|", std.approximate(linalg.element_at(values, 0), 15),
+                        std.approximate(linalg.element_at(values, 1), 15))
                 },
-                Result.Err(_) => std.printf("err|")
+                _ => raise("missing eigenvectors")
             },
             Result.Err(_) => std.printf("err|")
         }
-        match linalg.singular_value_decomposition(diagonal) {
-            Result.Ok(result) => match linalg.svd_s(result) {
-                Result.Ok(s) => std.printf("%dx%d,", linalg.row_count(s), linalg.column_count(s)),
-                Result.Err(_) => std.printf("err,")
+        match linalg.raw.numeric_singular_value_decomposition(diagonal, 100, 30) {
+            Result.Ok(result) => match result {
+                linalg.types.SvdResult(_, values, _, _, _) => {
+                    let s = linalg.diagonal_matrix(values)
+                    std.printf("%dx%d,", linalg.row_count(s), linalg.column_count(s))
+                }
             },
             Result.Err(_) => std.printf("err,")
         }
-        match linalg.pseudoinverse(diagonal, 0.001) {
-            Result.Ok(inverse) => match linalg.element_at(inverse, 0, 0) {
-                Result.Ok(entry) => std.printf("%.3f", entry),
+        match linalg.raw.numeric_pseudoinverse(diagonal, 0.001, 100, 30) {
+            Result.Ok(inverse) => match linalg.raw.element_at(inverse, 0, 0) {
+                Result.Ok(entry) => std.printf("%.3f", std.approximate(entry, 15)),
                 Result.Err(_) => std.printf("err")
             },
             Result.Err(_) => std.printf("err")
         }
     },
     Result.Err(_) => std.printf("err|err,err")
+}
+
+let exact = linalg.matrix([[4, 1], [2, 3]])
+match linalg.lower_upper_factorization(exact) {
+    linalg.types.LUFactor(permutation, lower, upper) => {
+        let left = linalg.multiply(permutation, exact)
+        let right = linalg.multiply(lower, upper)
+        if left != right { raise("LU reconstruction") }
+    }
+}
+match linalg.orthogonal_triangular_factorization(exact) {
+    linalg.types.QRFactor(orthogonal, triangular) => {
+        let rebuilt = linalg.multiply(orthogonal, triangular)
+        let identity = linalg.multiply(linalg.transpose(orthogonal), orthogonal)
+        if rebuilt != exact { raise("QR reconstruction") }
+        if identity != linalg.identity_matrix(2) { raise("QR orthogonality") }
+    }
+}
+let exact_inverse = linalg.pseudoinverse(exact)
+if linalg.element_at(exact_inverse, 0, 0) != 3/10 { raise("exact pseudoinverse") }
+
+let rectangular = linalg.matrix([[-2, 0, 0], [0, 3, 0]])
+match linalg.numeric_singular_value_decomposition(rectangular, 100, 60) {
+    linalg.types.SvdResult(left, values, right_transpose, _, _) => {
+        let first = linalg.element_at(values, 0)
+        let second = linalg.element_at(values, 1)
+        if linalg.vector_size(values) != 2 or first != 3 or second != 2 {
+            raise("descending singular values")
+        }
+        let singular = linalg.matrix([[first, 0, 0], [0, second, 0]])
+        if linalg.multiply(linalg.multiply(left, singular), right_transpose) != rectangular {
+            raise("sorted SVD reconstruction")
+        }
+        if linalg.multiply(linalg.transpose(left), left) != linalg.identity_matrix(2)
+            or linalg.multiply(right_transpose, linalg.transpose(right_transpose)) != linalg.identity_matrix(3) {
+            raise("full SVD orthogonality")
+        }
+    }
+}
+
+match linalg.numeric_singular_value_decomposition(linalg.matrix([[1/3]]), 100, 60) {
+    linalg.types.SvdResult(_, values, _, _, _) => {
+        if not std.cas.same_structure(linalg.element_at(values, 0), std.approximate(1/3, 60)) {
+            raise("singular value precision")
+        }
+    }
+}
+let tiny = linalg.matrix([[1, 0], [0, std.cas.parse("1e-40")]])
+if linalg.rank(tiny) != 2 or linalg.numeric_effective_rank(tiny, 0, 100, 15) != 1
+    or linalg.numeric_effective_rank(tiny, std.cas.parse("1e-50"), 100, 15) != 2 {
+    raise("exact rank and numerical cutoff")
 }

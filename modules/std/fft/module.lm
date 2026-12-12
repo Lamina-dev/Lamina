@@ -1,6 +1,16 @@
 import std.mathematics_error
+import std.fft.raw
 
-static "liblamina"
+func forward(values array<complex>, precision int) -> array<complex> {
+    match raw.forward(values, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func forward(values array<complex>) -> Result<array<complex>, mathematics_error.MathError> = "lmx_fast_fourier_transform_forward"
-func inverse(values array<complex>) -> Result<array<complex>, mathematics_error.MathError> = "lmx_fast_fourier_transform_inverse"
+func inverse(values array<complex>, precision int) -> array<complex> {
+    match raw.inverse(values, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

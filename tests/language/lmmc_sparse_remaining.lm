@@ -2,8 +2,20 @@ import std
 import std.linalg
 import std.mathematics_error
 import std.sparse
+import std.math
 
-func matrix_value(value Result<matrix, mathematics_error.MathError>) -> matrix {
+func sparse_error(value Result<sparse, mathematics_error.MathError>) -> text {
+    match value {
+        Result.Ok(_) => raise("expected sparse error"),
+        Result.Err(error) => match mathematics_error.code(error) {
+            mathematics_error.InvalidArgument => "InvalidArgument",
+            mathematics_error.NumericalRange => "NumericalRange",
+            _ => raise("unexpected sparse error")
+        }
+    }
+}
+
+func matrix_value(value Result<matrix<num>, mathematics_error.MathError>) -> matrix<num> {
     match value {
         Result.Ok(matrix) => matrix,
         Result.Err(error) => mathematics_error.raise(error)
@@ -17,30 +29,59 @@ func sparse_value(value Result<sparse, mathematics_error.MathError>) -> sparse {
     }
 }
 
-func vector_value(value Result<vector, mathematics_error.MathError>) -> vector {
+func vector_value(value Result<vector<num>, mathematics_error.MathError>) -> vector<num> {
     match value {
         Result.Ok(vector) => vector,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-func real_value(value Result<real, mathematics_error.MathError>) -> real {
+func real_value(value Result<num, mathematics_error.MathError>) -> real {
     match value {
         Result.Ok(number) => number,
         Result.Err(error) => mathematics_error.raise(error)
     }
 }
 
-let dense = matrix_value(linalg.matrix([[2.0, 0.0], [0.0, 3.0]]))
-let value = sparse_value(sparse.from_dense(dense, 0.0))
-let difference = sparse_value(sparse.subtract(value, value))
-let scaled = matrix_value(sparse.to_dense(sparse_value(sparse.scale(value, 2.0))))
-let diagonal = vector_value(sparse.diagonal(value))
-let product = matrix_value(sparse.matmul_dense(value, dense))
+let dense = matrix_value(linalg.raw.matrix([[2.0, 0.0], [0.0, 3.0]]))
+let value = sparse_value(sparse.raw.from_dense(dense, 0.0))
+let difference = sparse_value(sparse.raw.subtract(value, value))
+let scaled = matrix_value(sparse.raw.to_dense(sparse_value(sparse.raw.scale(value, 2.0))))
+let diagonal = vector_value(sparse.raw.diagonal(value))
+let product = matrix_value(sparse.raw.matmul_dense(value, dense))
 
 std.printf("%lld,%.1f,%.1f:%.1f,%.1f",
-    sparse.nonzero_count(difference),
-    real_value(linalg.element_at(scaled, 0, 0)),
-    real_value(linalg.element_at(diagonal, 0)),
-    real_value(linalg.element_at(diagonal, 1)),
-    real_value(linalg.element_at(product, 1, 1)))
+    if sparse.to_dense(difference) == linalg.matrix([[0, 0], [0, 0]]) { 1 } else { 0 },
+    std.approximate(real_value(linalg.raw.element_at(scaled, 0, 0)), 15),
+    std.approximate(real_value(linalg.raw.element_at(diagonal, 0)), 15),
+    std.approximate(real_value(linalg.raw.element_at(diagonal, 1)), 15),
+    std.approximate(real_value(linalg.raw.element_at(product, 1, 1)), 15))
+
+let rounded = sparse_value(sparse.raw.from_triplets(
+    1, 1, [std.math.floor(0)], [std.math.ceil(0)], [7]))
+let approximate = sparse_value(sparse.raw.from_triplets(
+    1, 1, [std.approximate(0, 15)], [std.approximate(0, 15)], [7]))
+if real_value(linalg.raw.element_at(matrix_value(sparse.raw.to_dense(rounded)), 0, 0)) != 7 {
+    raise("rounded sparse coordinate")
+}
+if real_value(linalg.raw.element_at(matrix_value(sparse.raw.to_dense(approximate)), 0, 0)) != 7 {
+    raise("approximate sparse coordinate")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [std.math.floor(-1)], [0], [7])) != "InvalidArgument" {
+    raise("negative sparse row")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [0], [std.math.ceil(-1)], [7])) != "InvalidArgument" {
+    raise("negative sparse column")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [std.math.floor(1)], [0], [7])) != "InvalidArgument" {
+    raise("sparse row bounds")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [0], [std.math.ceil(1)], [7])) != "InvalidArgument" {
+    raise("sparse column bounds")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [9223372036854775808], [0], [7])) != "NumericalRange" {
+    raise("sparse row overflow")
+}
+if sparse_error(sparse.raw.from_triplets(1, 1, [0], [9223372036854775808], [7])) != "NumericalRange" {
+    raise("sparse column overflow")
+}

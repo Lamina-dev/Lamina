@@ -1,69 +1,500 @@
 import std.mathematics_error
+import std.linalg.types
+import std.linalg.raw
 
-type LUFactor = LUFactor(matrix, array<int>)
-type QRFactor = QRFactor(matrix, vector)
-type EigenResult = EigenResult(matrix, matrix, matrix, matrix)
-type SvdResult = SvdResult(matrix, matrix, matrix)
+func vector(values array<num>) -> vector<num> {
+    match raw.vector(values) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-static "liblamina"
+func vector_real(values array<num>) -> vector<num> {
+    match raw.vector_real(values) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func vector(values array<frac>) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_from_array"
-func vector_real(values array<real>) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_from_array"
-func matrix_real(rows array<array<real>>) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_matrix"
-func matrix(rows array<array<frac>>) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_matrix"
-func vector_size(value vector) -> int = "lmx_linear_algebra_vector_size"
-func element_at(value vector, index int) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_at"
-func row_count(value matrix) -> int = "lmx_linear_algebra_row_count"
-func column_count(value matrix) -> int = "lmx_linear_algebra_column_count"
-func element_at(value matrix, row int, column int) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_element_at"
-func dot_product(lhs vector, rhs vector) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_dot_product"
-func norm(value vector) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_norm"
-func transpose(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_transpose"
-func multiply(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_multiply"
-func matrix_vector_product(value matrix, vector vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_matrix_vector_product"
-func determinant(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_det"
-func inverse(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_inverse"
-func trace(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_trace"
-func rank(value matrix) -> Result<int, mathematics_error.MathError> = "lmx_linear_algebra_rank"
-func matrix_norm(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_matrix_norm"
-func shape(value matrix) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_shape"
-func adjoint(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_adjoint"
-func solve_left(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_solve_left"
-func solve_right(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_solve_right"
-func one_norm(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_one_norm"
-func infinity_norm(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_infinity_norm"
-func least_squares(value matrix, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_least_squares"
-func solve_triangular(value matrix, rhs vector, upper bool, unit_diagonal bool) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_solve_triangular"
-func cross(lhs vector, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_cross"
-func add(lhs vector, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_add"
-func subtract(lhs vector, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_subtract"
-func multiply_scalar(value vector, scalar frac) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_multiply_scalar"
-func power(base vector, exponent vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_power"
-func scale(value vector, scalar frac) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_vector_scale"
-func identity_matrix(size int) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_identity_matrix"
-func diagonal_matrix(diagonal vector) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_diagonal_matrix"
-func add(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_add"
-func subtract(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_subtract"
-func elementwise_multiply(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_elementwise_multiply"
-func elementwise_divide(lhs matrix, rhs matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_elementwise_divide"
-func multiply_scalar(value matrix, scalar frac) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_multiply_scalar"
-func integer_power(value matrix, exponent int) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_integer_power"
+func matrix_real(rows array<array<num>>) -> matrix<num> {
+    match raw.matrix_real(rows) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func lower_upper_factorization(value matrix) -> Result<LUFactor, mathematics_error.MathError> = "lmx_linear_algebra_lower_upper_factorization"
-func solve_with_lower_upper_factorization(factor LUFactor, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_solve_with_lower_upper_factorization"
-func cholesky_factor(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_cholesky_factor"
-func cholesky_solve(factor matrix, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_cholesky_solve"
-func orthogonal_triangular_factorization(value matrix) -> Result<QRFactor, mathematics_error.MathError> = "lmx_linear_algebra_orthogonal_triangular_factorization"
-func solve_with_orthogonal_triangular_factorization(factor QRFactor, rhs vector) -> Result<vector, mathematics_error.MathError> = "lmx_linear_algebra_solve_with_orthogonal_triangular_factorization"
-func eigendecomposition(value matrix) -> Result<EigenResult, mathematics_error.MathError> = "lmx_linear_algebra_eigendecomposition"
-func singular_value_decomposition(value matrix) -> Result<SvdResult, mathematics_error.MathError> = "lmx_linear_algebra_singular_value_decomposition"
-func pseudoinverse(value matrix, tolerance frac) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_pseudoinverse"
-func condition_number(value matrix) -> Result<real, mathematics_error.MathError> = "lmx_linear_algebra_condition_number"
+func matrix(rows array<array<num>>) -> matrix<num> {
+    match raw.matrix(rows) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func eigen_real_values(value EigenResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_eigen_real_values"
-func eigen_imag_values(value EigenResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_eigen_imag_values"
-func eigen_real_vectors(value EigenResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_eigen_real_vectors"
-func eigen_imag_vectors(value EigenResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_eigen_imag_vectors"
-func svd_u(value SvdResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_svd_u"
-func svd_s(value SvdResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_svd_s"
-func svd_vt(value SvdResult) -> Result<matrix, mathematics_error.MathError> = "lmx_linear_algebra_svd_vt"
+func vector_size(value vector<num>) -> int {
+    match raw.vector_size(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func element_at(value vector<num>, index int) -> num {
+    match raw.element_at(value, index) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func row_count(value matrix<num>) -> int {
+    match raw.row_count(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func column_count(value matrix<num>) -> int {
+    match raw.column_count(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func element_at(value matrix<num>, row int, column int) -> num {
+    match raw.element_at(value, row, column) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func dot_product(lhs vector<num>, rhs vector<num>) -> num {
+    match raw.dot_product(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func norm(value vector<num>) -> num {
+    match raw.norm(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func transpose(value matrix<num>) -> matrix<num> {
+    match raw.transpose(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.multiply(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func matrix_vector_product(value matrix<num>, vector vector<num>) -> vector<num> {
+    match raw.matrix_vector_product(value, vector) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func determinant(value matrix<num>) -> num {
+    match raw.determinant(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inverse(value matrix<num>) -> matrix<num> {
+    match raw.inverse(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func trace(value matrix<num>) -> num {
+    match raw.trace(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func rank(value matrix<num>) -> int {
+    match raw.rank(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func rref(value matrix<num>) -> matrix<num> {
+    match raw.rref(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func nullspace(value matrix<num>) -> matrix<num> {
+    match raw.nullspace(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func matrix_norm(value matrix<num>) -> num {
+    match raw.matrix_norm(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func shape(value matrix<num>) -> vector<num> {
+    match raw.shape(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func adjoint(value matrix<num>) -> matrix<num> {
+    match raw.adjoint(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_left(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.solve_left(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_right(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.solve_right(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func one_norm(value matrix<num>) -> num {
+    match raw.one_norm(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func infinity_norm(value matrix<num>) -> num {
+    match raw.infinity_norm(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func least_squares(value matrix<num>, rhs vector<num>) -> vector<num> {
+    match raw.least_squares(value, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func least_squares(value matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.least_squares(value, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_triangular(value matrix<num>, rhs vector<num>, upper bool, unit_diagonal bool) -> vector<num> {
+    match raw.solve_triangular(value, rhs, upper, unit_diagonal) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_triangular(value matrix<num>, rhs matrix<num>, upper bool, unit_diagonal bool) -> matrix<num> {
+    match raw.solve_triangular(value, rhs, upper, unit_diagonal) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cross(lhs vector<num>, rhs vector<num>) -> vector<num> {
+    match raw.cross(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func add(lhs vector<num>, rhs vector<num>) -> vector<num> {
+    match raw.add(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func subtract(lhs vector<num>, rhs vector<num>) -> vector<num> {
+    match raw.subtract(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply(lhs vector<num>, rhs vector<num>) -> vector<num> {
+    match raw.multiply(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func divide(lhs vector<num>, rhs vector<num>) -> vector<num> {
+    match raw.divide(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func add_scalar(value vector<num>, scalar num) -> vector<num> {
+    match raw.add_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func subtract_scalar(value vector<num>, scalar num) -> vector<num> {
+    match raw.subtract_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply_scalar(value vector<num>, scalar num) -> vector<num> {
+    match raw.multiply_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func divide_scalar(value vector<num>, scalar num) -> vector<num> {
+    match raw.divide_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func power_scalar(value vector<num>, scalar num) -> vector<num> {
+    match raw.power_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func power(base vector<num>, exponent vector<num>) -> vector<num> {
+    match raw.power(base, exponent) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func scale(value vector<num>, scalar num) -> vector<num> {
+    match raw.scale(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func identity_matrix(size int) -> matrix<num> {
+    match raw.identity_matrix(size) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func diagonal_matrix(diagonal vector<num>) -> matrix<num> {
+    match raw.diagonal_matrix(diagonal) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func add(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.add(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func subtract(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.subtract(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func elementwise_multiply(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.elementwise_multiply(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func elementwise_divide(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.elementwise_divide(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func elementwise_power(base matrix<num>, exponent matrix<num>) -> matrix<num> {
+    match raw.elementwise_power(base, exponent) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func add_scalar(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.add_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func subtract_scalar(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.subtract_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply_scalar(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.multiply_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func divide_scalar(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.divide_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func power_scalar(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.power_scalar(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func scale(value matrix<num>, scalar num) -> matrix<num> {
+    match raw.scale(value, scalar) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func integer_power(value matrix<num>, exponent int) -> matrix<num> {
+    match raw.integer_power(value, exponent) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func lower_upper_factorization(value matrix<num>) -> types.LUFactor {
+    match raw.lower_upper_factorization(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_with_lower_upper_factorization(factor types.LUFactor, rhs vector<num>) -> vector<num> {
+    match raw.solve_with_lower_upper_factorization(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_with_lower_upper_factorization(factor types.LUFactor, rhs matrix<num>) -> matrix<num> {
+    match raw.solve_with_lower_upper_factorization(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cholesky_factor(value matrix<num>) -> matrix<num> {
+    match raw.cholesky_factor(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cholesky_solve(factor matrix<num>, rhs vector<num>) -> vector<num> {
+    match raw.cholesky_solve(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cholesky_solve(factor matrix<num>, rhs matrix<num>) -> matrix<num> {
+    match raw.cholesky_solve(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func orthogonal_triangular_factorization(value matrix<num>) -> types.QRFactor {
+    match raw.orthogonal_triangular_factorization(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_with_orthogonal_triangular_factorization(factor types.QRFactor, rhs vector<num>) -> vector<num> {
+    match raw.solve_with_orthogonal_triangular_factorization(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solve_with_orthogonal_triangular_factorization(factor types.QRFactor, rhs matrix<num>) -> matrix<num> {
+    match raw.solve_with_orthogonal_triangular_factorization(factor, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func pseudoinverse(value matrix<num>) -> matrix<num> {
+    match raw.pseudoinverse(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func numeric_eigendecomposition(value matrix<num>, symmetric bool, vectors bool, maximum_iterations int, precision int) -> types.EigenResult {
+    match raw.numeric_eigendecomposition(value, symmetric, vectors, maximum_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func numeric_singular_value_decomposition(value matrix<num>, maximum_sweeps int, precision int) -> types.SvdResult {
+    match raw.numeric_singular_value_decomposition(value, maximum_sweeps, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func numeric_pseudoinverse(value matrix<num>, tolerance num, maximum_sweeps int, precision int) -> matrix<num> {
+    match raw.numeric_pseudoinverse(value, tolerance, maximum_sweeps, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func numeric_effective_rank(value matrix<num>, tolerance num, maximum_sweeps int, precision int) -> int {
+    match raw.numeric_effective_rank(value, tolerance, maximum_sweeps, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

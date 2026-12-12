@@ -1,0 +1,6 @@
+type LUFactor = LUFactor(matrix<num>, matrix<num>, matrix<num>)
+type QRFactor = QRFactor(matrix<num>, matrix<num>)
+type EigenResult =
+    EigenResult(vector<num>, matrix<num>, int, int)
+    | Eigenvalues(vector<num>, int, int)
+type SvdResult = SvdResult(matrix<num>, vector<num>, matrix<num>, int, int)
