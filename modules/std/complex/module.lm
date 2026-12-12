@@ -1,21 +1,121 @@
 import std.mathematics_error
+import std.complex.raw
 
-static "liblamina"
+func from_cartesian(real num, imag num) -> num {
+    match raw.from_cartesian(real, imag) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func from_cartesian(real frac, imag frac) -> complex = "lmx_complex_numbers_from_cartesian"
-func from_polar(radius frac, angle frac) -> complex = "lmx_complex_numbers_from_polar"
-func real_part(value complex) -> real = "lmx_complex_numbers_real_part"
-func imaginary_part(value complex) -> real = "lmx_complex_numbers_imaginary_part"
-func argument(value complex) -> Result<real, mathematics_error.MathError> = "lmx_complex_numbers_argument"
-func add(lhs complex, rhs complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_add"
-func subtract(lhs complex, rhs complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_subtract"
-func multiply(lhs complex, rhs complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_multiply"
-func divide(lhs complex, rhs complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_divide"
-func conjugate(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_conjugate"
-func absolute_value(value complex) -> Result<real, mathematics_error.MathError> = "lmx_complex_numbers_absolute_value"
-func exponential(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_exponential"
-func natural_logarithm(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_natural_logarithm"
-func square_root(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_square_root"
-func power(base complex, exponent complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_power"
-func sine(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_sine"
-func cosine(value complex) -> Result<complex, mathematics_error.MathError> = "lmx_complex_numbers_cosine"
+func from_polar(radius num, angle num) -> num {
+    match raw.from_polar(radius, angle) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func real_part(value num) -> num {
+    match raw.real_part(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func imaginary_part(value num) -> num {
+    match raw.imaginary_part(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func argument(value num) -> num {
+    match raw.argument(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func add(lhs num, rhs num) -> num {
+    match raw.add(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func subtract(lhs num, rhs num) -> num {
+    match raw.subtract(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func multiply(lhs num, rhs num) -> num {
+    match raw.multiply(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func divide(lhs num, rhs num) -> num {
+    match raw.divide(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func conjugate(value num) -> num {
+    match raw.conjugate(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func absolute_value(value num) -> num {
+    match raw.absolute_value(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func exponential(value num) -> num {
+    match raw.exponential(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func natural_logarithm(value num) -> num {
+    match raw.natural_logarithm(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func square_root(value num) -> num {
+    match raw.square_root(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func power(base num, exponent num) -> num {
+    match raw.power(base, exponent) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func sine(value num) -> num {
+    match raw.sine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cosine(value num) -> num {
+    match raw.cosine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

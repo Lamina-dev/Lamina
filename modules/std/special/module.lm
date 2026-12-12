@@ -1,25 +1,198 @@
 import std.mathematics_error
+import std.special.raw
 
-static "liblamina"
+func hyperbolic_sine(value num) -> num {
+    match raw.hyperbolic_sine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func hyperbolic_sine(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_hyperbolic_sine"
-func hyperbolic_cosine(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_hyperbolic_cosine"
-func hyperbolic_tangent(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_hyperbolic_tangent"
-func inverse_hyperbolic_sine(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_inverse_hyperbolic_sine"
-func inverse_hyperbolic_cosine(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_inverse_hyperbolic_cosine"
-func inverse_hyperbolic_tangent(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_inverse_hyperbolic_tangent"
-func two_argument_arctangent(y frac, x frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_two_argument_arctangent"
-func exponential_minus_one(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_exponential_minus_one"
-func logarithm_one_plus(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_logarithm_one_plus"
-func gamma(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_gamma"
-func logarithmic_gamma(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_logarithmic_gamma"
-func digamma(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_digamma"
-func beta(first frac, second frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_beta"
-func error_function(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_error_function"
-func complementary_error_function(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_complementary_error_function"
-func lambert_w(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_lambert_w"
-func lambert_w_negative_one(value frac) -> Result<real, mathematics_error.MathError> = "lmx_special_functions_lambert_w_negative_one"
-func is_finite(value frac) -> Result<bool, mathematics_error.MathError> = "lmx_special_functions_is_finite"
-func is_not_a_number(value frac) -> Result<bool, mathematics_error.MathError> = "lmx_special_functions_is_not_a_number"
-func is_infinite(value frac) -> Result<bool, mathematics_error.MathError> = "lmx_special_functions_is_infinite"
-func approximately_equal(lhs frac, rhs frac, epsilon frac) -> Result<bool, mathematics_error.MathError> = "lmx_special_functions_approximately_equal"
+func hyperbolic_cosine(value num) -> num {
+    match raw.hyperbolic_cosine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func hyperbolic_tangent(value num) -> num {
+    match raw.hyperbolic_tangent(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inverse_hyperbolic_sine(value num) -> num {
+    match raw.inverse_hyperbolic_sine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inverse_hyperbolic_cosine(value num) -> num {
+    match raw.inverse_hyperbolic_cosine(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func inverse_hyperbolic_tangent(value num) -> num {
+    match raw.inverse_hyperbolic_tangent(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func exponential_minus_one(value num) -> num {
+    match raw.exponential_minus_one(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func logarithm_one_plus(value num) -> num {
+    match raw.logarithm_one_plus(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gamma(value num) -> num {
+    match raw.gamma(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func logarithmic_gamma(value num) -> num {
+    match raw.logarithmic_gamma(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func digamma(value num) -> num {
+    match raw.digamma(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func error_function(value num) -> num {
+    match raw.error_function(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func complementary_error_function(value num) -> num {
+    match raw.complementary_error_function(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func sine_integral(value num) -> num {
+    match raw.sine_integral(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cosine_integral(value num) -> num {
+    match raw.cosine_integral(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func exponential_integral(value num) -> num {
+    match raw.exponential_integral(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func logarithmic_integral(value num) -> num {
+    match raw.logarithmic_integral(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func zeta(value num) -> num {
+    match raw.zeta(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func elliptic_e(value num) -> num {
+    match raw.elliptic_e(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func elliptic_k(value num) -> num {
+    match raw.elliptic_k(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func lambert_w(value num) -> num {
+    match raw.lambert_w(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func lambert_w_negative_one(value num) -> num {
+    match raw.lambert_w_negative_one(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func is_finite(value num) -> bool {
+    match raw.is_finite(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func is_not_a_number(value num) -> bool {
+    match raw.is_not_a_number(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func is_infinite(value num) -> bool {
+    match raw.is_infinite(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func two_argument_arctangent(y num, x num) -> num {
+    match raw.two_argument_arctangent(y, x) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func beta(first num, second num) -> num {
+    match raw.beta(first, second) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func approximately_equal(lhs num, rhs num, epsilon num) -> bool {
+    match raw.approximately_equal(lhs, rhs, epsilon) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

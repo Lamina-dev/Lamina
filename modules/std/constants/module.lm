@@ -1,0 +1,22 @@
+import std.math.raw
+
+const EARTH_GRAVITY num<m*s^-2> = raw.constant_value("EARTH_GRAVITY") * 1<m*s^-2>
+const MOON_GRAVITY num<m*s^-2> = raw.constant_value("MOON_GRAVITY") * 1<m*s^-2>
+const MARS_GRAVITY num<m*s^-2> = raw.constant_value("MARS_GRAVITY") * 1<m*s^-2>
+const WATER_DENSITY num<kg*m^-3> = raw.constant_value("WATER_DENSITY") * 1<kg*m^-3>
+const STANDARD_PRESSURE num<Pa> = raw.constant_value("STANDARD_PRESSURE") * 1<Pa>
+const STANDARD_TEMPERATURE num<K> = raw.constant_value("STANDARD_TEMPERATURE") * 1<K>
+const AIR_DENSITY num<kg*m^-3> = raw.constant_value("AIR_DENSITY") * 1<kg*m^-3>
+const C num<m*s^-1> = raw.constant_value("C") * 1<m*s^-1>
+const G num<m^3*kg^-1*s^-2> = raw.constant_value("G") * 1<m^3*kg^-1*s^-2>
+const H num<J*s> = raw.constant_value("H") * 1<J*s>
+const KB num<J*K^-1> = raw.constant_value("KB") * 1<J*K^-1>
+const EPSILON_0 num<F*m^-1> = raw.constant_value("EPSILON_0") * 1<F*m^-1>
+const MU_0 num<H*m^-1> = raw.constant_value("MU_0") * 1<H*m^-1>
+const AVOGADRO num<mol^-1> = raw.constant_value("AVOGADRO") * 1<mol^-1>
+const R num<J*mol^-1*K^-1> = raw.constant_value("R") * 1<J*mol^-1*K^-1>
+const FARADAY num<C*mol^-1> = raw.constant_value("FARADAY") * 1<C*mol^-1>
+const AMU num<kg> = raw.constant_value("AMU") * 1<kg>
+const MOLAR_VOLUME_IDEAL num<m^3*mol^-1> = raw.constant_value("MOLAR_VOLUME_IDEAL") * 1<m^3*mol^-1>
+const ROOM_PRESSURE num<Pa> = raw.constant_value("ROOM_PRESSURE") * 1<Pa>
+const ROOM_TEMPERATURE num<K> = raw.constant_value("ROOM_TEMPERATURE") * 1<K>

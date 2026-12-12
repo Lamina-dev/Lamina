@@ -1,38 +1,39 @@
 import std.mathematics_error
 import std
 
-func quantity_error(result Result<quantity, mathematics_error.MathError>) -> int {
+func quantity_error(result Result<quantity<num>, mathematics_error.MathError>) -> int {
     match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
 }
 
-match std.units.quantity(2.0, "kg") {
-    Result.Ok(kilograms) => match std.units.quantity(500.0, "g") {
+match std.units.raw.quantity(2.0, "kg") {
+    Result.Ok(kilograms) => match std.units.raw.quantity(500.0, "g") {
         Result.Ok(grams) => {
-            match std.units.subtract(kilograms, grams) {
-                Result.Ok(difference) => match std.units.value(difference) {
-                    Result.Ok(value) => std.printf("%.3f|", value),
+            match std.units.raw.subtract(kilograms, grams) {
+                Result.Ok(difference) => match std.units.raw.value(difference) {
+                    Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
                     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                 },
                 Result.Err(error) => std.printf("%s", mathematics_error.message(error))
             }
-            match std.units.quantity(2000.0, "g") {
-                Result.Ok(equivalent) => match std.units.quantity(2.0, "s") {
+            match std.units.raw.quantity(2000.0, "g") {
+                Result.Ok(equivalent) => match std.units.raw.quantity(2.0, "s") {
                     Result.Ok(seconds) => {
-                        std.printf("%d,%d|", kilograms == equivalent, kilograms != seconds)
-                        match std.units.quantity(3.0, "m*s^-2") {
-                            Result.Ok(acceleration) => match std.units.multiply(kilograms, acceleration) {
-                                Result.Ok(force_raw) => match std.units.convert(force_raw, "N") {
+                        std.printf("%d,%d|", if kilograms == equivalent { true } else { false },
+                            (kilograms === seconds) == std.cas.Different)
+                        match std.units.raw.quantity(3.0, "m*s^-2") {
+                            Result.Ok(acceleration) => match std.units.raw.multiply(kilograms, acceleration) {
+                                Result.Ok(force_raw) => match std.units.raw.convert(force_raw, "N") {
                                     Result.Ok(force) => {
-                                        match std.units.value(force) {
-                                            Result.Ok(value) => std.printf("%.1f %s|", value,
+                                        match std.units.raw.value(force) {
+                                            Result.Ok(value) => std.printf("%.1f %s|", std.approximate(value, 15),
                                                 std.units.unit_text(force)),
                                             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                                         }
-                                        match std.units.divide(force, kilograms) {
-                                            Result.Ok(recovered_raw) => match std.units.convert(
+                                        match std.units.raw.divide(force, kilograms) {
+                                            Result.Ok(recovered_raw) => match std.units.raw.convert(
                                                 recovered_raw, "m*s^-2") {
-                                                Result.Ok(recovered) => match std.units.value(recovered) {
-                                                    Result.Ok(value) => std.printf("%.1f|", value),
+                                                Result.Ok(recovered) => match std.units.raw.value(recovered) {
+                                                    Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
                                                     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                                                 },
                                                 Result.Err(error) => std.printf("%s", mathematics_error.message(error))
@@ -46,16 +47,16 @@ match std.units.quantity(2.0, "kg") {
                             },
                             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                         }
-                        match std.units.quantity(0.0, "kg") {
+                        match std.units.raw.quantity(0.0, "kg") {
                             Result.Ok(zero_mass) => std.printf("%d,%d,%d,%d,%d,",
-                                quantity_error(std.units.convert(kilograms, "s")),
-                                quantity_error(std.units.subtract(kilograms, seconds)),
-                                quantity_error(std.units.divide(kilograms, zero_mass)),
-                                quantity_error(std.units.power(kilograms, 33)),
-                                quantity_error(std.units.power(zero_mass, -1))),
+                                quantity_error(std.units.raw.convert(kilograms, "s")),
+                                quantity_error(std.units.raw.subtract(kilograms, seconds)),
+                                quantity_error(std.units.raw.divide(kilograms, zero_mass)),
+                                if std.units.strip(std.units.power(kilograms, 33)) == 8589934592 { 1 } else { 0 },
+                                quantity_error(std.units.raw.power(zero_mass, -1))),
                             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                         }
-                        std.printf("%d|", quantity_error(std.units.quantity(1.0, "unknown")))
+                        std.printf("%d|", quantity_error(std.units.raw.quantity(1.0, "unknown")))
                     },
                     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                 },
@@ -67,10 +68,10 @@ match std.units.quantity(2.0, "kg") {
     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
 }
 
-match std.units.quantity(2.0, "1") {
-    Result.Ok(scalar) => match std.units.value(scalar) {
-        Result.Ok(value) => match std.units.is_dimensionless(scalar) {
-            Result.Ok(flag) => std.printf("%.1f,%d,%s|", value, flag,
+match std.units.raw.quantity(2.0, "1") {
+    Result.Ok(scalar) => match std.units.raw.value(scalar) {
+        Result.Ok(value) => match std.units.raw.is_dimensionless(scalar) {
+            Result.Ok(flag) => std.printf("%.1f,%d,%s|", std.approximate(value, 15), flag,
                 std.units.unit_text(scalar)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         },
@@ -79,10 +80,10 @@ match std.units.quantity(2.0, "1") {
     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
 }
 
-match std.units.quantity(2.0, "h") {
-    Result.Ok(hours) => match std.units.convert(hours, "s") {
-        Result.Ok(seconds) => match std.units.value(seconds) {
-            Result.Ok(value) => std.printf("%.1f", value),
+match std.units.raw.quantity(2.0, "h") {
+    Result.Ok(hours) => match std.units.raw.convert(hours, "s") {
+        Result.Ok(seconds) => match std.units.raw.value(seconds) {
+            Result.Ok(value) => std.printf("%.1f", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         },
         Result.Err(error) => std.printf("%s", mathematics_error.message(error))

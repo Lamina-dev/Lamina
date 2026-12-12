@@ -8,24 +8,10 @@ import std.cas
 
 sym x
 
-func code_name(code mathematics_error.MathErrorCode) -> text {
-    match code {
-        mathematics_error.DomainError => "DomainError",
-        mathematics_error.CallbackFailure => "CallbackFailure",
-        mathematics_error.IndexOutOfBounds => "IndexOutOfBounds",
-        mathematics_error.ParseError => "ParseError",
-        _ => "unexpected"
-    }
-}
+std.printf("square_root(2) = %.6f\n", std.approximate(std.math.square_root(2.0), 15))
 
-match std.math.square_root(2.0) {
-    Result.Ok(value) => std.printf("square_root(2) = %.6f\n", value),
-    Result.Err(error) => std.printf("square_root failed: %s\n",
-        mathematics_error.message(error))
-}
-
-match std.linalg.matrix([[3.0, 8.0], [4.0, 6.0]]) {
-    Result.Ok(matrix) => match std.linalg.determinant(matrix) {
+match std.linalg.raw.matrix([[3.0, 8.0], [4.0, 6.0]]) {
+    Result.Ok(matrix) => match std.linalg.raw.determinant(matrix) {
         Result.Ok(det) => std.printf("determinant = %.1f\n", det),
         Result.Err(error) => std.printf("determinant failed: %s\n",
             mathematics_error.message(error))
@@ -34,16 +20,16 @@ match std.linalg.matrix([[3.0, 8.0], [4.0, 6.0]]) {
         mathematics_error.message(error))
 }
 
-match std.linalg.matrix([[4.0, 1.0], [1.0, 3.0]]) {
-    Result.Ok(dense) => match std.sparse.from_dense(dense, 0.0) {
-        Result.Ok(sparse) => match std.linalg.vector([1.0, 2.0]) {
-            Result.Ok(rhs) => match std.sparse.default_options(2) {
+match std.linalg.raw.matrix([[4.0, 1.0], [1.0, 3.0]]) {
+    Result.Ok(dense) => match std.sparse.raw.from_dense(dense, 0.0) {
+        Result.Ok(sparse) => match std.linalg.raw.vector([1.0, 2.0]) {
+            Result.Ok(rhs) => match std.sparse.raw.default_options(2) {
                 Result.Ok(options) =>
-                    match std.sparse.conjugate_gradient(sparse, rhs, options) {
+                    match std.sparse.raw.conjugate_gradient(sparse, rhs, options, 30) {
                         Result.Ok(result) =>
-                            match std.sparse.solution(result) {
+                            match std.sparse.raw.solution(result) {
                                 Result.Ok(solution) =>
-                                    match std.linalg.element_at(solution, 0) {
+                                    match std.linalg.raw.element_at(solution, 0) {
                                         Result.Ok(first) => std.printf(
                                             "sparse cg converged=%d x[0] ~= %.6f\n",
                                             std.sparse.converged(result), first),
@@ -69,11 +55,11 @@ match std.linalg.matrix([[4.0, 1.0], [1.0, 3.0]]) {
         mathematics_error.message(error))
 }
 
-func integrand(value real) -> real {
+func integrand(value num) -> num {
     value * value
 }
 
-match std.integrate.adaptive(integrand, 0.0, 1.0, 0.000001, 0.000001, 20) {
+match std.integrate.raw.adaptive(integrand, 0.0, 1.0, 0.000001, 0.000001, 20, 30) {
     Result.Ok(result) => std.printf("integral x^2 = %.6f (%s)\n",
         std.integrate.value(result), std.integrate.status(result)),
     Result.Err(error) => std.printf("integral failed: %s\n",
@@ -84,14 +70,13 @@ let polynomial = x^3 + 2*x
 {
     let derivative = std.cas.differentiate(polynomial, "x")
     std.printf("d/dx correct = %d\n",
-        std.cas.equivalent(derivative, 3*x^2 + 2))
+        std.cas.equivalent(derivative, 3*x^2 + 2) == std.cas.Equivalent)
 }
 
-# 错误码与操作名称共同标识数学错误，两者分别作为可观察字段。
-match std.math.square_root(-1.0) {
-    Result.Ok(_) => std.printf("domain error missing\n"),
-    Result.Err(error) => std.printf(
-        "MathError{code=%s, operation=%s}\n",
-        code_name(mathematics_error.code(error)),
-        mathematics_error.operation(error))
+match std.math.raw.natural_logarithm(0) {
+    Result.Ok(_) => raise("expected a domain error"),
+    Result.Err(error) => match mathematics_error.code(error) {
+        mathematics_error.DomainError => std.printf("domain\n"),
+        _ => raise("unexpected mathematical error")
+    }
 }

@@ -1,0 +1,15 @@
+import std.mathematics_error
+
+static "liblamina"
+
+func quantity(value num, unit_name text) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_from_cartesian"
+func convert(value quantity<num>, unit_name text) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_convert"
+func value(value quantity<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_units_value"
+func strip(value quantity<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_units_strip"
+func unit_text(value quantity<num>) -> Result<text, mathematics_error.MathError> = "lmx_kernel_units_unit"
+func is_dimensionless(value quantity<num>) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_units_is_dimensionless"
+func add(lhs quantity<num>, rhs quantity<num>) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_add"
+func subtract(lhs quantity<num>, rhs quantity<num>) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_subtract"
+func multiply(lhs quantity<num>, rhs quantity<num>) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_multiply"
+func divide(lhs quantity<num>, rhs quantity<num>) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_divide"
+func power(value quantity<num>, exponent int) -> Result<quantity<num>, mathematics_error.MathError> = "lmx_kernel_units_power"
