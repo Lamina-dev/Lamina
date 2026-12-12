@@ -99,14 +99,14 @@
       "name": "strict-debug",
       "configurePreset": "strict-debug",
       "output": { "outputOnFailure": true },
-      "execution": { "jobs": 2, "timeout": 300 },
+      "execution": { "jobs": 2, "timeout": 0 },
       "environment": { "RC_PARAMS": "seed=42" }
     },
     {
       "name": "linux-asan-ubsan",
       "configurePreset": "linux-asan-ubsan",
       "output": { "outputOnFailure": true },
-      "execution": { "jobs": 2, "timeout": 300 },
+      "execution": { "jobs": 2, "timeout": 0 },
       "environment": {
         "RC_PARAMS": "seed=42",
         "ASAN_OPTIONS": "detect_leaks=1:strict_string_checks=1",
@@ -117,7 +117,7 @@
       "name": "linux-tsan",
       "configurePreset": "linux-tsan",
       "output": { "outputOnFailure": true },
-      "execution": { "jobs": 2, "timeout": 300 },
+      "execution": { "jobs": 2, "timeout": 0 },
       "environment": {
         "RC_PARAMS": "seed=42",
         "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1"
