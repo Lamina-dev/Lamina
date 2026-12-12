@@ -1,84 +1,55 @@
 #pragma once
 
-#include "runtime/vm.hpp"
-#include "runtime/object/vector.hpp"
-#include "lmmc/dense.h"
-#include "lmmc/status.h"
-
-#include <cstddef>
-#include <string>
-#include <vector>
+#include "runtime/object/value.hpp"
+#include "runtime/error.hpp"
+#include <lmcas/numeric_function.hpp>
+#include <lmcas/numeric_optimization.hpp>
+#include <lmcas/numeric_ode.hpp>
+#include <exception>
+#include <optional>
+#include <span>
 
 namespace lmx::bridge {
 
-struct CallbackContext {
-    const lmx::runtime::FuncObj* function;
-    std::string error;
+runtime::Value invoke_callback(const runtime::Value& function,
+                              std::span<const runtime::Value> arguments,
+                              const char* operation);
 
-    explicit CallbackContext(const lmx::runtime::FuncObj* function_) noexcept
-        : function(function_) {}
+// Lives outside the SDK request and restores the original failure after unwinding.
+class NumericalCallbacks {
+    const char* operation_;
+    std::optional<runtime::MathError> error_;
+    std::exception_ptr exception_;
 
-    void fail(std::string message);
-    [[nodiscard]] bool failed() const noexcept { return !error.empty(); }
+    template<class T, class Call>
+    lmcas::Outcome<T> invoke(Call&& call) {
+        if (!error_ && !exception_) {
+            try {
+                return call();
+            } catch (const runtime::VmFault& fault) {
+                const auto original = std::current_exception();
+                try {
+                    if (fault.math_error()) error_ = *fault.math_error();
+                    else exception_ = std::current_exception();
+                } catch (...) {
+                    exception_ = original;
+                }
+            } catch (...) {
+                exception_ = std::current_exception();
+            }
+        }
+        return lmcas::Failure{lmcas::ErrorCode::Cancelled, "Lamina callback failed"};
+    }
+
+public:
+    explicit NumericalCallbacks(const char* operation) noexcept : operation_(operation) {}
+    NumericalCallbacks(const NumericalCallbacks&) = delete;
+    NumericalCallbacks& operator=(const NumericalCallbacks&) = delete;
+    void rethrow() const;
+    lmcas::numeric::Callback scalar(runtime::Value function);
+    lmcas::optimization::ScalarCallback objective(runtime::Value function);
+    lmcas::optimization::VectorCallback vector(runtime::Value function, bool matrix = false);
+    lmcas::ode::Callback ode(runtime::Value function, bool matrix = false);
 };
-
-struct ScalarCallbackContext final : CallbackContext {
-    using CallbackContext::CallbackContext;
-};
-
-struct VectorCallbackContext : CallbackContext {
-    lmx::runtime::VectorObj argument;
-    std::size_t result_size;
-
-    VectorCallbackContext(const lmx::runtime::FuncObj* function_,
-                          std::size_t argument_size,
-                          std::size_t result_size_);
-};
-struct VectorScalarCallbackContext final : VectorCallbackContext {
-    VectorScalarCallbackContext(const lmx::runtime::FuncObj* function_,
-                                std::size_t argument_size);
-};
-
-
-struct MatrixCallbackContext final : CallbackContext {
-    lmx::runtime::VectorObj argument;
-    std::size_t rows;
-    std::size_t cols;
-
-    MatrixCallbackContext(const lmx::runtime::FuncObj* function_,
-                          std::size_t argument_size,
-                          std::size_t rows_,
-                          std::size_t cols_);
-};
-
-struct OdeCallbackContext final : CallbackContext {
-    lmx::runtime::VectorObj argument;
-    std::size_t dimension;
-
-    OdeCallbackContext(const lmx::runtime::FuncObj* function_,
-                       std::size_t dimension_);
-};
-struct OdeMatrixCallbackContext final : CallbackContext {
-    lmx::runtime::VectorObj argument;
-    std::size_t dimension;
-
-    OdeMatrixCallbackContext(const lmx::runtime::FuncObj* function_,
-                             std::size_t dimension_);
-};
-
-
-double scalar_callback_trampoline(double value, void* user_data) noexcept;
-lmmc_status_t vector_callback_trampoline(
-    const lmmc_vec_t* input, lmmc_vec_t* output, void* user_data) noexcept;
-lmmc_status_t matrix_callback_trampoline(
-    const lmmc_vec_t* input, lmmc_mat_t* output, void* user_data) noexcept;
-double vector_scalar_callback_trampoline(
-    const lmmc_vec_t* input, void* user_data) noexcept;
-lmmc_status_t ode_callback_trampoline(
-    double time, const double* state, double* derivative,
-    std::size_t dimension, void* user_data) noexcept;
-lmmc_status_t ode_matrix_callback_trampoline(
-    double time, const double* state, double* jacobian,
-    std::size_t dimension, void* user_data) noexcept;
 
 } // namespace lmx::bridge

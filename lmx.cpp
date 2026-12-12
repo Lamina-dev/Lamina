@@ -1,6 +1,5 @@
 
 #include "include/lmx.h"
-#include "include/lmx_expr.h"
 
 #include "compiler/compiler.hpp"
 #include "compiler/ast/ast_printer.hpp"
@@ -8,16 +7,6 @@
 #include "compiler/parser.hpp"
 #include "compiler/lexer.hpp"
 #include "runtime/vm.hpp"
-#include "runtime/object/expr_obj.hpp"
-#include "runtime/object/StringObj.hpp"
-#include "runtime/object/adt.hpp"
-#include "runtime/object/complex.hpp"
-#include "runtime/object/array.hpp"
-#include "runtime/object/vector.hpp"
-#include "runtime/object/matrix.hpp"
-#include "runtime/object/table.hpp"
-#include "runtime/object/random.hpp"
-#include "runtime/object/quantity.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -32,20 +21,6 @@
 #include <cctype>
 
 #include "compiler/mir/mir_printer.hpp"
-#include "lmmc/numeric.h"
-#include "lmmc/complex.h"
-#include "lmmc/init.h"
-#include "lmmc/dense.h"
-#include "lmmc/stats.h"
-#include "lmmc/random.h"
-#include "lmmc/stdlib.h"
-#include "complex_analysis.hpp"
-#include "numerical_integration.hpp"
-#include "series_engine.hpp"
-#include "symbolic_geometry.hpp"
-#include "symbolic_implicit_diff.hpp"
-#include "transform_engine.hpp"
-#include "vector_calculus.hpp"
 
 LmState global_state;
 #if !NDEBUG
@@ -60,7 +35,7 @@ bool debug_dump_enabled() noexcept {
 #endif
 
 
-extern "C" LM_API int lmx_printf(const char* fmt, ...) {
+extern "C" LM_API LmInt lmx_printf(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
     const int result = vprintf(fmt ? fmt : "", args);

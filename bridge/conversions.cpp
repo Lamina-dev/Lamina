@@ -1,236 +1,173 @@
 #include "bridge/conversions.hpp"
+#include "bridge/result.hpp"
 
-#include <cstdarg>
-#include <exception>
-#include <iostream>
-#include <utility>
+#include <limits>
 
 namespace lmx::bridge {
-
 namespace {
-class LmmcRuntimeLifetime final {
-public:
-    LmmcRuntimeLifetime() noexcept {
-        if (lmmc_init() != LMMC_STATUS_OK) std::terminate();
-    }
-    ~LmmcRuntimeLifetime() noexcept {
-        if (lmmc_deinit() != LMMC_STATUS_OK) std::terminate();
-    }
-
-    LmmcRuntimeLifetime(const LmmcRuntimeLifetime&) = delete;
-    LmmcRuntimeLifetime& operator=(const LmmcRuntimeLifetime&) = delete;
-};
+void sequence_budget(std::size_t count, const char* operation) {
+    const auto& context = runtime::math_context();
+    if (count > context.budget().max_output_nodes ||
+        count > static_cast<std::size_t>(std::numeric_limits<LmInt>::max()) ||
+        (context.budget().max_steps != lmcas::Budget::unlimited &&
+         (context.steps_used() > context.budget().max_steps ||
+          count > context.budget().max_steps - context.steps_used())))
+        throw runtime::VmFault(runtime::MathError{
+            MathErrorCode::ResourceLimit, operation, "sequence exceeds the execution budget"});
 }
 
-void ensure_lmmc_runtime() noexcept {
-    static thread_local LmmcRuntimeLifetime lifetime;
-    (void)lifetime;
+[[noreturn]] void invalid(const char* operation, const char* message) {
+    throw runtime::VmFault(runtime::MathError{MathErrorCode::InvalidArgument, operation, message});
 }
 
-const LMCAS::ExprPtr* checked_expr(ExprObj* expr, std::string& error) {
-    if (!expr) {
-        error = "CasError(InvalidArgument: null expr)";
-        return nullptr;
-    }
-    if (!expr->ok()) {
-        const auto& failure = expr->error();
-        error = std::string(LMCAS::error_name(failure)) + ": " +
-                failure.operation + ": " + failure.message;
-        return nullptr;
-    }
-    return &expr->expr();
 }
 
-LMCAS::ExprResult invalid_expr_operation(const std::string& message,
-                                               const char* operation) {
-    return LMCAS::ExprResult::failure(
-        LMCAS::CasErrc::InvalidArgument, message, operation);
+std::vector<lmcas::Expression> array_expressions(const ArrayObj* array, const char* operation) {
+    if (!array) invalid(operation, "null array");
+    sequence_budget(array->values().size(), operation);
+    std::vector<lmcas::Expression> result;
+    result.reserve(array->values().size());
+    for (const auto& value : array->values())
+        result.push_back(runtime::numeric_expression(value));
+    return result;
 }
 
-bool collect_expr_arguments(va_list& args, const LmInt count,
-                            std::vector<LMCAS::ExprPtr>& values,
-                            std::string& error) {
-    if (count < 0 || count > 65535) {
-        error = "CasError(InvalidArgument: invalid Expr argument count)";
-        return false;
-    }
-    values.reserve(static_cast<std::size_t>(count));
-    for (LmInt i = 0; i < count; ++i) {
-        auto* object = va_arg(args, ExprObj*);
-        const auto* value = checked_expr(object, error);
-        if (!value) return false;
-        values.push_back(*value);
-    }
-    return true;
-}
-
-bool checked_symbol_name(ExprObj* expr, std::string& name, std::string& error) {
-    const auto* value = checked_expr(expr, error);
-    if (!value) return false;
-    const auto symbol = LMCAS::symbol_name(*value);
-    if (!symbol) {
-        error = "CasError(InvalidArgument: expr must be a single symbol)";
-        return false;
-    }
-    name = *symbol;
-    return true;
-}
-
-bool numeric_value(const Value& value, double& result) noexcept {
-    switch (value.kind) {
-    case ValueKind::Int: result = static_cast<double>(value.int_val); return true;
-    case ValueKind::Fraction: result = value.frac_val.to_float(); return true;
-    case ValueKind::Real: result = value.real_val; return true;
-    default: return false;
-    }
-}
-
-bool array_numbers(const ArrayObj* array, std::vector<double>& result,
-                   std::string& error) {
-    if (!array) {
-        error = "null array";
-        return false;
-    }
-    result.reserve(static_cast<std::size_t>(array->len()));
-    for (const auto& value : array->values()) {
-        double number = 0.0;
-        if (!numeric_value(value, number)) {
-            error = "array contains a non-numeric value";
-            return false;
+std::vector<lmcas::Expression> expression_elements(const LmValue* handle, const char* operation) {
+    const auto& value = borrow_value(handle);
+    if (runtime::is_object_value_kind(value.kind) && value.obj) {
+        if (value.obj->get_kind() == runtime::ObjectKind::Array)
+            return array_expressions(static_cast<const ArrayObj*>(value.obj), operation);
+        if (value.obj->get_kind() == runtime::ObjectKind::Tuple) {
+            const auto& tuple = *static_cast<const TupleObj*>(value.obj);
+            sequence_budget(tuple.size(), operation);
+            std::vector<lmcas::Expression> result;
+            result.reserve(tuple.size());
+            for (std::size_t i = 0; i < tuple.size(); ++i)
+                result.push_back(runtime::numeric_expression(tuple.get(i)));
+            return result;
         }
-        result.push_back(number);
     }
-    return true;
+    if (value.kind != ValueKind::Math) invalid(operation, "expected mathematical sequence");
+    const auto& expression = value.math_val;
+    if (expression.kind() != lmcas::ExpressionKind::Vector &&
+        expression.kind() != lmcas::ExpressionKind::Matrix &&
+        expression.kind() != lmcas::ExpressionKind::FiniteSet)
+        invalid(operation, "expected an explicit mathematical sequence");
+    sequence_budget(expression.child_count(), operation);
+    std::vector<lmcas::Expression> result;
+    result.reserve(expression.child_count());
+    for (std::size_t i = 0; i < expression.child_count(); ++i)
+        result.push_back(kernel_take(expression.child(i), operation));
+    return result;
 }
 
-bool array_expressions(const ArrayObj* array,
-                       std::vector<LMCAS::ExprPtr>& result,
-                       std::string& error) {
-    if (!array) {
-        error = "null array";
-        return false;
-    }
-    result.reserve(static_cast<std::size_t>(array->len()));
-    for (const auto& value : array->values()) {
-        if (value.kind != ValueKind::Expr || !value.obj) {
-            error = "array contains a non-expression value";
-            return false;
-        }
-        const auto* expression = checked_expr(
-            reinterpret_cast<ExprObj*>(value.obj), error);
-        if (!expression) return false;
-        result.push_back(*expression);
-    }
-    return true;
-}
-
-bool array_strings(const ArrayObj* array, std::vector<std::string>& result,
-                   std::string& error) {
-    if (!array) {
-        error = "null array";
-        return false;
-    }
-    result.reserve(static_cast<std::size_t>(array->len()));
+std::vector<std::string> array_strings(const ArrayObj* array, const char* operation) {
+    if (!array) invalid(operation, "null array");
+    sequence_budget(array->values().size(), operation);
+    std::vector<std::string> result;
+    result.reserve(array->values().size());
     for (const auto& value : array->values()) {
         if (value.kind != ValueKind::Obj || !value.obj ||
-            value.obj->get_kind() != lmx::runtime::ObjectKind::String) {
-            error = "array contains a non-text value";
-            return false;
+            value.obj->get_kind() != runtime::ObjectKind::String)
+            invalid(operation, "array contains a non-text value");
+        result.push_back(static_cast<const StringObj*>(value.obj)->to_string());
+    }
+    return result;
+}
+
+lmcas::Expression checked_symbol(lmcas::Expression value, const char* operation) {
+    if (value.kind() != lmcas::ExpressionKind::Symbol)
+        invalid(operation, "expected a single symbol");
+    return value;
+}
+
+lmcas::Expression matrix_argument(const LmValue* handle, const char* operation) {
+    const auto& value = borrow_value(handle);
+    if (value.kind == ValueKind::Math) {
+        const auto shape = value.math_val.shape();
+        if (!shape)
+            throw runtime::VmFault(runtime::MathError{
+                MathErrorCode::Inconclusive, operation, "matrix shape is unresolved"});
+        if (shape->kind != lmcas::ShapeKind::Matrix) invalid(operation, "expected matrix");
+        return value.math_val;
+    }
+    const auto* rows = checked_object<const ArrayObj>(handle);
+    const auto row_count = rows->values().size();
+    const auto as_row = [&](const Value& row) -> const ArrayObj& {
+        if (row.kind != ValueKind::Obj || !row.obj ||
+            row.obj->get_kind() != runtime::ObjectKind::Array)
+            invalid(operation, "matrix row must be an array");
+        return *static_cast<const ArrayObj*>(row.obj);
+    };
+    const auto columns = row_count ? as_row(rows->values()[0]).values().size() : 0;
+    if (columns && row_count > std::numeric_limits<std::size_t>::max() / columns)
+        throw runtime::VmFault(runtime::MathError{
+            MathErrorCode::ResourceLimit, operation, "matrix size overflow"});
+    sequence_budget(row_count * columns, operation);
+    std::vector<lmcas::Expression> elements;
+    elements.reserve(row_count * columns);
+    for (const auto& row : rows->values()) {
+        const auto& cells = as_row(row).values();
+        if (cells.size() != columns)
+            throw runtime::VmFault(runtime::MathError{
+                MathErrorCode::DimensionMismatch, operation, "matrix rows have different lengths"});
+        for (const auto& cell : cells)
+            elements.push_back(runtime::numeric_expression(cell));
+    }
+    return kernel_take(lmcas::matrix(row_count, columns, std::move(elements),
+        runtime::math_context()), operation);
+}
+
+Value expressions_value(const std::vector<lmcas::Expression>& expressions) {
+    sequence_budget(expressions.size(), "expression array");
+    auto result = make_owned_object<ArrayObj>(expressions.size());
+    for (std::size_t i = 0; i < expressions.size(); ++i)
+        result->store(static_cast<LmInt>(i), Value(expressions[i]));
+    return take_object_value(std::move(result));
+}
+
+Value conditions_value(const std::vector<lmcas::semantics::Condition>& conditions) {
+    sequence_budget(conditions.size(), "conditions");
+    auto result = make_owned_object<ArrayObj>(conditions.size());
+    for (std::size_t i = 0; i < conditions.size(); ++i) {
+        const auto& condition = conditions[i];
+        const auto shape = condition.subject.shape();
+        if (!shape) invalid("condition", "condition subject shape is unknown");
+        const char* constructor = "Condition";
+        switch (shape->kind) {
+        case lmcas::ShapeKind::Scalar:
+        case lmcas::ShapeKind::Proposition: break;
+        case lmcas::ShapeKind::Vector: constructor = "VectorCondition"; break;
+        case lmcas::ShapeKind::Matrix: constructor = "MatrixCondition"; break;
+        case lmcas::ShapeKind::Set:
+            constructor = condition.subject.kind() == lmcas::ExpressionKind::Interval
+                ? "IntervalCondition" : "SetCondition";
+            break;
+        case lmcas::ShapeKind::Tensor: constructor = "TensorCondition"; break;
         }
-        result.emplace_back(reinterpret_cast<StringObj*>(value.obj)->c_str());
-    }
-    return true;
-}
-
-LMCAS::Result<double> expr_to_real(ExprObj* expr, const char* operation) {
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return LMCAS::Result<double>::failure(
-            LMCAS::CasErrc::InvalidArgument, std::move(error), operation);
-    const auto evaluated = LMCAS::evalf(**value);
-    if (!evaluated) return LMCAS::Result<double>::failure(evaluated.error());
-    return evaluated.value().value;
-}
-
-std::optional<LMCAS::NumberDomainSet> number_domain_for_name(
-    const char* name) {
-    const std::string domain = name ? name : "";
-    if (domain == "integers") return LMCAS::integers();
-    if (domain == "rationals") return LMCAS::rationals();
-    if (domain == "reals") return LMCAS::reals();
-    if (domain == "complexes") return LMCAS::complexes();
-    if (domain == "expressions") return LMCAS::expressions();
-    return std::nullopt;
-}
-
-bool checked_complex(ComplexObj* value, lmmc_complex_t& result) noexcept {
-    if (!value) return false;
-    result.real = value->real();
-    result.imag = value->imag();
-    return true;
-}
-
-AdtObj* complex_result_ok(const lmmc_complex_t& value) {
-    return result_ok(new ComplexObj(value.real, value.imag),
-                     lmx::runtime::ValueKind::Complex);
-}
-
-AdtObj* lmmc_real_result(const char* operation, const lmmc_status_t status,
-                         const lmmc_real_t value) {
-    if (status == LMMC_STATUS_OK) return result_ok(value);
-    return result_error(status, operation ? operation : "LMMC");
-}
-
-AdtObj* lmmc_complex_result(const char* operation,
-                            const lmmc_status_t status,
-                            const lmmc_complex_t& value) {
-    if (status == LMMC_STATUS_OK) return complex_result_ok(value);
-    return result_error(status, operation ? operation : "LMMC");
-}
-
-std::optional<LMCAS::UnitDefinition> resolved_unit_definition(
-    const char* dimension_text, const LmInt numerator,
-    const LmInt denominator, std::string& error) {
-    if (!dimension_text || denominator <= 0 || numerator <= 0) {
-        error = "CasError(UnitInvalid: invalid unit definition)";
-        return std::nullopt;
-    }
-    LMCAS::DimensionSignature::Exponents exponents;
-    const std::string dimension(dimension_text);
-    if (dimension != "1") {
-        std::size_t cursor = 0;
-        while (cursor < dimension.size()) {
-            const auto separator = dimension.find('*', cursor);
-            const auto factor = dimension.substr(
-                cursor, separator == std::string::npos
-                    ? std::string::npos : separator - cursor);
-            const auto power = factor.rfind('^');
-            const auto name = factor.substr(0, power);
-            int exponent = 1;
-            if (power != std::string::npos) {
-                try {
-                    std::size_t used = 0;
-                    exponent = std::stoi(factor.substr(power + 1), &used);
-                    if (used != factor.size() - power - 1) throw std::invalid_argument("unit exponent");
-                } catch (...) {
-                    error = "CasError(UnitInvalid: malformed dimension exponent)";
-                    return std::nullopt;
-                }
-            }
-            if (name.empty() || exponent == 0) {
-                error = "CasError(UnitInvalid: malformed dimension signature)";
-                return std::nullopt;
-            }
-            exponents.emplace(name, LMCAS::Rational(exponent));
-            if (separator == std::string::npos) break;
-            cursor = separator + 1;
+        if (condition.scope) {
+            if (shape->kind != lmcas::ShapeKind::Scalar ||
+                condition.scope->variable.kind() != lmcas::ExpressionKind::Symbol ||
+                condition.scope->interval.kind() != lmcas::ExpressionKind::Interval)
+                invalid("condition", "invalid functional condition scope");
+            constructor = "ScopedCondition";
         }
+        const auto name = lmcas::semantics::property_name(condition.property);
+        if (name.empty()) invalid("condition", "unknown mathematical property");
+        std::vector<Value> fields;
+        fields.reserve(condition.scope ? 5 : 3);
+        fields.emplace_back(condition.subject);
+        fields.push_back(take_object_value(make_owned_object<StringObj>(
+            std::string(name))));
+        fields.emplace_back(condition.truth);
+        if (condition.scope) {
+            fields.emplace_back(condition.scope->variable);
+            fields.emplace_back(condition.scope->interval);
+        }
+        result->store(static_cast<LmInt>(i), take_object_value(
+            make_owned_object<AdtObj>(adt_type::Condition, constructor, std::move(fields))));
     }
-    return LMCAS::UnitDefinition{
-        LMCAS::DimensionSignature(std::move(exponents)),
-        LMCAS::Rational(LMCAS::BigInt(std::to_string(numerator)),
-                 LMCAS::BigInt(std::to_string(denominator)))};
+    return take_object_value(std::move(result));
 }
 
-}
+} // namespace lmx::bridge

@@ -1,4 +1,4 @@
-type MathErrorCode = InvalidArgument | ParseError | UnboundSymbol | DomainError | DimensionMismatch | UnitInvalid | UnitStripTypeMismatch | SetElementTypeMismatch | SetOperandTypeMismatch | SetElementNotHashable | UnsupportedExpression | Inconclusive | ResourceLimit | Cancelled | NumericalFailure | SingularMatrix | NotPositiveDefinite | ConvergenceFailure | IndexOutOfBounds | EmptyInput | CallbackFailure | InternalError
+type MathErrorCode = InvalidArgument | ParseError | UnboundSymbol | DomainError | DimensionMismatch | UnitInvalid | UnitStripTypeMismatch | SetElementTypeMismatch | SetOperandTypeMismatch | SetElementNotHashable | UnsupportedExpression | Inconclusive | ResourceLimit | Cancelled | NumericalFailure | SingularMatrix | NotPositiveDefinite | ConvergenceFailure | IndexOutOfBounds | EmptyInput | CallbackFailure | InternalError | ConflictingRules | InvalidPatternVariables | AllocationFailure | NumericalRange
 
 type MathError = MathError(MathErrorCode, text, text)
 

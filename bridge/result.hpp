@@ -1,70 +1,77 @@
 #pragma once
 
-#include "bridge/mathematics_error.hpp"
-#include "bridge/conversions.hpp"
-
-#include "include/lmx.h"
-
-#include "compiler/compiler.hpp"
-#include "runtime/object/expr_obj.hpp"
+#include "bridge/value.hpp"
 #include "runtime/object/StringObj.hpp"
-#include "runtime/object/adt.hpp"
 #include "runtime/object/array.hpp"
-#include "runtime/object/complex.hpp"
 #include "runtime/object/table.hpp"
 #include "runtime/object/literal.hpp"
-
-#include <result.hpp>
-#include "conditional_result.hpp"
-#include "transform_engine.hpp"
-
-#include <memory>
-#include <string>
-#include <vector>
 
 namespace lmx::bridge {
 
 using runtime::AdtObj;
 using runtime::ArrayObj;
-using runtime::ExprObj;
 using runtime::StringObj;
+using runtime::TableObj;
 using runtime::Value;
 using runtime::ValueKind;
 
-// Ownership contract for this header family (result/conversions/runtime_views/
-// unit_bridge): every exported function returning a runtime object pointer
-// transfers ownership of that object (and any object graph it uniquely owns)
-// to the VM caller; every object parameter is a borrowed reference valid for
-// the duration of the call unless explicitly documented otherwise.
-
-ExprObj* expr_from_result(const LMCAS::ExprResult& result);
-AdtObj* expr_result_ok(const LMCAS::ExprResult& result);
-AdtObj* expr_pointer_result(LMCAS::ExprPtr value,
-                                const char* operation);
-AdtObj* expression_set_literal_result(const LMCAS::ExprSetResult& result);
-AdtObj* solution_set_result(const LMCAS::SolveResult& result);
-AdtObj* transform_engine_result(const LMCAS::TransformEngineResult& result);
-
-template <typename Operation>
-AdtObj* unary_expression_result(ExprObj* expr, const char* operation_name,
-                       Operation operation) {
-    std::string error;
-    const auto* value = checked_expr(expr, error);
-    if (!value)
-        return result_error(MathErrorCode::InvalidArgument, operation_name,
-                            std::move(error));
-    return expr_result_ok(operation(*value));
-}
-
-template <typename ResultType>
-AdtObj* expr_array_result(const ResultType& result) {
-    if (!result) return result_error(result.error());
-    auto values = make_owned_object<ArrayObj>();
-    for (const auto& expression : result.value()) {
-        values->append(take_object_value(
-            make_owned_object<ExprObj>(expression), ValueKind::Expr));
+inline void require_conditions(const std::vector<lmcas::semantics::Condition>& conditions,
+                               const char* operation) {
+    for (const auto& condition : conditions) {
+        const auto proof = kernel_take(lmcas::semantics::query(condition, runtime::math_context()), operation);
+        if (runtime::numeric_verdict(proof, operation) != lmcas::semantics::Verdict::Proven)
+            throw runtime::VmFault(runtime::MathError{
+                MathErrorCode::Inconclusive, operation, "mathematical premises are unresolved"});
     }
-    return result_ok(values.release(), ValueKind::Obj);
 }
 
+inline lmcas::Expression project_result(lmcas::semantics::Result result, const char* operation) {
+    require_conditions(result.conditions(), operation);
+    return result.expression();
 }
+
+template<class T>
+T require_value(std::optional<T> result, const char* operation) {
+    if (!result)
+        throw runtime::VmFault(runtime::MathError{
+            MathErrorCode::Inconclusive, operation, "mathematical result is unresolved"});
+    return std::move(*result);
+}
+
+Value expressions_value(const std::vector<lmcas::Expression>& expressions);
+Value conditions_value(const std::vector<lmcas::semantics::Condition>& conditions);
+
+inline Value truth_value(lmcas::semantics::Verdict verdict) {
+    const char* constructor = verdict == lmcas::semantics::Verdict::Proven ? "Proven" :
+        verdict == lmcas::semantics::Verdict::Disproven ? "Disproven" : "Undetermined";
+    return take_object_value(make_owned_object<AdtObj>(
+        adt_type::Truth, constructor, std::vector<Value>{}), ValueKind::Obj);
+}
+
+inline Value geometry_result_value(Value value,
+    const std::vector<lmcas::semantics::Condition>& conditions,
+    lmcas::semantics::ResultKind kind = lmcas::semantics::ResultKind::Value) {
+    std::vector<Value> fields;
+    fields.reserve(2);
+    fields.push_back(std::move(value));
+    fields.push_back(conditions_value(conditions));
+    return take_object_value(make_owned_object<AdtObj>(
+        adt_type::GeometryResult,
+        kind == lmcas::semantics::ResultKind::Unevaluated ? "GeometryUnevaluated" : "GeometryResult",
+        std::move(fields)), ValueKind::Obj);
+}
+
+inline Value expression_result_value(const lmcas::semantics::Result& result) {
+    const auto kind = result.kind();
+    const char* constructor = kind == lmcas::semantics::ResultKind::Value ? "Value" :
+        kind == lmcas::semantics::ResultKind::Conditional ? "Conditional" : "Unevaluated";
+    std::vector<Value> fields;
+    fields.reserve(kind == lmcas::semantics::ResultKind::Value ? 1 : 2);
+    fields.emplace_back(result.expression());
+    if (kind != lmcas::semantics::ResultKind::Value)
+        fields.push_back(conditions_value(result.conditions()));
+    return take_object_value(make_owned_object<AdtObj>(
+        adt_type::ExpressionResult, constructor, std::move(fields)), ValueKind::Obj);
+}
+
+} // namespace lmx::bridge

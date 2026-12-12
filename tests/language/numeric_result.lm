@@ -1,25 +1,22 @@
 import std.mathematics_error
 import std
 
-let eight expr = 8
-let negative expr = -1
+let eight num = 8
+let zero num = 0
 let invalid = std.cas.raw.differentiate(eight, "")
 
-match std.math.binary_logarithm(eight) {
-    Result.Ok(value) => std.printf("%.1f|", value),
-    Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
-}
+std.printf("%.1f|", std.approximate(std.math.binary_logarithm(eight), 15))
 
-match std.math.binary_logarithm(negative) {
+match std.math.raw.binary_logarithm(zero) {
     Result.Ok(_) => std.printf("unexpected|"),
     Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.IndexOutOfBounds => std.printf("IndexOutOfBounds|"),
+        mathematics_error.DomainError => std.printf("DomainError|"),
         _ => std.printf("unexpected error|")
     }
 }
 
 match invalid {
-    Result.Ok(value) => match std.math.binary_logarithm(value) {
+    Result.Ok(value) => match std.math.raw.binary_logarithm(value) {
         Result.Ok(_) => std.printf("unexpected|"),
         Result.Err(_) => std.printf("err|")
     },
@@ -27,7 +24,7 @@ match invalid {
 }
 
 match invalid {
-    Result.Ok(value) => match std.cas.raw.evaluate_real(value) {
+    Result.Ok(value) => match std.cas.raw.evaluate_real(value, 30) {
         Result.Ok(_) => std.printf("unexpected"),
         Result.Err(_) => std.printf("err")
     },

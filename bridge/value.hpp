@@ -1,0 +1,116 @@
+#pragma once
+
+#include "runtime/numeric.hpp"
+#include "runtime/object/code_module.hpp"
+#include "runtime/object/math_error.hpp"
+#include "runtime/math_context.hpp"
+#include "bridge/mathematics_error.hpp"
+
+#include <type_traits>
+#include <utility>
+
+namespace lmx::runtime {
+class ArrayObj;
+class TupleObj;
+class TableObj;
+class RandomObj;
+class SparseMatrixObj;
+class AssumptionsObj;
+class LiteralObj;
+class StringObj;
+class RuleObj;
+}
+
+namespace lmx::bridge {
+
+const runtime::Value& borrow_value(const LmValue* value);
+LmValue* owned_value(runtime::Value value);
+runtime::Value take_value(LmValue* value);
+runtime::Value object_value(runtime::Object* value);
+LmValue* owned_object(runtime::Object* value);
+LmValue* value_error(runtime::MathError error) noexcept;
+LmValue* value_current_exception(const char* operation) noexcept;
+LmStatus value_status(runtime::MathErrorCode code) noexcept;
+runtime::MathErrorCode value_error_code(LmStatus status);
+
+inline const runtime::Value* checked_function(const LmValue* handle) {
+    const auto& value = borrow_value(handle);
+    const bool pointer = (value.kind == runtime::ValueKind::Function ||
+                          value.kind == runtime::ValueKind::NativeFunction) && value.c_ptr;
+    const bool symbolic = value.kind == runtime::ValueKind::Obj && value.obj &&
+                          value.obj->get_kind() == runtime::ObjectKind::SymbolicFunction;
+    if (!pointer && !symbolic)
+        throw runtime::VmFault(runtime::MathError{
+            runtime::MathErrorCode::DomainError, "native argument", "expected function"});
+    return &value;
+}
+
+template <typename T>
+T* checked_object(const LmValue* handle) {
+    using U = std::remove_const_t<T>;
+    const auto& value = borrow_value(handle);
+    uint32_t kind;
+    if constexpr (std::is_same_v<U, runtime::ArrayObj>) kind = runtime::ObjectKind::Array;
+    else if constexpr (std::is_same_v<U, runtime::TupleObj>) kind = runtime::ObjectKind::Tuple;
+    else if constexpr (std::is_same_v<U, runtime::TableObj>) kind = runtime::ObjectKind::Table;
+    else if constexpr (std::is_same_v<U, runtime::MathErrorObj>) kind = runtime::ObjectKind::MathError;
+    else if constexpr (std::is_same_v<U, runtime::RandomObj>) kind = runtime::ObjectKind::Random;
+    else if constexpr (std::is_same_v<U, runtime::AssumptionsObj>) kind = runtime::ObjectKind::Assumptions;
+    else if constexpr (std::is_same_v<U, runtime::LiteralObj>) kind = runtime::ObjectKind::Literal;
+    else if constexpr (std::is_same_v<U, runtime::StringObj>) kind = runtime::ObjectKind::String;
+    else if constexpr (std::is_same_v<U, runtime::AdtObj>) kind = runtime::ObjectKind::Adt;
+    else if constexpr (std::is_same_v<U, runtime::SparseMatrixObj>) kind = runtime::ObjectKind::Sparse;
+    else if constexpr (std::is_same_v<U, runtime::RuleObj>) kind = runtime::ObjectKind::Rule;
+    else static_assert(std::is_same_v<U, void>, "unsupported native object");
+    if (!runtime::is_object_value_kind(value.kind) || !value.obj || value.obj->get_kind() != kind)
+        throw runtime::VmFault(runtime::MathError{
+            runtime::MathErrorCode::DomainError, "native argument", "unexpected object type"});
+    return static_cast<T*>(value.obj);
+}
+
+inline lmcas::Expression math_argument(const LmValue* value) {
+    return runtime::numeric_expression(borrow_value(value));
+}
+
+template<class T>
+T kernel_take(lmcas::Outcome<T> result, const char* operation) {
+    if (!result) throw runtime::VmFault(runtime::math_error(result.error(), operation));
+    return std::move(result).value();
+}
+
+inline void kernel_take(lmcas::Outcome<void> result, const char* operation) {
+    if (!result) throw runtime::VmFault(runtime::math_error(result.error(), operation));
+}
+
+template <typename F>
+LmValue* abi_object_call(const char* operation, F&& call) noexcept {
+    try {
+        runtime::MathScope scope;
+        return owned_object(std::forward<F>(call)());
+    } catch (...) {
+        return value_current_exception(operation);
+    }
+}
+template <typename F>
+LmValue* abi_result_call(const char* operation, F&& call) noexcept {
+    try {
+        runtime::MathScope scope;
+        return owned_object(std::forward<F>(call)());
+    } catch (...) {
+        try { return owned_object(c_abi_current_exception(operation)); }
+        catch (...) { return nullptr; }
+    }
+}
+
+
+template <typename F>
+LmValue* abi_value_call(const char* operation, F&& call) noexcept {
+    try {
+        runtime::MathScope scope;
+        return owned_value(std::forward<F>(call)());
+    } catch (...) {
+        return value_current_exception(operation);
+    }
+}
+
+}
