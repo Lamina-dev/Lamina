@@ -1,80 +1,63 @@
 import std.mathematics_error
 import std
 
-match std.math.square_root(2.0) {
-    Result.Ok(value) => std.printf("sqrt(2) = %.6f\n", value),
-    Result.Err(error) => std.printf("sqrt failed: %s\n", mathematics_error.message(error))
+let precision = 30
+let root = std.math.approximate(std.math.square_root(2), precision)
+let sine = std.math.approximate(std.math.sine(1/2), precision)
+if root <= 1.41421356237309504880168872420 or root >= 1.41421356237309504880168872422 {
+    raise("square root approximation")
 }
-match std.math.sine(0.5) {
-    Result.Ok(value) => std.printf("sin(0.5) = %.6f\n", value),
-    Result.Err(error) => std.printf("sin failed: %s\n", mathematics_error.message(error))
+if sine <= 0.47942553860420300027328793521 or sine >= 0.47942553860420300027328793522 {
+    raise("sine approximation")
 }
-match std.stats.normal_cumulative_distribution(0.0, 0.0, 1.0) {
-    Result.Ok(value) => std.printf("normal CDF at zero = %.3f\n", value),
-    Result.Err(error) => std.printf("normal CDF failed: %s\n", mathematics_error.message(error))
-}
+std.printf("sqrt(2) = %.6f\n", root)
+std.printf("sin(0.5) = %.6f\n", sine)
+let cdf = std.stats.normal_cumulative_distribution(0, 0, 1, precision, 1000)
+if cdf != 1/2 { raise("normal CDF at zero") }
+std.printf("normal CDF at zero = %.3f\n", cdf)
 
-# 稠密线性代数使用运行时 matrix/vector 对象。
-match std.linalg.matrix([[2.0, 0.0], [0.0, 4.0]]) {
-    Result.Ok(matrix) => {
-        match std.linalg.determinant(matrix) {
-            Result.Ok(value) => std.printf("det(A) = %.1f\n", value),
-            Result.Err(error) => std.printf("det failed: %s\n", mathematics_error.message(error))
-        }
-        match std.linalg.infinity_norm(matrix) {
-            Result.Ok(value) => std.printf("||A||_inf = %.1f\n", value),
-            Result.Err(error) => std.printf("norm failed: %s\n", mathematics_error.message(error))
-        }
-        match std.linalg.shape(matrix) {
-            Result.Ok(shape) => match std.linalg.element_at(shape, 0) {
-                Result.Ok(rows) => match std.linalg.element_at(shape, 1) {
-                    Result.Ok(cols) => std.printf("shape(A) = %.0f x %.0f\n", rows, cols),
-                    Result.Err(error) => std.printf("shape read failed: %s\n", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("shape read failed: %s\n", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("shape failed: %s\n", mathematics_error.message(error))
-        }
-
-        match std.sparse.from_dense(matrix, 0.0) {
-            Result.Ok(s) => {
-                match std.sparse.diagonal(s) {
-                    Result.Ok(diagonal) => match std.linalg.element_at(diagonal, 1) {
-                        Result.Ok(value) => std.printf("sparse diagonal[1] = %.1f\n", value),
-                        Result.Err(error) => std.printf("diag read failed: %s\n", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("diag failed: %s\n", mathematics_error.message(error))
-                }
-                match std.sparse.scale(s, 0.5) {
-                    Result.Ok(_) => std.printf("sparse scaling completed\n"),
-                    Result.Err(error) => std.printf("sparse scaling failed: %s\n", mathematics_error.message(error))
-                }
-            },
-            Result.Err(error) => std.printf("sparse conversion failed: %s\n", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("matrix construction failed: %s\n", mathematics_error.message(error))
+# 稠密线性代数默认保留精确值。
+let matrix = std.linalg.matrix([[2, 0], [0, 4]])
+let determinant = std.linalg.determinant(matrix)
+let norm = std.linalg.infinity_norm(matrix)
+let shape = std.linalg.shape(matrix)
+let rows = std.linalg.element_at(shape, 0)
+let cols = std.linalg.element_at(shape, 1)
+if determinant != 8 or norm != 4 or rows != 2 or cols != 2 {
+    raise("dense matrix results")
 }
+std.printf("det(A) = %.1f\n", std.math.approximate(determinant, precision))
+std.printf("||A||_inf = %.1f\n", std.math.approximate(norm, precision))
+std.printf("shape(A) = %.0f x %.0f\n",
+    std.math.approximate(rows, precision), std.math.approximate(cols, precision))
+
+let sparse = std.sparse.from_dense(matrix, 0)
+let diagonal = std.sparse.diagonal(sparse)
+let diagonal_value = std.linalg.element_at(diagonal, 1)
+if diagonal_value != 4 { raise("sparse diagonal") }
+std.printf("sparse diagonal[1] = %.1f\n", std.math.approximate(diagonal_value, precision))
+let scaled = std.sparse.to_dense(std.sparse.scale(sparse, 1/2))
+if std.linalg.element_at(scaled, 0, 0) != 1 or std.linalg.element_at(scaled, 1, 1) != 2
+    or std.linalg.element_at(scaled, 0, 1) != 0 or std.linalg.element_at(scaled, 1, 0) != 0 {
+    raise("sparse scaling")
+}
+std.printf("sparse scaling completed\n")
 
 # 固定 seed 可重放默认随机引擎序列。
-match std.random.seed(2026) {
-    Result.Ok(_) => match std.random.random_real() {
-        Result.Ok(value) => std.printf("seeded rand = %.6f\n", value),
-        Result.Err(error) => std.printf("rand failed: %s\n", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("seed failed: %s\n", mathematics_error.message(error))
+if not std.random.seed(2026) { raise("random seed") }
+let random = std.random.random_real()
+if not std.random.seed(2026) { raise("random reseed") }
+if random < 0 or random >= 1 or random != std.random.random_real() {
+    raise("seeded random sequence")
 }
+std.printf("seeded rand = %.6f\n", random)
 
-match std.linalg.vector([1.0, 2.0, 3.0, 4.0]) {
-    Result.Ok(values) => {
-        match std.stats.mean(values) {
-            Result.Ok(value) => std.printf("mean = %.2f\n", value),
-            Result.Err(error) => std.printf("mean failed: %s\n", mathematics_error.message(error))
-        }
-        match std.stats.standard_deviation(values) {
-            Result.Ok(value) => std.printf("sample std = %.3f\n", value),
-            Result.Err(error) => std.printf("std failed: %s\n", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("vector construction failed: %s\n", mathematics_error.message(error))
+let values = std.linalg.vector([1, 2, 3, 4])
+let mean = std.stats.mean(values)
+let deviation = std.math.approximate(std.stats.standard_deviation(values), precision)
+if mean != 5/2 { raise("sample mean") }
+if deviation <= 1.29099444873580562839308846658 or deviation >= 1.29099444873580562839308846660 {
+    raise("sample standard deviation")
 }
+std.printf("mean = %.2f\n", std.math.approximate(mean, precision))
+std.printf("sample std = %.3f\n", deviation)

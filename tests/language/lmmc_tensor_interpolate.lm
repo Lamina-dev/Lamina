@@ -2,11 +2,40 @@ import std
 import std.linalg
 import std.tensor
 import std.interpolate
+import std.math
+import std.mathematics_error
 
-func make_reshape_view(fallback tensor) -> tensor {
-    match linalg.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
-        Result.Ok(values) => match tensor.from_flat(values, [2, 2, 2]) {
-            Result.Ok(source) => match tensor.reshape(source, [4, 2]) {
+func tensor_value(value Result<tensor<num>, mathematics_error.MathError>) -> tensor<num> {
+    match value {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func invalid_tensor(value Result<tensor<num>, mathematics_error.MathError>) -> bool {
+    match value {
+        Result.Ok(_) => false,
+        Result.Err(error) => match mathematics_error.code(error) {
+            mathematics_error.InvalidArgument => true,
+            _ => false
+        }
+    }
+}
+
+func invalid_element(value Result<num, mathematics_error.MathError>) -> bool {
+    match value {
+        Result.Ok(_) => false,
+        Result.Err(error) => match mathematics_error.code(error) {
+            mathematics_error.InvalidArgument => true,
+            _ => false
+        }
+    }
+}
+
+func make_reshape_view(fallback tensor<num>) -> tensor<num> {
+    match linalg.raw.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
+        Result.Ok(values) => match tensor.raw.from_flat(values, [std.math.floor(2), 2, 2]) {
+            Result.Ok(source) => match tensor.raw.reshape(source, [std.math.floor(4), 2]) {
                 Result.Ok(view) => view,
                 Result.Err(_) => source
             },
@@ -16,32 +45,68 @@ func make_reshape_view(fallback tensor) -> tensor {
     }
 }
 
-match linalg.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
-    Result.Ok(values) => match tensor.from_flat(values, [2, 2, 2]) {
+match linalg.raw.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
+    Result.Ok(values) => match tensor.raw.from_flat(values, [std.math.floor(2), 2, 2]) {
         Result.Ok(source) => {
-            match tensor.sum(source) {
-                Result.Ok(total) => std.printf("%.0f|", total),
+            match tensor.raw.sum(source) {
+                Result.Ok(total) => std.printf("%.0f|", std.approximate(total, 15)),
                 Result.Err(_) => std.printf("err|")
             }
             let view = make_reshape_view(source)
             let view_shape = tensor.shape(view)
-            match tensor.element_at(view, [3, 1]) {
-                Result.Ok(last) => std.printf("%dx%d:%.0f|", view_shape[0], view_shape[1], last),
+            match tensor.raw.element_at(view, [3, std.math.floor(1)]) {
+                Result.Ok(last) => std.printf("%dx%d:%.0f|", view_shape[0], view_shape[1], std.approximate(last, 15)),
                 Result.Err(_) => std.printf("err|")
             }
-            match tensor.permute(source, [2, 1, 0]) {
-                Result.Ok(permuted) => match tensor.element_at(permuted, [1, 1, 1]) {
-                    Result.Ok(last) => std.printf("%.0f|", last),
+            match tensor.raw.permute(source, [std.math.floor(2), 1, 0]) {
+                Result.Ok(permuted) => match tensor.raw.element_at(permuted, [1, 1, 1]) {
+                    Result.Ok(last) => std.printf("%.0f|", std.approximate(last, 15)),
                     Result.Err(_) => std.printf("err|")
                 },
                 Result.Err(_) => std.printf("err|")
             }
-            match tensor.slice(source, 0, 2, 0, 1, 0, 2) {
-                Result.Ok(slice) => match tensor.element_at(slice, [1, 0, 1]) {
-                    Result.Ok(value) => std.printf("%.0f|", value),
+            match tensor.raw.slice(source, 0, 2, 0, 1, 0, 2) {
+                Result.Ok(slice) => match tensor.raw.element_at(slice, [1, 0, 1]) {
+                    Result.Ok(value) => std.printf("%.0f|", std.approximate(value, 15)),
                     Result.Err(_) => std.printf("err|")
                 },
                 Result.Err(_) => std.printf("err|")
+            }
+            let contracted = tensor_value(tensor.raw.contract(
+                source, source, [std.math.floor(0)], [std.math.ceil(0)]))
+            match tensor.raw.element_at(contracted, [0, 0, 0, 0]) {
+                Result.Ok(value) => if value != 26 { raise("rounded tensor contraction") },
+                Result.Err(error) => mathematics_error.raise(error)
+            }
+            if not invalid_tensor(tensor.raw.from_flat(values, [0, 2, 2])) {
+                raise("zero tensor dimension")
+            }
+            if not invalid_tensor(tensor.raw.from_flat(values, [std.math.floor(-2), 2, 2])) {
+                raise("negative tensor dimension")
+            }
+            if not invalid_tensor(tensor.raw.from_flat(values, [2, 2])) {
+                raise("tensor element count")
+            }
+            if not invalid_tensor(tensor.raw.reshape(source, [std.math.floor(3), 2])) {
+                raise("tensor reshape element count")
+            }
+            if not invalid_element(tensor.raw.element_at(source, [std.math.floor(2), 0, 0])) {
+                raise("tensor index bounds")
+            }
+            if not invalid_element(tensor.raw.element_at(source, [0, 0])) {
+                raise("tensor index count")
+            }
+            if not invalid_tensor(tensor.raw.permute(source, [0, 0, 2])) {
+                raise("duplicate tensor permutation axis")
+            }
+            if not invalid_tensor(tensor.raw.permute(source, [0, 1, 3])) {
+                raise("tensor permutation axis bounds")
+            }
+            if not invalid_tensor(tensor.raw.contract(source, source, [0, 0], [0, 1])) {
+                raise("duplicate tensor contraction axis")
+            }
+            if not invalid_tensor(tensor.raw.contract(source, source, [3], [0])) {
+                raise("tensor contraction axis bounds")
             }
         },
         Result.Err(_) => std.printf("err|err|err|err|")
@@ -49,12 +114,12 @@ match linalg.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
     Result.Err(_) => std.printf("err|err|err|err|")
 }
 
-match linalg.vector([0.0, 1.0, 2.0, 3.0]) {
-    Result.Ok(x) => match linalg.vector([0.0, 1.0, 4.0, 9.0]) {
-        Result.Ok(y) => match linalg.vector([1.5]) {
-            Result.Ok(query) => match interpolate.cubic_spline(x, y, query) {
-                Result.Ok(values) => match linalg.element_at(values, 0) {
-                    Result.Ok(value) => std.printf("%.3f", value),
+match linalg.raw.vector([0.0, 1.0, 2.0, 3.0]) {
+    Result.Ok(x) => match linalg.raw.vector([0.0, 1.0, 4.0, 9.0]) {
+        Result.Ok(y) => match linalg.raw.vector([1.5]) {
+            Result.Ok(query) => match interpolate.raw.cubic_spline(x, y, query, 30) {
+                Result.Ok(values) => match linalg.raw.element_at(values, 0) {
+                    Result.Ok(value) => std.printf("%.3f", std.approximate(value, 15)),
                     Result.Err(_) => std.printf("err")
                 },
                 Result.Err(_) => std.printf("err")

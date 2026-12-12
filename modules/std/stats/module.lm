@@ -1,44 +1,282 @@
 import std.mathematics_error
+import std.stats.raw
 
-static "liblamina"
+func mean(value vector<num>) -> num {
+    match raw.mean(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func mean(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_mean"
-func variance(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_variance"
-func variance_population(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_variance_population"
-func standard_deviation(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_stddev"
-func stddev_population(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_stddev_population"
-func median(value vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_median"
-func quantile(value vector, p frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_quantile"
-func covariance(lhs vector, rhs vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_covariance"
-func correlation(lhs vector, rhs vector) -> Result<real, mathematics_error.MathError> = "lmx_stats_correlation"
-func histogram(value vector, bins int) -> Result<table, mathematics_error.MathError> = "lmx_stats_histogram"
-func factorial(n int) -> Result<real, mathematics_error.MathError> = "lmx_stats_factorial"
-func combinations(n int, r int) -> Result<real, mathematics_error.MathError> = "lmx_stats_combinations"
-func permutations(n int, r int) -> Result<real, mathematics_error.MathError> = "lmx_stats_permutations"
-func column_mean(value matrix) -> Result<vector, mathematics_error.MathError> = "lmx_stats_column_mean"
-func covariance_matrix_sample(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_stats_covariance_matrix_sample"
-func covariance_matrix_population(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_stats_covariance_matrix_population"
-func correlation_matrix_sample(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_stats_correlation_matrix_sample"
-func correlation_matrix_population(value matrix) -> Result<matrix, mathematics_error.MathError> = "lmx_stats_correlation_matrix_population"
-func normal_probability_density(x frac, mean frac, stddev frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_normal_pdf"
-func normal_cumulative_distribution(x frac, mean frac, stddev frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_normal_cdf"
-func normal_quantile(p frac, mean frac, stddev frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_normal_quantile"
-func student_t_probability_density(x frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_t_pdf"
-func student_t_cumulative_distribution(x frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_t_cdf"
-func t_quantile(p frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_t_quantile"
-func chi_squared_probability_density(x frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_chi2_pdf"
-func chi_squared_cumulative_distribution(x frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_chi2_cdf"
-func chi2_quantile(p frac, df frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_chi2_quantile"
-func fisher_f_probability_density(x frac, df1 frac, df2 frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_f_pdf"
-func fisher_f_cumulative_distribution(x frac, df1 frac, df2 frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_f_cdf"
-func f_quantile(p frac, df1 frac, df2 frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_f_quantile"
-func gamma_pdf(x frac, shape frac, scale frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_gamma_pdf"
-func gamma_cdf(x frac, shape frac, scale frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_gamma_cdf"
-func gamma_quantile(p frac, shape frac, scale frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_gamma_quantile"
-func beta_pdf(x frac, alpha frac, beta frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_beta_pdf"
-func beta_cdf(x frac, alpha frac, beta frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_beta_cdf"
-func beta_quantile(p frac, alpha frac, beta frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_beta_quantile"
-func binomial_probability_mass(k int, n int, p frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_binomial_pmf"
-func binomial_cumulative_distribution(k int, n int, p frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_binomial_cdf"
-func poisson_probability_mass(k int, lambda frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_poisson_pmf"
-func poisson_cumulative_distribution(k int, lambda frac) -> Result<real, mathematics_error.MathError> = "lmx_stats_poisson_cdf"
+func variance(value vector<num>) -> num {
+    match raw.variance(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func variance_population(value vector<num>) -> num {
+    match raw.variance_population(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func standard_deviation(value vector<num>) -> num {
+    match raw.standard_deviation(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func stddev_population(value vector<num>) -> num {
+    match raw.stddev_population(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func median(value vector<num>) -> num {
+    match raw.median(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func covariance(lhs vector<num>, rhs vector<num>) -> num {
+    match raw.covariance(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func correlation(lhs vector<num>, rhs vector<num>) -> num {
+    match raw.correlation(lhs, rhs) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func quantile(value vector<num>, p num) -> num {
+    match raw.quantile(value, p) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func histogram(value vector<num>, bins int, precision int) -> table {
+    match raw.histogram(value, bins, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func factorial(n int) -> num {
+    match raw.factorial(n) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func combinations(n int, r int) -> num {
+    match raw.combinations(n, r) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func permutations(n int, r int) -> num {
+    match raw.permutations(n, r) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func column_mean(value matrix<num>) -> vector<num> {
+    match raw.column_mean(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func covariance_matrix_sample(value matrix<num>) -> matrix<num> {
+    match raw.covariance_matrix_sample(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func covariance_matrix_population(value matrix<num>) -> matrix<num> {
+    match raw.covariance_matrix_population(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func correlation_matrix_sample(value matrix<num>) -> matrix<num> {
+    match raw.correlation_matrix_sample(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func correlation_matrix_population(value matrix<num>) -> matrix<num> {
+    match raw.correlation_matrix_population(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func normal_probability_density(x num, mean num, stddev num, precision int) -> num {
+    match raw.normal_probability_density(x, mean, stddev, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func normal_cumulative_distribution(x num, mean num, stddev num, precision int, maximum_iterations int) -> num {
+    match raw.normal_cumulative_distribution(x, mean, stddev, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func normal_quantile(p num, mean num, stddev num, precision int, maximum_iterations int) -> num {
+    match raw.normal_quantile(p, mean, stddev, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func student_t_probability_density(x num, df num, precision int) -> num {
+    match raw.student_t_probability_density(x, df, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func student_t_cumulative_distribution(x num, df num, precision int, maximum_iterations int) -> num {
+    match raw.student_t_cumulative_distribution(x, df, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func t_quantile(p num, df num, precision int, maximum_iterations int) -> num {
+    match raw.t_quantile(p, df, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func chi_squared_probability_density(x num, df num, precision int) -> num {
+    match raw.chi_squared_probability_density(x, df, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func chi_squared_cumulative_distribution(x num, df num, precision int, maximum_iterations int) -> num {
+    match raw.chi_squared_cumulative_distribution(x, df, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func chi2_quantile(p num, df num, precision int, maximum_iterations int) -> num {
+    match raw.chi2_quantile(p, df, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func fisher_f_probability_density(x num, df1 num, df2 num, precision int) -> num {
+    match raw.fisher_f_probability_density(x, df1, df2, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func fisher_f_cumulative_distribution(x num, df1 num, df2 num, precision int, maximum_iterations int) -> num {
+    match raw.fisher_f_cumulative_distribution(x, df1, df2, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func f_quantile(p num, df1 num, df2 num, precision int, maximum_iterations int) -> num {
+    match raw.f_quantile(p, df1, df2, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gamma_pdf(x num, shape num, scale num, precision int) -> num {
+    match raw.gamma_pdf(x, shape, scale, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gamma_cdf(x num, shape num, scale num, precision int, maximum_iterations int) -> num {
+    match raw.gamma_cdf(x, shape, scale, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gamma_quantile(p num, shape num, scale num, precision int, maximum_iterations int) -> num {
+    match raw.gamma_quantile(p, shape, scale, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func beta_pdf(x num, alpha num, beta num, precision int) -> num {
+    match raw.beta_pdf(x, alpha, beta, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func beta_cdf(x num, alpha num, beta num, precision int, maximum_iterations int) -> num {
+    match raw.beta_cdf(x, alpha, beta, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func beta_quantile(p num, alpha num, beta num, precision int, maximum_iterations int) -> num {
+    match raw.beta_quantile(p, alpha, beta, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func binomial_probability_mass(k int, n int, p num, precision int) -> num {
+    match raw.binomial_probability_mass(k, n, p, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func binomial_cumulative_distribution(k int, n int, p num, precision int, maximum_iterations int) -> num {
+    match raw.binomial_cumulative_distribution(k, n, p, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func poisson_probability_mass(k int, lambda num, precision int) -> num {
+    match raw.poisson_probability_mass(k, lambda, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func poisson_cumulative_distribution(k int, lambda num, precision int, maximum_iterations int) -> num {
+    match raw.poisson_cumulative_distribution(k, lambda, precision, maximum_iterations) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

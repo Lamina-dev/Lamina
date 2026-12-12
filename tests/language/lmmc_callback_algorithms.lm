@@ -5,17 +5,17 @@ import std.nonlinear
 import std.ode
 import std.optimize
 
-func root_function(x real) -> real {
+func root_function(x num) -> num {
     x * x - 2.0
 }
 
-func root_derivative(x real) -> real {
+func root_derivative(x num) -> num {
     2.0 * x
 }
 
-func exponential_rhs(time real, state vector) -> vector {
-    match linalg.element_at(state, 0) {
-        Result.Ok(value) => match linalg.vector_real([value]) {
+func exponential_rhs(time num, state vector<num>) -> vector<num> {
+    match linalg.raw.element_at(state, 0) {
+        Result.Ok(value) => match linalg.raw.vector_real([value]) {
             Result.Ok(result) => result,
             Result.Err(_) => state
         },
@@ -23,8 +23,8 @@ func exponential_rhs(time real, state vector) -> vector {
     }
 }
 
-func objective(x vector) -> real {
-    match linalg.element_at(x, 0) {
+func objective(x vector<num>) -> num {
+    match linalg.raw.element_at(x, 0) {
         Result.Ok(value) => {
             let delta = value - 3.0
             delta * delta
@@ -33,9 +33,9 @@ func objective(x vector) -> real {
     }
 }
 
-func gradient(x vector) -> vector {
-    match linalg.element_at(x, 0) {
-        Result.Ok(value) => match linalg.vector_real([2.0 * (value - 3.0)]) {
+func gradient(x vector<num>) -> vector<num> {
+    match linalg.raw.element_at(x, 0) {
+        Result.Ok(value) => match linalg.raw.vector_real([2.0 * (value - 3.0)]) {
             Result.Ok(result) => result,
             Result.Err(_) => x
         },
@@ -43,26 +43,26 @@ func gradient(x vector) -> vector {
     }
 }
 
-match nonlinear.bisection(root_function, 1.0, 2.0, 0.001, 0.001, 100) {
+match nonlinear.raw.bisection(root_function, 1.0, 2.0, 0.001, 0.001, 100, 30) {
     Result.Ok(result) => std.printf("%.4f|", nonlinear.root(result)),
     Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
 }
-match nonlinear.newton_with_derivative(root_function, root_derivative, 1.0, 0.001, 0.001, 100) {
+match nonlinear.raw.newton_with_derivative(root_function, root_derivative, 1.0, 0.001, 0.001, 100, 30) {
     Result.Ok(result) => std.printf("%.4f|", nonlinear.root(result)),
     Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
 }
 
-match linalg.vector([1.0]) {
-    Result.Ok(initial) => match ode.runge_kutta_fourth_fifth_order(exponential_rhs, initial, 0.0, 1.0, 0.1, 0.001, 0.001, 1000) {
+match linalg.raw.vector([1.0]) {
+    Result.Ok(initial) => match ode.raw.runge_kutta_fourth_fifth_order(exponential_rhs, initial, 0.0, 1.0, 0.1, 0.001, 0.001, 1000, 30) {
         Result.Ok(result) => {
-            match ode.final_state(result) {
-                Result.Ok(state) => match linalg.element_at(state, 0) {
+            match ode.raw.final_state(result) {
+                Result.Ok(state) => match linalg.raw.element_at(state, 0) {
                     Result.Ok(value) => std.printf("%.5f|", value),
                     Result.Err(_) => std.printf("err|")
                 },
                 Result.Err(_) => std.printf("err|")
             }
-            match linalg.element_at(initial, 0) {
+            match linalg.raw.element_at(initial, 0) {
                 Result.Ok(value) => std.printf("%.1f|", value),
                 Result.Err(_) => std.printf("err|")
             }
@@ -72,17 +72,17 @@ match linalg.vector([1.0]) {
     Result.Err(_) => std.printf("err|")
 }
 
-match linalg.vector([0.0]) {
-    Result.Ok(initial) => match optimize.limited_memory_broyden_fletcher_goldfarb_shanno(objective, gradient, initial, 0.001, 0.001, 100) {
+match linalg.raw.vector([0.0]) {
+    Result.Ok(initial) => match optimize.raw.limited_memory_broyden_fletcher_goldfarb_shanno(objective, gradient, initial, 0.001, 0.001, 100, 30) {
         Result.Ok(result) => {
-            match optimize.solution(result) {
-                Result.Ok(solution) => match linalg.element_at(solution, 0) {
+            match optimize.raw.solution(result) {
+                Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
                     Result.Ok(value) => std.printf("%.4f", value),
                     Result.Err(_) => std.printf("err")
                 },
                 Result.Err(_) => std.printf("err")
             }
-            match linalg.element_at(initial, 0) {
+            match linalg.raw.element_at(initial, 0) {
                 Result.Ok(value) => std.printf("|%.1f", value),
                 Result.Err(_) => std.printf("|err")
             }
@@ -91,3 +91,23 @@ match linalg.vector([0.0]) {
     },
     Result.Err(_) => std.printf("err")
 }
+
+if nonlinear.root(nonlinear.types.RootResult(true, 1, 1.0, 0, 0, "none")) != 1 {
+    raise("exact nonlinear root")
+}
+if nonlinear.root(nonlinear.types.RootResult(true, 1, 1/2, 0, 0, "none")) != 1/2 {
+    raise("fractional nonlinear root")
+}
+
+let normal_root = nonlinear.bisection(root_function, 1, 2, 0.001, 0.001, 100, 30)
+if std.math.absolute_value(nonlinear.root(normal_root)^2 - 2) > 0.01 {
+    raise("normal bisection result")
+}
+let initial = linalg.vector([1])
+let normal_ode = ode.runge_kutta_fourth_fifth_order(
+    exponential_rhs, initial, 0, 1, 0.1, 0.001, 0.001, 1000, 30)
+let final_state = ode.final_state(normal_ode)
+if std.math.absolute_value(linalg.element_at(final_state, 0) - std.approximate(std.math.e, 30)) > 0.001 {
+    raise("normal ODE result")
+}
+if linalg.element_at(initial, 0) != 1 { raise("ODE changed initial state") }

@@ -1,7 +1,7 @@
 import std.mathematics_error
 import std
 
-func real_error(result Result<real, mathematics_error.MathError>) -> int {
+func real_error(result Result<num, mathematics_error.MathError>) -> int {
     match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
 }
 
@@ -9,50 +9,50 @@ func table_error(result Result<table, mathematics_error.MathError>) -> int {
     match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
 }
 
-match std.linalg.vector([1.0, 2.0, 3.0, 4.0]) {
+match std.linalg.raw.vector([1.0, 2.0, 3.0, 4.0]) {
     Result.Ok(values) => {
-        match std.stats.mean(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.mean(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.variance(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.variance(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.variance_population(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.variance_population(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.standard_deviation(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.standard_deviation(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.stddev_population(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.stddev_population(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.median(values) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.median(values) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.quantile(values, 0.25) {
-            Result.Ok(value) => std.printf("%.3f|", value),
+        match std.stats.raw.quantile(values, 0.25) {
+            Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.linalg.vector([2.0, 4.0, 6.0, 8.0]) {
+        match std.linalg.raw.vector([2.0, 4.0, 6.0, 8.0]) {
             Result.Ok(doubled) => {
-                match std.stats.covariance(values, doubled) {
-                    Result.Ok(value) => std.printf("%.3f|", value),
+                match std.stats.raw.covariance(values, doubled) {
+                    Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
                     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                 }
-                match std.stats.correlation(values, doubled) {
-                    Result.Ok(value) => std.printf("%.3f|", value),
+                match std.stats.raw.correlation(values, doubled) {
+                    Result.Ok(value) => std.printf("%.3f|", std.approximate(value, 15)),
                     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
                 }
             },
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.stats.histogram(values, 3) {
+        match std.stats.raw.histogram(values, 3, 30) {
             Result.Ok(histogram) => {
     let edges = std.cas.table_vector(histogram, "edges")
 let counts = std.cas.table_vector(histogram, "counts")
@@ -61,17 +61,17 @@ let counts = std.cas.table_vector(histogram, "counts")
 },
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.linalg.vector([5.0]) {
+        match std.linalg.raw.vector([5.0]) {
             Result.Ok(single) => std.printf("%d,%d,",
-                real_error(std.stats.variance(single)), real_error(std.stats.standard_deviation(single))),
+                real_error(std.stats.raw.variance(single)), real_error(std.stats.raw.standard_deviation(single))),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        match std.linalg.vector([1.0, 2.0]) {
-            Result.Ok(short) => std.printf("%d,", real_error(std.stats.covariance(values, short))),
+        match std.linalg.raw.vector([1.0, 2.0]) {
+            Result.Ok(short) => std.printf("%d,", real_error(std.stats.raw.covariance(values, short))),
             Result.Err(error) => std.printf("%s", mathematics_error.message(error))
         }
-        std.printf("%d,%d,%d", real_error(std.stats.quantile(values, -0.1)),
-            real_error(std.stats.quantile(values, 1.1)), table_error(std.stats.histogram(values, 0)))
+        std.printf("%d,%d,%d", real_error(std.stats.raw.quantile(values, -0.1)),
+            real_error(std.stats.raw.quantile(values, 1.1)), table_error(std.stats.raw.histogram(values, 0, 30)))
     },
     Result.Err(error) => std.printf("%s", mathematics_error.message(error))
 }

@@ -1,26 +1,157 @@
 import std.mathematics_error
+import std.random.raw
 
-static "liblamina"
+# Continuous samples use fifteen significant decimal digits.
+func create(seed int) -> rng {
+    match raw.create(seed) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func create(seed int) -> Result<rng, mathematics_error.MathError> = "lmx_random_create"
-func clone(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_random_clone"
-func jump(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_random_jump"
-func uniform(value rng, lower frac, upper frac) -> Result<real, mathematics_error.MathError> = "lmx_random_uniform"
-func normal(value rng, mean frac, stddev frac) -> Result<real, mathematics_error.MathError> = "lmx_random_normal_with_generator"
-func normal(mean frac, stddev frac) -> Result<real, mathematics_error.MathError> = "lmx_random_normal"
-func exponential(value rng, rate frac) -> Result<real, mathematics_error.MathError> = "lmx_random_exponential"
-func integer(value rng, lower int, upper int) -> Result<int, mathematics_error.MathError> = "lmx_random_int"
-func vector(value rng, count int, lower frac, upper frac) -> Result<vector, mathematics_error.MathError> = "lmx_random_vector"
-func long_jump(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_random_long_jump"
-func gamma(value rng, shape frac, scale frac) -> Result<real, mathematics_error.MathError> = "lmx_random_gamma"
-func beta(value rng, alpha frac, beta frac) -> Result<real, mathematics_error.MathError> = "lmx_random_beta"
-func chi_squared(value rng, degrees_of_freedom frac) -> Result<real, mathematics_error.MathError> = "lmx_random_chi_squared"
-func fisher_f(value rng, first_df frac, second_df frac) -> Result<real, mathematics_error.MathError> = "lmx_random_fisher_f"
-func student_t(value rng, degrees_of_freedom frac) -> Result<real, mathematics_error.MathError> = "lmx_random_student_t"
-func poisson(value rng, lambda frac) -> Result<int, mathematics_error.MathError> = "lmx_random_poisson"
-func binomial(value rng, count int, probability frac) -> Result<int, mathematics_error.MathError> = "lmx_random_binomial"
-func shuffle(value rng, input vector) -> Result<vector, mathematics_error.MathError> = "lmx_random_shuffle"
-func seed(value int) -> Result<bool, mathematics_error.MathError> = "lmx_random_seed"
-func random_real() -> Result<real, mathematics_error.MathError> = "lmx_random_random_real"
-func random_integer(lower int, upper int) -> Result<int, mathematics_error.MathError> = "lmx_random_random_integer"
-func choice(values vector) -> Result<real, mathematics_error.MathError> = "lmx_random_choice"
+func clone(value rng) -> rng {
+    match raw.clone(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func jump(value rng) -> rng {
+    match raw.jump(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func uniform(value rng, lower num, upper num) -> num {
+    match raw.uniform(value, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func normal(value rng, mean num, stddev num) -> num {
+    match raw.normal(value, mean, stddev) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func normal(mean num, stddev num) -> num {
+    match raw.normal(mean, stddev) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func exponential(value rng, rate num) -> num {
+    match raw.exponential(value, rate) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func integer(value rng, lower int, upper int) -> int {
+    match raw.integer(value, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func vector(value rng, count int, lower num, upper num) -> vector<num> {
+    match raw.vector(value, count, lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func long_jump(value rng) -> rng {
+    match raw.long_jump(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gamma(value rng, shape num, scale num) -> num {
+    match raw.gamma(value, shape, scale) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func beta(value rng, alpha num, beta num) -> num {
+    match raw.beta(value, alpha, beta) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func chi_squared(value rng, degrees_of_freedom num) -> num {
+    match raw.chi_squared(value, degrees_of_freedom) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func fisher_f(value rng, first_df num, second_df num) -> num {
+    match raw.fisher_f(value, first_df, second_df) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func student_t(value rng, degrees_of_freedom num) -> num {
+    match raw.student_t(value, degrees_of_freedom) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func poisson(value rng, lambda num) -> int {
+    match raw.poisson(value, lambda) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func binomial(value rng, count int, probability num) -> int {
+    match raw.binomial(value, count, probability) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func shuffle(value rng, input vector<num>) -> vector<num> {
+    match raw.shuffle(value, input) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func seed(value int) -> bool {
+    match raw.seed(value) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func random_real() -> num {
+    match raw.random_real() {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func random_integer(lower int, upper int) -> int {
+    match raw.random_integer(lower, upper) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func choice(values vector<num>) -> num {
+    match raw.choice(values) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

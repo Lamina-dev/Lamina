@@ -1,14 +1,59 @@
 import std.mathematics_error
+import std.optimize.types
+import std.optimize.raw
 
-type OptimizeResult = OptimizeResult(vector, bool, int, real, text)
+func newton_system(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.newton_system(function, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-static "liblamina"
+func newton_system_with_jacobian(function func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.newton_system_with_jacobian(function, jacobian, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func newton_system(function func(vector) -> vector, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_newton_system"
-func newton_system_with_jacobian(function func(vector) -> vector, jacobian func(vector) -> matrix, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_newton_system_with_jacobian"
-func broyden(function func(vector) -> vector, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_broyden"
-func limited_memory_broyden_fletcher_goldfarb_shanno(objective func(vector) -> real, gradient func(vector) -> vector, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_limited_memory_broyden_fletcher_goldfarb_shanno"
-func levenberg_marquardt(residual func(vector) -> vector, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_levenberg_marquardt"
-func levenberg_marquardt_with_jacobian(residual func(vector) -> vector, jacobian func(vector) -> matrix, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_levenberg_marquardt_with_jacobian"
-func gradient_descent(objective func(vector) -> real, gradient func(vector) -> vector, initial vector, abs_tol frac, rel_tol frac, max_iterations int) -> Result<OptimizeResult, mathematics_error.MathError> = "lmx_optimization_gradient_descent"
-func solution(result OptimizeResult) -> Result<vector, mathematics_error.MathError> = "lmx_optimization_solution"
+func broyden(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.broyden(function, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func limited_memory_broyden_fletcher_goldfarb_shanno(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.limited_memory_broyden_fletcher_goldfarb_shanno(objective, gradient, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.levenberg_marquardt(residual, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func levenberg_marquardt_with_jacobian(residual func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.levenberg_marquardt_with_jacobian(residual, jacobian, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gradient_descent(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
+    match raw.gradient_descent(objective, gradient, initial, abs_tol, rel_tol, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func solution(result types.OptimizeResult) -> vector<num> {
+    match raw.solution(result) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

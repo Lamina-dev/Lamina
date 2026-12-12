@@ -1,416 +1,418 @@
+#include "bridge/value.hpp"
 #include "bridge/result.hpp"
 #include "bridge/conversions.hpp"
-#include "bridge/runtime_views.hpp"
+#include "runtime/math_context.hpp"
+#include "runtime/object/table.hpp"
 
-#include <cstdint>
-#include <string>
-#include <lmmc/stats.h>
-#include <lmmc/stdlib.h>
-#include <vector>
+#include <lmcas/numbers.hpp>
+#include <lmcas/statistics.hpp>
 
 using namespace lmx::bridge;
-
-extern "C" LM_API AdtObj* lmx_stats_mean(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_mean", value, lmmc_vec_mean);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_variance(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_variance", value, lmmc_vec_variance_sample);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_variance_population(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_variance_population", value,
-                              lmmc_vec_variance_population);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_stddev(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_stddev", value, lmmc_vec_stddev_sample);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_stddev_population(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_stddev_population", value,
-                              lmmc_vec_stddev_population);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_median(VectorObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return vector_stat_result("stats_median", value, lmmc_vec_median);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_quantile(VectorObj* value, const double p) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value) return result_error(MathErrorCode::InvalidArgument, __func__, "stats_quantile: null vector");
-    auto input = vector_view(value);
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_vec_quantile(&input, p, &result);
-    return lmmc_real_result("stats_quantile", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_covariance(VectorObj* lhs, VectorObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    if (!lhs || !rhs) return result_error(MathErrorCode::InvalidArgument, __func__, "stats_covariance: null vector");
-    auto left = vector_view(lhs);
-    auto right = vector_view(rhs);
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_vec_covariance_sample(&left, &right, &result);
-    return lmmc_real_result("stats_covariance", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_correlation(VectorObj* lhs, VectorObj* rhs) noexcept try {
-    ensure_lmmc_runtime();
-    if (!lhs || !rhs) return result_error(MathErrorCode::InvalidArgument, __func__, "stats_correlation: null vector");
-    auto left = vector_view(lhs);
-    auto right = vector_view(rhs);
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_vec_correlation_sample(&left, &right, &result);
-    return lmmc_real_result("stats_correlation", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_histogram(VectorObj* value, const LmInt bins) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || bins <= 0) return result_error(MathErrorCode::InvalidArgument, __func__, "stats_histogram: invalid argument");
-    auto input = vector_view(value);
-    std::vector<double> edges(static_cast<std::size_t>(bins) + 1);
-    std::vector<std::size_t> counts(static_cast<std::size_t>(bins));
-    const auto status = lmmc_vec_histogram(&input, static_cast<std::size_t>(bins),
-                                           edges.data(), counts.data());
-    if (status != LMMC_STATUS_OK) return result_error(status, "stats_histogram");
-    std::vector<double> count_values;
-    count_values.reserve(counts.size());
-    for (const auto count : counts) count_values.push_back(static_cast<double>(count));
-    std::vector<TableObj::Entry> entries;
-    entries.emplace_back("counts", take_object_value(
-        make_owned_object<VectorObj>(std::move(count_values)),
-        ValueKind::Vector));
-    entries.emplace_back("edges", take_object_value(
-        make_owned_object<VectorObj>(std::move(edges)), ValueKind::Vector));
-    return result_ok(new TableObj(std::move(entries)), ValueKind::Table);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-extern "C" LM_API AdtObj* lmx_stats_factorial(const LmInt n) noexcept try {
-    ensure_lmmc_runtime();
-    if (n < 0 || n > std::numeric_limits<std::uint32_t>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "stats.factorial: invalid argument");
-    double output = 0.0;
-    lmmc_stats_factorial(&output, static_cast<std::uint32_t>(n));
-    return std::isfinite(output)
-        ? result_ok(output)
-        : result_error(MathErrorCode::NumericalFailure, __func__, "stats.factorial: numerical overflow");
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_combinations(
-    const LmInt n, const LmInt r) noexcept try {
-    ensure_lmmc_runtime();
-    if (n < 0 || r < 0 || r > n ||
-        n > std::numeric_limits<std::uint32_t>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "stats.ncr: invalid argument");
-    double output = 0.0;
-    lmmc_stats_ncr(
-        &output, static_cast<std::uint32_t>(n),
-        static_cast<std::uint32_t>(r));
-    return std::isfinite(output)
-        ? result_ok(output)
-        : result_error(MathErrorCode::NumericalFailure, __func__, "stats.ncr: numerical overflow");
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_permutations(
-    const LmInt n, const LmInt r) noexcept try {
-    ensure_lmmc_runtime();
-    if (n < 0 || r < 0 || r > n ||
-        n > std::numeric_limits<std::uint32_t>::max())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "stats.npr: invalid argument");
-    double output = 0.0;
-    lmmc_stats_npr(
-        &output, static_cast<std::uint32_t>(n),
-        static_cast<std::uint32_t>(r));
-    return std::isfinite(output)
-        ? result_ok(output)
-        : result_error(MathErrorCode::NumericalFailure, __func__, "stats.npr: numerical overflow");
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
+using lmx::runtime::math_context;
 
 namespace {
-AdtObj* matrix_stat_output(
-    const char* operation_name, const char* name, MatrixObj* value,
-    lmmc_status_t (*operation)(const lmmc_mat_t*, lmmc_mat_t*))
-{
-    if (!value || !value->valid())
-        return result_error(MathErrorCode::InvalidArgument, operation_name, std::string(name) + ": invalid matrix");
-    auto input = matrix_view(value);
-    lmmc_mat_t output{};
-    auto status = lmmc_mat_create(value->cols(), value->cols(), &output);
-    if (status == LMMC_STATUS_OK) status = operation(&input, &output);
-    return lmmc_matrix_output(name, status, output);
-}
+using Statistic = lmcas::statistics::Statistic;
+using MatrixStatistic = lmcas::statistics::MatrixStatistic;
+using Distribution = lmcas::probability::Distribution;
+using Operation = lmcas::probability::Operation;
+} // namespace
+
+extern "C" LM_API LmValue* lmx_kernel_stats_mean(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::Mean, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.mean")));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_stats_column_mean(MatrixObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    if (!value || !value->valid())
-        return result_error(MathErrorCode::InvalidArgument, __func__, "stats.column_mean: invalid matrix");
-    auto input = matrix_view(value);
-    std::vector<double> data(value->cols());
-    lmmc_vec_t output{data.size(), data.data(), 0};
-    const auto status = lmmc_mat_column_mean(&input, &output);
-    if (status != LMMC_STATUS_OK)
-        return result_error(status, "stats.column_mean");
-    return result_ok(new VectorObj(std::move(data)), ValueKind::Vector);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_covariance_matrix_sample(
-    MatrixObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return matrix_stat_output(
-        __func__, "stats.covariance_matrix_sample", value,
-        lmmc_mat_covariance_sample);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_covariance_matrix_population(
-    MatrixObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return matrix_stat_output(
-        __func__, "stats.covariance_matrix_population", value,
-        lmmc_mat_covariance_population);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_correlation_matrix_sample(
-    MatrixObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return matrix_stat_output(
-        __func__, "stats.correlation_matrix_sample", value,
-        lmmc_mat_correlation_sample);
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-extern "C" LM_API AdtObj* lmx_stats_correlation_matrix_population(
-    MatrixObj* value) noexcept try {
-    ensure_lmmc_runtime();
-    return matrix_stat_output(
-        __func__, "stats.correlation_matrix_population", value,
-        lmmc_mat_correlation_population);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_stats_variance(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::VarianceSample, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.variance")));
+    });
 }
 
-extern "C" LM_API AdtObj* lmx_stats_normal_pdf(
-    const double x, const double mean, const double stddev) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.normal_probability_density", x, mean, stddev, lmmc_std_stats_normal_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+extern "C" LM_API LmValue* lmx_kernel_stats_variance_population(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::VariancePopulation, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.variance_population")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_normal_cdf(
-    const double x, const double mean, const double stddev) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.normal_cumulative_distribution", x, mean, stddev, lmmc_std_stats_normal_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_stddev(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::StddevSample, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.standard_deviation")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_normal_quantile(
-    const double p, const double mean, const double stddev) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.normal_quantile", p, mean, stddev,
-        lmmc_std_stats_normal_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_stddev_population(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::StddevPopulation, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.stddev_population")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_t_pdf(const double x,
-                                             const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.student_t_probability_density", x, df,
-                                   lmmc_std_stats_t_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_median(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::Median, math_argument(value), std::nullopt, std::nullopt}, math_context()),
+            "stats.median")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_t_cdf(const double x,
-                                             const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.student_t_cumulative_distribution", x, df,
-                                   lmmc_std_stats_t_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_covariance(const LmValue* lhs, const LmValue* rhs) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::CovarianceSample, math_argument(lhs), math_argument(rhs), std::nullopt}, math_context()),
+            "stats.covariance")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_t_quantile(const double p,
-                                                  const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.t_quantile", p, df,
-                                   lmmc_std_stats_t_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_correlation(const LmValue* lhs, const LmValue* rhs) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::CorrelationSample, math_argument(lhs), math_argument(rhs), std::nullopt}, math_context()),
+            "stats.correlation")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_chi2_pdf(const double x,
-                                                const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.chi_squared_probability_density", x, df,
-                                   lmmc_std_stats_chi2_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_quantile(const LmValue* value, const LmValue* p) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::summarize(
+            {Statistic::Quantile, math_argument(value), std::nullopt, math_argument(p)}, math_context()),
+            "stats.quantile")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_chi2_cdf(const double x,
-                                                const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.chi_squared_cumulative_distribution", x, df,
-                                   lmmc_std_stats_chi2_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_histogram(const LmValue* value, LmInt bins, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (bins <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.histogram", "invalid bin count");
+        auto output = kernel_take(lmcas::statistics::histogram(math_argument(value),
+            static_cast<std::size_t>(bins), precision, math_context()), "stats.histogram");
+        std::vector<lmcas::Expression> counts;
+        counts.reserve(output.counts.size());
+        for (const auto count : output.counts)
+            counts.push_back(kernel_take(lmcas::numbers::from_unsigned(count, math_context()), "stats.histogram"));
+        std::vector<lmx::runtime::TableObj::Entry> entries;
+        entries.emplace_back("counts", Value(kernel_take(lmcas::vector(std::move(counts), math_context()), "stats.histogram")));
+        entries.emplace_back("edges", Value(std::move(output.edges)));
+        return result_ok(new lmx::runtime::TableObj(std::move(entries)), ValueKind::Table);
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_chi2_quantile(const double p,
-                                                     const double df) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_binary_real_result("stats.chi2_quantile", p, df,
-                                   lmmc_std_stats_chi2_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_factorial(LmInt n) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::numbers::factorial(
+            kernel_take(lmcas::integer(n, math_context()), "stats.factorial"),
+            math_context()), "stats.factorial")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_f_pdf(
-    const double x, const double df1, const double df2) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.fisher_f_probability_density", x, df1, df2, lmmc_std_stats_f_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_combinations(LmInt n, LmInt r) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::numbers::combinations(
+            kernel_take(lmcas::integer(n, math_context()), "stats.combinations"), kernel_take(lmcas::integer(r, math_context()), "stats.combinations"),
+            math_context()), "stats.combinations")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_f_cdf(
-    const double x, const double df1, const double df2) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.fisher_f_cumulative_distribution", x, df1, df2, lmmc_std_stats_f_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_permutations(LmInt n, LmInt r) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::numbers::permutations(
+            kernel_take(lmcas::integer(n, math_context()), "stats.permutations"), kernel_take(lmcas::integer(r, math_context()), "stats.permutations"),
+            math_context()), "stats.permutations")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_f_quantile(
-    const double p, const double df1, const double df2) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.f_quantile", p, df1, df2, lmmc_std_stats_f_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_column_mean(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::matrix(
+            MatrixStatistic::ColumnMean, math_argument(value), math_context()), "stats.column_mean")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_gamma_pdf(
-    const double x, const double shape, const double scale) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.gamma_pdf", x, shape, scale, lmmc_std_stats_gamma_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_covariance_matrix_sample(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::matrix(
+            MatrixStatistic::CovarianceSample, math_argument(value), math_context()), "stats.covariance_matrix_sample")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_gamma_cdf(
-    const double x, const double shape, const double scale) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.gamma_cdf", x, shape, scale, lmmc_std_stats_gamma_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_covariance_matrix_population(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::matrix(
+            MatrixStatistic::CovariancePopulation, math_argument(value), math_context()), "stats.covariance_matrix_population")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_gamma_quantile(
-    const double p, const double shape, const double scale) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.gamma_quantile", p, shape, scale,
-        lmmc_std_stats_gamma_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_correlation_matrix_sample(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::matrix(
+            MatrixStatistic::CorrelationSample, math_argument(value), math_context()), "stats.correlation_matrix_sample")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_beta_pdf(
-    const double x, const double alpha, const double beta) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.beta_pdf", x, alpha, beta, lmmc_std_stats_beta_pdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_correlation_matrix_population(const LmValue* value) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::statistics::matrix(
+            MatrixStatistic::CorrelationPopulation, math_argument(value), math_context()), "stats.correlation_matrix_population")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_beta_cdf(
-    const double x, const double alpha, const double beta) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.beta_cdf", x, alpha, beta, lmmc_std_stats_beta_cdf);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_normal_pdf(
+    const LmValue* x, const LmValue* mean, const LmValue* stddev, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Normal, Operation::Density, math_argument(x),
+             {math_argument(mean), math_argument(stddev)}, 0, 0, 0},
+            precision, math_context()), "stats.normal_probability_density")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_beta_quantile(
-    const double p, const double alpha, const double beta) noexcept try {
-    ensure_lmmc_runtime();
-    return lmmc_ternary_real_result(
-        "stats.beta_quantile", p, alpha, beta,
-        lmmc_std_stats_beta_quantile);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_normal_cdf(
+    const LmValue* x, const LmValue* mean, const LmValue* stddev, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.normal_cumulative_distribution", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Normal, Operation::Cumulative, math_argument(x),
+             {math_argument(mean), math_argument(stddev)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.normal_cumulative_distribution")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_binomial_pmf(
-    const LmInt k, const LmInt n, const double p) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0 || n < 0) return result_error(MathErrorCode::InvalidArgument, __func__, "stats.binomial_probability_mass: invalid count");
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_std_stats_binomial_pmf(
-        static_cast<std::size_t>(k), static_cast<std::size_t>(n), p, &result);
-    return lmmc_real_result("stats.binomial_probability_mass", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_normal_quantile(
+    const LmValue* p, const LmValue* mean, const LmValue* stddev, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.normal_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Normal, Operation::Quantile, math_argument(p),
+             {math_argument(mean), math_argument(stddev)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.normal_quantile")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_binomial_cdf(
-    const LmInt k, const LmInt n, const double p) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0 || n < 0) return result_error(MathErrorCode::InvalidArgument, __func__, "stats.binomial_cumulative_distribution: invalid count");
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_std_stats_binomial_cdf(
-        static_cast<std::size_t>(k), static_cast<std::size_t>(n), p, &result);
-    return lmmc_real_result("stats.binomial_cumulative_distribution", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_t_pdf(
+    const LmValue* x, const LmValue* df, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::StudentT, Operation::Density, math_argument(x),
+             {math_argument(df)}, 0, 0, 0},
+            precision, math_context()), "stats.student_t_probability_density")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_poisson_pmf(const LmInt k,
-                                                   const double lambda) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0) return result_error(MathErrorCode::InvalidArgument, __func__, "stats.poisson_probability_mass: invalid count");
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_std_stats_poisson_pmf(
-        static_cast<std::size_t>(k), lambda, &result);
-    return lmmc_real_result("stats.poisson_probability_mass", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_t_cdf(
+    const LmValue* x, const LmValue* df, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.student_t_cumulative_distribution", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::StudentT, Operation::Cumulative, math_argument(x),
+             {math_argument(df)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.student_t_cumulative_distribution")));
+    });
 }
-extern "C" LM_API AdtObj* lmx_stats_poisson_cdf(const LmInt k,
-                                                   const double lambda) noexcept try {
-    ensure_lmmc_runtime();
-    if (k < 0) return result_error(MathErrorCode::InvalidArgument, __func__, "stats.poisson_cumulative_distribution: invalid count");
-    lmmc_real_t result = 0.0;
-    const auto status = lmmc_std_stats_poisson_cdf(
-        static_cast<std::size_t>(k), lambda, &result);
-    return lmmc_real_result("stats.poisson_cumulative_distribution", status, result);
-} catch (...) {
-    return c_abi_current_exception(__func__);
+
+extern "C" LM_API LmValue* lmx_kernel_stats_t_quantile(
+    const LmValue* p, const LmValue* df, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.t_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::StudentT, Operation::Quantile, math_argument(p),
+             {math_argument(df)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.t_quantile")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_chi2_pdf(
+    const LmValue* x, const LmValue* df, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::ChiSquared, Operation::Density, math_argument(x),
+             {math_argument(df)}, 0, 0, 0},
+            precision, math_context()), "stats.chi_squared_probability_density")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_chi2_cdf(
+    const LmValue* x, const LmValue* df, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.chi_squared_cumulative_distribution", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::ChiSquared, Operation::Cumulative, math_argument(x),
+             {math_argument(df)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.chi_squared_cumulative_distribution")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_chi2_quantile(
+    const LmValue* p, const LmValue* df, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.chi2_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::ChiSquared, Operation::Quantile, math_argument(p),
+             {math_argument(df)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.chi2_quantile")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_f_pdf(
+    const LmValue* x, const LmValue* df1, const LmValue* df2, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::F, Operation::Density, math_argument(x),
+             {math_argument(df1), math_argument(df2)}, 0, 0, 0},
+            precision, math_context()), "stats.fisher_f_probability_density")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_f_cdf(
+    const LmValue* x, const LmValue* df1, const LmValue* df2, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.fisher_f_cumulative_distribution", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::F, Operation::Cumulative, math_argument(x),
+             {math_argument(df1), math_argument(df2)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.fisher_f_cumulative_distribution")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_f_quantile(
+    const LmValue* p, const LmValue* df1, const LmValue* df2, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.f_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::F, Operation::Quantile, math_argument(p),
+             {math_argument(df1), math_argument(df2)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.f_quantile")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_gamma_pdf(
+    const LmValue* x, const LmValue* shape, const LmValue* scale, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Gamma, Operation::Density, math_argument(x),
+             {math_argument(shape), math_argument(scale)}, 0, 0, 0},
+            precision, math_context()), "stats.gamma_pdf")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_gamma_cdf(
+    const LmValue* x, const LmValue* shape, const LmValue* scale, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.gamma_cdf", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Gamma, Operation::Cumulative, math_argument(x),
+             {math_argument(shape), math_argument(scale)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.gamma_cdf")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_gamma_quantile(
+    const LmValue* p, const LmValue* shape, const LmValue* scale, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.gamma_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Gamma, Operation::Quantile, math_argument(p),
+             {math_argument(shape), math_argument(scale)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.gamma_quantile")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_beta_pdf(
+    const LmValue* x, const LmValue* alpha, const LmValue* beta, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Beta, Operation::Density, math_argument(x),
+             {math_argument(alpha), math_argument(beta)}, 0, 0, 0},
+            precision, math_context()), "stats.beta_pdf")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_beta_cdf(
+    const LmValue* x, const LmValue* alpha, const LmValue* beta, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.beta_cdf", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Beta, Operation::Cumulative, math_argument(x),
+             {math_argument(alpha), math_argument(beta)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.beta_cdf")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_beta_quantile(
+    const LmValue* p, const LmValue* alpha, const LmValue* beta, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.beta_quantile", "invalid iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Beta, Operation::Quantile, math_argument(p),
+             {math_argument(alpha), math_argument(beta)}, 0, 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.beta_quantile")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_binomial_pmf(
+    LmInt k, LmInt n, const LmValue* p, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (k < 0 || n < 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.binomial_probability_mass", "invalid count or iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Binomial, Operation::Density, std::nullopt, {math_argument(p)},
+             static_cast<std::size_t>(k), static_cast<std::size_t>(n), 0},
+            precision, math_context()), "stats.binomial_probability_mass")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_binomial_cdf(
+    LmInt k, LmInt n, const LmValue* p, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (k < 0 || n < 0 || maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.binomial_cumulative_distribution", "invalid count or iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Binomial, Operation::Cumulative, std::nullopt, {math_argument(p)},
+             static_cast<std::size_t>(k), static_cast<std::size_t>(n), static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.binomial_cumulative_distribution")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_poisson_pmf(
+    LmInt k, const LmValue* lambda, LmInt precision) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (k < 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.poisson_probability_mass", "invalid count or iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Poisson, Operation::Density, std::nullopt, {math_argument(lambda)},
+             static_cast<std::size_t>(k), 0, 0},
+            precision, math_context()), "stats.poisson_probability_mass")));
+    });
+}
+
+extern "C" LM_API LmValue* lmx_kernel_stats_poisson_cdf(
+    LmInt k, const LmValue* lambda, LmInt precision, LmInt maximum_iterations) noexcept {
+    return abi_result_call(__func__, [&] {
+        if (k < 0 || maximum_iterations <= 0)
+            return result_error(MathErrorCode::InvalidArgument, "stats.poisson_cumulative_distribution", "invalid count or iteration limit");
+        return result_ok(Value(kernel_take(lmcas::probability::evaluate(
+            {Distribution::Poisson, Operation::Cumulative, std::nullopt, {math_argument(lambda)},
+             static_cast<std::size_t>(k), 0, static_cast<std::size_t>(maximum_iterations)},
+            precision, math_context()), "stats.poisson_cumulative_distribution")));
+    });
 }

@@ -1,0 +1,10 @@
+import std.mathematics_error
+import std.nonlinear.types
+
+static "liblamina"
+
+func bisection(function func(num) -> num, left num, right num, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.RootResult, mathematics_error.MathError> = "lmx_kernel_nonlinear_equations_bisection"
+func newton(function func(num) -> num, initial num, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.RootResult, mathematics_error.MathError> = "lmx_kernel_nonlinear_equations_newton"
+func newton_with_derivative(function func(num) -> num, derivative func(num) -> num, initial num, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.RootResult, mathematics_error.MathError> = "lmx_kernel_nonlinear_equations_newton_with_derivative"
+func secant(function func(num) -> num, first num, second num, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.RootResult, mathematics_error.MathError> = "lmx_kernel_nonlinear_equations_secant"
+func root(result types.RootResult) -> num = "lmx_kernel_nonlinear_equations_root"

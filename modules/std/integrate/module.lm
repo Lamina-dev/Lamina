@@ -1,19 +1,67 @@
 import std.mathematics_error
+import std.integrate.types
+import std.integrate.raw
 
-type IntegralResult = IntegralResult(real, real, int, text)
+func adaptive(integrand func(num) -> num, lower num, upper num, absolute_tolerance num, relative_tolerance num, max_depth int, precision int) -> types.IntegralResult {
+    match raw.adaptive(integrand, lower, upper, absolute_tolerance, relative_tolerance, max_depth, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-static "liblamina"
-func adaptive(integrand func(real) -> real, lower frac, upper frac,
-              absolute_tolerance frac, relative_tolerance frac,
-              max_depth int) -> Result<IntegralResult, mathematics_error.MathError> = "lmx_integration_adaptive"
+func value(result types.IntegralResult) -> num {
+    raw.value(result)
+}
 
+func status(result types.IntegralResult) -> text {
+    raw.status(result)
+}
 
-func value(result IntegralResult) -> real = "lmx_integration_value"
-func status(result IntegralResult) -> text = "lmx_integration_status"
-func trapezoid(integrand func(real) -> real, lower frac, upper frac, intervals int) -> Result<real, mathematics_error.MathError> = "lmx_integration_trapezoid"
-func simpson(integrand func(real) -> real, lower frac, upper frac, intervals int) -> Result<real, mathematics_error.MathError> = "lmx_integration_simpson"
-func gauss_legendre(integrand func(real) -> real, lower frac, upper frac, order int) -> Result<real, mathematics_error.MathError> = "lmx_integration_gauss_legendre"
-func romberg(integrand func(real) -> real, lower frac, upper frac, tolerance frac, max_iterations int) -> Result<IntegralResult, mathematics_error.MathError> = "lmx_integration_romberg"
-func tanh_sinh(integrand func(real) -> real, lower frac, upper frac, tolerance frac, max_nodes int) -> Result<IntegralResult, mathematics_error.MathError> = "lmx_integration_tanh_sinh"
-func gauss_hermite(integrand func(real) -> real, order int) -> Result<real, mathematics_error.MathError> = "lmx_integration_gauss_hermite"
-func gauss_laguerre(integrand func(real) -> real, order int) -> Result<real, mathematics_error.MathError> = "lmx_integration_gauss_laguerre"
+func trapezoid(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num {
+    match raw.trapezoid(integrand, lower, upper, intervals, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func simpson(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num {
+    match raw.simpson(integrand, lower, upper, intervals, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gauss_legendre(integrand func(num) -> num, lower num, upper num, order int, precision int) -> num {
+    match raw.gauss_legendre(integrand, lower, upper, order, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func romberg(integrand func(num) -> num, lower num, upper num, tolerance num, max_iterations int, precision int) -> types.IntegralResult {
+    match raw.romberg(integrand, lower, upper, tolerance, max_iterations, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func tanh_sinh(integrand func(num) -> num, lower num, upper num, tolerance num, max_nodes int, precision int) -> types.IntegralResult {
+    match raw.tanh_sinh(integrand, lower, upper, tolerance, max_nodes, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gauss_hermite(integrand func(num) -> num, order int, precision int) -> num {
+    match raw.gauss_hermite(integrand, order, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func gauss_laguerre(integrand func(num) -> num, order int, precision int) -> num {
+    match raw.gauss_laguerre(integrand, order, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

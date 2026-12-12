@@ -1,0 +1,15 @@
+import std.mathematics_error
+import std.integrate.types
+
+static "liblamina"
+
+func adaptive(integrand func(num) -> num, lower num, upper num, absolute_tolerance num, relative_tolerance num, max_depth int, precision int) -> Result<types.IntegralResult, mathematics_error.MathError> = "lmx_kernel_integration_adaptive"
+func value(result types.IntegralResult) -> num = "lmx_kernel_integration_value"
+func status(result types.IntegralResult) -> text = "lmx_kernel_integration_status"
+func trapezoid(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_integration_trapezoid"
+func simpson(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_integration_simpson"
+func gauss_legendre(integrand func(num) -> num, lower num, upper num, order int, precision int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_integration_gauss_legendre"
+func romberg(integrand func(num) -> num, lower num, upper num, tolerance num, max_iterations int, precision int) -> Result<types.IntegralResult, mathematics_error.MathError> = "lmx_kernel_integration_romberg"
+func tanh_sinh(integrand func(num) -> num, lower num, upper num, tolerance num, max_nodes int, precision int) -> Result<types.IntegralResult, mathematics_error.MathError> = "lmx_kernel_integration_tanh_sinh"
+func gauss_hermite(integrand func(num) -> num, order int, precision int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_integration_gauss_hermite"
+func gauss_laguerre(integrand func(num) -> num, order int, precision int) -> Result<num, mathematics_error.MathError> = "lmx_kernel_integration_gauss_laguerre"

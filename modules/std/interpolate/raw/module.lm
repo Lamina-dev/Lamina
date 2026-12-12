@@ -1,0 +1,11 @@
+import std.mathematics_error
+
+static "liblamina"
+
+func linear(x vector<num>, y vector<num>, query vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_linear"
+func lagrange(x vector<num>, y vector<num>, query vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_lagrange"
+func cubic_spline(x vector<num>, y vector<num>, query vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_cubic_spline"
+func piecewise_cubic_hermite(x vector<num>, y vector<num>, query vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_piecewise_cubic_hermite"
+func akima(x vector<num>, y vector<num>, query vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_akima"
+func bilinear(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_bilinear"
+func bicubic(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_interpolation_bicubic"

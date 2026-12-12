@@ -1,11 +1,51 @@
 import std.mathematics_error
+import std.interpolate.raw
 
-static "liblamina"
+func linear(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
+    match raw.linear(x, y, query, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
 
-func linear(x vector, y vector, query vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_linear"
-func lagrange(x vector, y vector, query vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_lagrange"
-func cubic_spline(x vector, y vector, query vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_cubic_spline"
-func piecewise_cubic_hermite(x vector, y vector, query vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_piecewise_cubic_hermite"
-func akima(x vector, y vector, query vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_akima"
-func bilinear(x vector, y vector, values matrix, query_x vector, query_y vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_bilinear"
-func bicubic(x vector, y vector, values matrix, query_x vector, query_y vector) -> Result<vector, mathematics_error.MathError> = "lmx_interpolation_bicubic"
+func lagrange(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
+    match raw.lagrange(x, y, query, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func cubic_spline(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
+    match raw.cubic_spline(x, y, query, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func piecewise_cubic_hermite(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
+    match raw.piecewise_cubic_hermite(x, y, query, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func akima(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
+    match raw.akima(x, y, query, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func bilinear(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> {
+    match raw.bilinear(x, y, values, query_x, query_y, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func bicubic(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> {
+    match raw.bicubic(x, y, values, query_x, query_y, precision) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}

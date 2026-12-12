@@ -1,0 +1,13 @@
+import std.mathematics_error
+import std.optimize.types
+
+static "liblamina"
+
+func newton_system(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_newton_system"
+func newton_system_with_jacobian(function func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_newton_system_with_jacobian"
+func broyden(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_broyden"
+func limited_memory_broyden_fletcher_goldfarb_shanno(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_limited_memory_broyden_fletcher_goldfarb_shanno"
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_levenberg_marquardt"
+func levenberg_marquardt_with_jacobian(residual func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_levenberg_marquardt_with_jacobian"
+func gradient_descent(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> Result<types.OptimizeResult, mathematics_error.MathError> = "lmx_kernel_optimization_gradient_descent"
+func solution(result types.OptimizeResult) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_optimization_solution"

@@ -1,0 +1,27 @@
+import std.mathematics_error
+
+static "liblamina"
+
+# Continuous samples use fifteen significant decimal digits.
+func create(seed int) -> Result<rng, mathematics_error.MathError> = "lmx_kernel_random_create"
+func clone(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_kernel_random_clone"
+func jump(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_kernel_random_jump"
+func uniform(value rng, lower num, upper num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_uniform"
+func normal(value rng, mean num, stddev num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_normal_with_generator"
+func normal(mean num, stddev num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_normal"
+func exponential(value rng, rate num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_exponential"
+func integer(value rng, lower int, upper int) -> Result<int, mathematics_error.MathError> = "lmx_kernel_random_int"
+func vector(value rng, count int, lower num, upper num) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_random_vector"
+func long_jump(value rng) -> Result<rng, mathematics_error.MathError> = "lmx_kernel_random_long_jump"
+func gamma(value rng, shape num, scale num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_gamma"
+func beta(value rng, alpha num, beta num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_beta"
+func chi_squared(value rng, degrees_of_freedom num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_chi_squared"
+func fisher_f(value rng, first_df num, second_df num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_fisher_f"
+func student_t(value rng, degrees_of_freedom num) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_student_t"
+func poisson(value rng, lambda num) -> Result<int, mathematics_error.MathError> = "lmx_kernel_random_poisson"
+func binomial(value rng, count int, probability num) -> Result<int, mathematics_error.MathError> = "lmx_kernel_random_binomial"
+func shuffle(value rng, input vector<num>) -> Result<vector<num>, mathematics_error.MathError> = "lmx_kernel_random_shuffle"
+func seed(value int) -> Result<bool, mathematics_error.MathError> = "lmx_kernel_random_seed"
+func random_real() -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_random_real"
+func random_integer(lower int, upper int) -> Result<int, mathematics_error.MathError> = "lmx_kernel_random_random_integer"
+func choice(values vector<num>) -> Result<num, mathematics_error.MathError> = "lmx_kernel_random_choice"
