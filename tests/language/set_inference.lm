@@ -1,7 +1,7 @@
 import std
 
 sym x
-let symbolic set<expr> = {x, 2}
+let symbolic set<num> = {x, 2}
 let numeric = {1, 1/1, 2}
 let empty set<int> = {}
 

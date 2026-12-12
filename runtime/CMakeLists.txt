@@ -1,30 +1,27 @@
 add_library(lamina_runtime OBJECT
     binary.cpp
     vm.cpp
-    object/fraction.cpp
+    numeric.cpp
+    numeric.hpp
+    math_context.cpp
+    math_context.hpp
+    native_format.cpp
+    native_format.hpp
+    object/math_error.hpp
     object/StringObj.cpp
     object/adt.cpp
     object/literal.cpp
     object/object.cpp
     object/value.cpp
-    object/complex.cpp
-    object/complex.hpp
-    object/vector.cpp
-    object/vector.hpp
-    object/matrix.cpp
-    object/matrix.hpp
     object/table.cpp
     object/table.hpp
-    object/random.cpp
     object/random.hpp
-    object/quantity.cpp
-    object/quantity.hpp
     object/sparse.cpp
     object/sparse.hpp
-    object/tensor.cpp
-    object/tensor.hpp
     object/assumptions.cpp
     object/assumptions.hpp
+    object/rule.cpp
+    object/rule.hpp
     object/code_module.cpp
     gc.cpp
         object/array.cpp

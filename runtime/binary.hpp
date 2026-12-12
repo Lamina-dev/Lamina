@@ -5,14 +5,11 @@
 namespace lmx::runtime {
 
 enum class ConstantId : uint8_t {
-    Int, Frac, Str, Arr, AdtConstructor
+    Str, Arr, AdtConstructor, ExactNumber, NumericContract, NumericConversion, MathConstant,
+    NativeArgumentKinds
 };
 struct ConstantPoolInfo;
 #pragma pack(push, 1)
-struct FracInfo {
-    int32_t num;
-    int32_t den;
-};
 struct StringInfo {
     uint32_t length;
 
@@ -39,18 +36,25 @@ struct ArrayInfo;
 struct ConstantPoolInfo {
     ConstantId id;
     union {
-        const int64_t int_value;
-        const FracInfo* frac_info;
         const StringInfo* str;
         const ArrayInfo* arr;
+        // Length-delimited Kernel encoding of a finite exact rational.
+        const StringInfo* exact_number;
+        // Closed finite scalar graph, preserving exact and approximate payloads.
+        const StringInfo* math_constant;
+        // Unit tag 5: label, exact scale record, dimension powers, scalar child.
+        const StringInfo* numeric_contract;
+        // Recursive shape with exact scale ratios only; no unit metadata.
+        const StringInfo* numeric_conversion;
+        // One NativeAbiKind byte per argument at an explicit call boundary.
+        const StringInfo* native_argument_kinds;
         const AdtConstructorInfo* adt_constructor;
     };
 
-    explicit ConstantPoolInfo(decltype(int_value) int_value) noexcept;
-    explicit ConstantPoolInfo(decltype(frac_info) frac_info) noexcept;
     explicit ConstantPoolInfo(decltype(str) str) noexcept;
     explicit ConstantPoolInfo(decltype(arr) arr) noexcept;
     explicit ConstantPoolInfo(decltype(adt_constructor) adt_constructor) noexcept;
+    ConstantPoolInfo(ConstantId id, const StringInfo* text) noexcept;
 
 };
 

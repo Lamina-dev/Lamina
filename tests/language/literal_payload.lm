@@ -10,6 +10,6 @@ std.printf("%d %d %d %d %d %d\n",
     2 in values,
     4 not in values,
     values == same,
-    1 in closed,
-    1 not in open,
-    match binding { Binding.Binding(left, right) => left + right })
+    if 1 in closed { true } else { false },
+    if 1 not in open { true } else { false },
+    std.cas.substitute(1 as num, binding) + 1)

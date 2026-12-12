@@ -26,7 +26,7 @@ let none Option<int> = Option.None
 let result Result<int, text> = Result.Ok(9)
 let values = {Option.Some(4), Option.None}
 let group = Group({1, 2, 3})
-let binding = 1 => 2
+let binding = Binding.Binding(1, 2)
 
 std.printf("%d %d %d %d %d %d %d\n",
     root(tree),

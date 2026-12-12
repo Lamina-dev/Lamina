@@ -37,6 +37,7 @@ public:
     [[nodiscard]] std::string type_info() const noexcept;
 
     [[nodiscard]] const char* c_str() const noexcept;
+    [[nodiscard]] const std::string& value() const noexcept { return data; }
 };
 
 

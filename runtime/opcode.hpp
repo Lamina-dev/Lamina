@@ -12,7 +12,6 @@ enum Opcode : uint8_t {
     GetFalse,   // reg(1)
     GetNull,    // reg(1)
 
-    IConst,     // reg(1) imm(2)
     NewTuple,     // reg(1) count(1)
     NewArray,   // reg(1) len(2)
     ArrLoad,       // reg(1) reg(1) reg(1)
@@ -22,6 +21,7 @@ enum Opcode : uint8_t {
     FuncCreate,     // reg(1) constant_tag_idx(2)
 
     ArrStore, //  reg(1) reg(1) reg(1)
+    PathStore,
     CCall,       // type_cpidx(2) arg_count(1)
     CallFast,    // idx(2) arg_count(1)
     Ret,    // reg(1)
@@ -44,8 +44,11 @@ enum Opcode : uint8_t {
     AdtNew, AdtIs, AdtGet,
     LiteralNew, Contains, NotContains,
     Raise, // source reg(1)
-    SetUnion, SetIntersection, SetDifference, SetSymmetricDifference, SetSubset
-    // destination reg(1), lhs reg(1), rhs reg(1)
+    SetUnion, SetIntersection, SetDifference, SetSymmetricDifference, SetSubset,
+    EqvConst, Equivalent, CheckNumeric, CheckInt64, CheckCondition,
+    Approximate, CountInit, CountNext, Not, Symbol, ImaginaryUnit,
+    GetNativeFunc, CheckContract, GetModuleNativeAttr, ConvertNumericContract,
+    RuleNew, CallVariadic, ArrayLength, DeclareType
 };
 
 }

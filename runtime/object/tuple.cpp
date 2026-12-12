@@ -12,7 +12,7 @@ void combine_hash(std::size_t& seed, const std::size_t value) noexcept {
 }
 }
 
-bool TupleObj::equals(const TupleObj& other) const noexcept {
+bool TupleObj::equals(const TupleObj& other) const {
     if (len_ != other.len_) return false;
     for (std::size_t i = 0; i < len_; ++i) {
         if (data[i] != other.data[i]) return false;
@@ -20,13 +20,13 @@ bool TupleObj::equals(const TupleObj& other) const noexcept {
     return true;
 }
 
-std::size_t TupleObj::hash() const noexcept {
+std::size_t TupleObj::hash() const {
     std::size_t result = std::hash<std::size_t>{}(len_);
     for (std::size_t i = 0; i < len_; ++i) combine_hash(result, data[i].hash());
     return result;
 }
 
-std::string TupleObj::to_string() const noexcept {
+std::string TupleObj::to_string() const {
     std::ostringstream out;
     out << '(';
     for (std::size_t i = 0; i < len_; ++i) {

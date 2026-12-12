@@ -2,20 +2,20 @@
 
 #include "object.hpp"
 
-struct lmmc_rng_t;
+#include <lmcas/random.hpp>
 
 namespace lmx::runtime {
 
 class RandomObj final : public Object {
-    lmmc_rng_t* rng_;
+    lmcas::random::Generator generator_;
 
 public:
-    explicit RandomObj(lmmc_rng_t* rng) noexcept
-        : Object(ObjectKind::Random), rng_(rng) {}
-    ~RandomObj() noexcept;
+    explicit RandomObj(lmcas::random::Generator generator) noexcept
+        : Object(ObjectKind::Random), generator_(std::move(generator)) {}
 
-    [[nodiscard]] lmmc_rng_t* handle() const noexcept { return rng_; }
-    [[nodiscard]] std::string to_string() const noexcept { return "<rng>"; }
+    [[nodiscard]] lmcas::random::Generator& generator() noexcept { return generator_; }
+    [[nodiscard]] const lmcas::random::Generator& generator() const noexcept { return generator_; }
+    [[nodiscard]] std::string to_string() const { return "<rng>"; }
 };
 
 }

@@ -1,30 +1,62 @@
 #include "assumptions.hpp"
-
-#include <functional>
+#include "../error.hpp"
+#include "../math_context.hpp"
 #include <utility>
 
 namespace lmx::runtime {
 
-AssumptionsObj::AssumptionsObj()
-    : Object(ObjectKind::Assumptions) {}
+AssumptionsObj::AssumptionsObj(std::shared_ptr<const lmcas::Assumptions> snapshot) noexcept
+    : Object(ObjectKind::Assumptions), snapshot_(std::move(snapshot)) {}
 
-AssumptionsObj::AssumptionsObj(LMCAS::AssumptionContext context)
-    : Object(ObjectKind::Assumptions), context_(std::move(context)) {}
+void AssumptionsObj::replace(std::shared_ptr<const lmcas::Assumptions> snapshot) noexcept {
+    snapshot_ = std::move(snapshot);
+}
+
+void AssumptionsObj::push() {
+    MathScope scope;
+    auto snapshot = snapshot_ ? lmcas::Outcome<std::shared_ptr<const lmcas::Assumptions>>(snapshot_) :
+        lmcas::Assumptions::empty(scope.context());
+    if (!snapshot) throw VmFault(math_error(snapshot.error(), "assumptions.push"));
+    auto pushed = snapshot.value()->push_scope(scope.context());
+    if (!pushed) throw VmFault(math_error(pushed.error(), "assumptions.push"));
+    snapshot_ = std::move(pushed).value();
+}
+
+void AssumptionsObj::pop() {
+    if (!snapshot_ || snapshot_->depth() == 1)
+        throw VmFault(MathError{MathErrorCode::InvalidArgument, "assumptions.pop",
+                                "cannot pop the base assumptions scope"});
+    MathScope scope;
+    auto popped = snapshot_->pop_scope(scope.context());
+    if (!popped) throw VmFault(math_error(popped.error(), "assumptions.pop"));
+    snapshot_ = std::move(popped).value();
+}
 
 AssumptionsObj* AssumptionsObj::copy() const {
-    return new AssumptionsObj(context_);
+    return new AssumptionsObj(snapshot_);
+}
+
+namespace {
+bool same_snapshot(const std::shared_ptr<const lmcas::Assumptions>& left,
+                   const std::shared_ptr<const lmcas::Assumptions>& right) noexcept {
+    if (left == right) return true;
+    if (!left) return right->depth() == 1 && right->facts().empty();
+    if (!right) return left->depth() == 1 && left->facts().empty();
+    return lmcas::same_structure(*left, *right);
+}
+
 }
 
 bool AssumptionsObj::equals(const AssumptionsObj& other) const {
-    return context_.serialize() == other.context_.serialize();
+    return same_snapshot(snapshot_, other.snapshot_);
 }
 
 std::size_t AssumptionsObj::hash() const {
-    return std::hash<std::string>{}(context_.serialize());
+    return snapshot_ ? static_cast<std::size_t>(lmcas::structural_hash(*snapshot_)) : 0;
 }
 
-std::string AssumptionsObj::to_string() const noexcept {
-    return "assumptions(depth=" + std::to_string(context_.depth()) + ")";
+std::string AssumptionsObj::to_string() const {
+    return "assumptions(depth=" + std::to_string(depth()) + ")";
 }
 
 } // namespace lmx::runtime

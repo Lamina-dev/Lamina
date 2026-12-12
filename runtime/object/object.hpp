@@ -11,19 +11,16 @@ enum {
     Code  ,
     String,
     Table ,
-    Vector,
-    Matrix,
     Array ,
-    Expr,
+    MathError,
     Tuple,
     Adt,
     Literal,
-    Complex,
     Random,
-    Quantity,
     Sparse,
-    Tensor,
     Assumptions,
+    SymbolicFunction,
+    Rule,
 };
 }
 class Object {
@@ -43,6 +40,6 @@ public:
     [[nodiscard]] uint32_t get_rc() const noexcept {
         return rc;
     }
-    [[nodiscard]] static std::string to_string(Object* obj) noexcept;
+    [[nodiscard]] static std::string to_string(Object* obj);
 };
 }

@@ -1,0 +1,7 @@
+import std
+
+var item = [1]
+let values = {item, [2], [1]}
+item[0] = 3
+std.printf("%d,%d,%d,%d", [1] in values, [2] in values,
+    [3] not in values, values == {[1], [2]})

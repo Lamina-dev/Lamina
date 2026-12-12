@@ -8,7 +8,6 @@
 #include <limits>
 #include <stdexcept>
 
-#include "object/fraction.hpp"
 #include "object/adt.hpp"
 #include "object/literal.hpp"
 #include <cmath>
@@ -18,16 +17,26 @@
 
 #include "object/array.hpp"
 #include "object/tuple.hpp"
+#include "object/rule.hpp"
+#include "object/table.hpp"
+#include "numeric.hpp"
+#include "math_context.hpp"
+#include <lmcas/collections.hpp>
+#include <lmcas/relations.hpp>
+#include <lmcas/sets.hpp>
 
 namespace lmx::runtime {
 namespace {
 thread_local LaminaVM* active_vm = nullptr;
 }
-LaminaVM::LaminaVM(const int argc, char **argv) noexcept :
+LaminaVM::LaminaVM(const int argc, char **argv) :
+    free_frames(LMX_CALLSTACK_MAX_COUNT),
     stack(new Value[LMX_VM_REG_COUNT * LMX_CALLSTACK_MAX_COUNT]),
     regs(stack),
     args(argv, argc),
-    call_vm(dcNewCallVM(4096)) {}
+    call_vm(dcNewCallVM(4096)) {
+    free_frames.clear();
+}
 
 LaminaVM::~LaminaVM() noexcept {
     delete[] stack;
@@ -40,50 +49,35 @@ Value &LaminaVM::get_reg(const uint8_t reg) const noexcept {
     return regs[reg];
 }
 
-Frame::Frame(Frame* last, CodeModuleObj* mod, const uint8_t *ret_addr, const size_t local_count) noexcept
+Frame::Frame(Frame* last, CodeModuleObj* mod, const uint8_t *ret_addr, const size_t local_count)
     : last(last), mod(mod), ret_addr(ret_addr), local_vars(local_count)
 {}
 
 Frame::~Frame() noexcept = default;
 
 namespace {
-void build_constant(LmGCAllocator &allocator, const ConstantPoolInfo &c, Value &dest);
-
-Fraction::component_type fraction_component(const LmInt value) {
-    if (value < std::numeric_limits<Fraction::component_type>::min() ||
-        value > std::numeric_limits<Fraction::component_type>::max()) {
-        throw std::overflow_error("integer is outside the Fraction representation");
-    }
-    return static_cast<Fraction::component_type>(value);
+template<class T>
+T vm_math(lmcas::Outcome<T> result, const char* operation) {
+    if (!result) throw VmFault(math_error(result.error(), operation));
+    return std::move(result).value();
 }
 
-Fraction as_fraction(const Value& value) {
-    if (value.kind == ValueKind::Fraction) return value.frac_val;
-    if (value.kind == ValueKind::Int) {
-        return Fraction(fraction_component(value.int_val), 1);
-    }
-    throw std::invalid_argument("fraction opcode received a non-numeric value");
-}
+void build_constant(LmGCAllocator &allocator, const CodeModuleObj& module,
+                    const ConstantPoolInfo &c, Value &dest);
 
-double as_real(const Value& value) noexcept {
-    if (value.kind == ValueKind::Real) return value.real_val;
-    if (value.kind == ValueKind::Fraction) return value.frac_val.to_float();
-    if (value.kind == ValueKind::Int) return static_cast<double>(value.int_val);
-    assert(false && "real opcode received a non-numeric value");
-    return 0.0;
-}
-
-bool uses_real(const Value& lhs, const Value& rhs) noexcept {
-    return lhs.kind == ValueKind::Real || rhs.kind == ValueKind::Real;
-}
-void make_elem(LmGCAllocator &allocator, ArrayObj *arr, const uint32_t idx, const ConstantPoolInfo &e) {
+// Map lookups bind references, so copy packed pool keys to aligned locals.
+void make_elem(LmGCAllocator &allocator, const CodeModuleObj& module, ArrayObj *arr, const uint32_t idx, const ConstantPoolInfo &e) {
     switch (e.id) {
-    case ConstantId::Int:
-        arr->store(idx, Value(e.int_value));
+    case ConstantId::ExactNumber: {
+        const auto* text = e.exact_number;
+        arr->store(idx, module.exact_constants.at(text));
         break;
-    case ConstantId::Frac:
-        arr->store(idx, Value(e.frac_info->num, e.frac_info->den));
+    }
+    case ConstantId::MathConstant: {
+        const auto* text = e.math_constant;
+        arr->store(idx, module.math_constants.at(text));
         break;
+    }
     case ConstantId::Str: {
         Value v(allocator.alloc_string(e.str->data(), e.str->length));
         arr->store(idx, std::move(v)); // store 内部已把 v 置空
@@ -91,37 +85,43 @@ void make_elem(LmGCAllocator &allocator, ArrayObj *arr, const uint32_t idx, cons
     }
     case ConstantId::Arr: {
         Value v;
-        build_constant(allocator, e, v);
+        build_constant(allocator, module, e, v);
         arr->store(idx, std::move(v));
         break;
     }
     default:
-        break;
+        VM_ERROR(RuntimeErrorType::ModuleLoad, "invalid array constant");
     }
 }
 
-void build_constant(LmGCAllocator &allocator, const ConstantPoolInfo &c, Value &dest) {
+void build_constant(LmGCAllocator &allocator, const CodeModuleObj& module,
+                    const ConstantPoolInfo &c, Value &dest) {
     switch (c.id) {
-    case ConstantId::Int:
-        dest = c.int_value;
+    case ConstantId::ExactNumber: {
+        const auto* text = c.exact_number;
+        dest = module.exact_constants.at(text);
         break;
-    case ConstantId::Frac:
-        dest = Value(c.frac_info->num, c.frac_info->den);
+    }
+    case ConstantId::MathConstant: {
+        const auto* text = c.math_constant;
+        dest = module.math_constants.at(text);
         break;
+    }
     case ConstantId::Str:
         dest = allocator.alloc_string(c.str->data(), c.str->length);
         break;
     case ConstantId::Arr: {
         const auto *ai = c.arr;
-        auto *arr = reinterpret_cast<ArrayObj *>(allocator.alloc_array(ai->len));
+        Value value(allocator.alloc_array(ai->len));
+        auto *arr = static_cast<ArrayObj*>(value.obj);
         for (uint32_t i = 0; i < ai->len; i++) {
-            make_elem(allocator, arr, i, ai->data()[i]);
+            make_elem(allocator, module, arr, i, ai->data()[i]);
         }
-        dest = arr;
+        dest = std::move(value);
         break;
     }
     default:
-        break;
+        VM_ERROR(RuntimeErrorType::ModuleLoad, "constant is not a value");
     }
 }
 } // namespace
@@ -131,10 +131,10 @@ void build_constant(LmGCAllocator &allocator, const ConstantPoolInfo &c, Value &
 static const void* dispatch[] = {\
     &&opNop, &&opNew,\
     &&opGetTrue, &&opGetFalse, &&opGetNull,\
-    &&opIConst, &&opNewTuple, &&opNewArray, &&opArrLoad, &&opHalt,\
+    &&opNewTuple, &&opNewArray, &&opArrLoad, &&opHalt,\
     &&opIAdd, &&opISub, &&opIMul, &&opIDiv, &&opIMod, &&opIPow, &&opINeg,\
     &&opFuncCreate,\
-    &&opArrStore, &&opCCall, &&opCallFast, &&opRet,\
+    &&opArrStore, &&opPathStore, &&opCCall, &&opCallFast, &&opRet,\
     &&opGoto,\
     &&opICmpEq, &&opICmpNe, &&opICmpLt, &&opICmpLe, &&opICmpGt, &&opICmpGe,\
     &&opIfTrue, &&opIfFalse,\
@@ -149,7 +149,11 @@ static const void* dispatch[] = {\
     &&opLiteralNew, &&opContains, &&opNotContains,\
     &&opRaise,\
     &&opSetUnion, &&opSetIntersection, &&opSetDifference,\
-    &&opSetSymmetricDifference, &&opSetSubset\
+    &&opSetSymmetricDifference, &&opSetSubset,\
+    &&opEqvConst, &&opEquivalent, &&opCheckNumeric, &&opCheckInt64, &&opCheckCondition,\
+    &&opApproximate, &&opCountInit, &&opCountNext, &&opNot,\
+    &&opSymbol, &&opImaginaryUnit, &&opGetNativeFunc, &&opCheckContract, &&opGetModuleNativeAttr,\
+    &&opConvertNumericContract, &&opRuleNew, &&opCallVariadic, &&opArrayLength, &&opDeclareType\
 };\
 goto *dispatch[*ip];
 
@@ -191,31 +195,45 @@ static bool adt_matches(
                          value.constructor()) != 0)
         return false;
     const std::string_view expected_type(expected.data(), separator);
-    if (expected_type == value.type_name()) return true;
-    if (value.type_name().find("::") != std::string::npos ||
-        expected_type.size() <= value.type_name().size() + 2)
-        return false;
-    const auto suffix = expected_type.substr(
-        expected_type.size() - value.type_name().size());
-    const auto prefix_end =
-        expected_type.size() - value.type_name().size();
-    return suffix == value.type_name() && prefix_end >= 2 &&
-           expected_type.substr(prefix_end - 2, 2) == "::";
+    return expected_type == value.type_name();
 }
 static Value make_literal_value(Value* regs, const uint8_t count,
                                 const uint8_t flags) {
-    std::vector<Value> elements;
-
-    elements.reserve(count);
-    for (uint8_t i = 0; i < count; ++i) {
-        elements.push_back(regs[LMX_VM_REG_COUNT - 1 - i]);
+    if ((flags & 16U) != 0) {
+        if ((count & 1U) != 0)
+            throw VmFault(MathError{MathErrorCode::InvalidArgument, "table", "table requires key-value pairs"});
+        std::vector<TableObj::Entry> entries;
+        entries.reserve(count / 2);
+        for (uint16_t i = 0; i < count; i += 2) {
+            const auto& key = regs[LMX_VM_REG_COUNT - 1 - i];
+            if (key.kind != ValueKind::Obj || !key.obj ||
+                key.obj->get_kind() != ObjectKind::String)
+                throw VmFault(MathError{MathErrorCode::DomainError, "table", "table key requires text"});
+            entries.emplace_back(static_cast<const StringObj*>(key.obj)->value(),
+                                 regs[LMX_VM_REG_COUNT - 2 - i]);
+        }
+        return Value(new TableObj(std::move(entries)), ValueKind::Table);
     }
-    const auto kind = (flags & 1U) != 0
-        ? LiteralObj::Kind::Interval : LiteralObj::Kind::Set;
-    auto* literal = new LiteralObj(kind, std::move(elements),
-                                   (flags & 2U) != 0, (flags & 4U) != 0);
-    return Value(literal, kind == LiteralObj::Kind::Interval
-        ? ValueKind::Interval : ValueKind::Set);
+    if ((flags & 1U) != 0) {
+        if (count != 2)
+            throw VmFault(MathError{MathErrorCode::InvalidArgument, "interval", "interval requires two endpoints"});
+        return Value(vm_math(lmcas::sets::interval(
+            numeric_expression(regs[LMX_VM_REG_COUNT - 1]),
+            numeric_expression(regs[LMX_VM_REG_COUNT - 2]),
+            (flags & 2U) != 0, (flags & 4U) != 0, math_context()), "interval"));
+    }
+    if ((flags & 8U) != 0) {
+        std::vector<Value> elements;
+        elements.reserve(count);
+        for (uint8_t i = 0; i < count; ++i)
+            elements.push_back(regs[LMX_VM_REG_COUNT - 1 - i]);
+        return Value(new LiteralObj(LiteralObj::Kind::Set, std::move(elements)), ValueKind::Set);
+    }
+    std::vector<lmcas::Expression> elements;
+    elements.reserve(count);
+    for (uint8_t i = 0; i < count; ++i)
+        elements.push_back(numeric_expression(regs[LMX_VM_REG_COUNT - 1 - i]));
+    return Value(vm_math(lmcas::collections::finite_set(std::move(elements), math_context()), "set"));
 }
 static const LiteralObj* set_literal(const Value& value) noexcept {
     if (value.kind != ValueKind::Set || !value.obj ||
@@ -230,6 +248,51 @@ static Value make_set_value(std::vector<Value> elements) {
                  ValueKind::Set);
 }
 
+static Value set_operation(Opcode::Opcode operation, const Value& left, const Value& right) {
+    if (left.kind == ValueKind::Math && right.kind == ValueKind::Math) {
+        const auto& a = left.math_val;
+        const auto& b = right.math_val;
+        const bool finite = a.kind() == lmcas::ExpressionKind::FiniteSet &&
+                            b.kind() == lmcas::ExpressionKind::FiniteSet;
+        if (operation == Opcode::SetSubset) {
+            if (finite)
+                return Value(vm_math(lmcas::collections::subset(a, b, math_context()), "subset"));
+            const auto proof = vm_math(lmcas::sets::subset(a, b, math_context()), "subset");
+            const auto verdict = numeric_verdict(proof, "subset");
+            if (verdict == lmcas::semantics::Verdict::Undetermined)
+                throw VmFault(MathError{MathErrorCode::Inconclusive, "subset", "set inclusion is unresolved"});
+            return Value(verdict == lmcas::semantics::Verdict::Proven);
+        }
+        if (finite) {
+            auto call = operation == Opcode::SetUnion ? lmcas::collections::unite :
+                operation == Opcode::SetIntersection ? lmcas::collections::intersect :
+                operation == Opcode::SetDifference ? lmcas::collections::difference :
+                lmcas::collections::symmetric_difference;
+            return Value(vm_math(call(a, b, math_context()), "set operation"));
+        }
+        auto call = operation == Opcode::SetUnion ? lmcas::sets::unite :
+            operation == Opcode::SetIntersection ? lmcas::sets::intersect :
+            operation == Opcode::SetDifference ? lmcas::sets::difference :
+            lmcas::sets::symmetric_difference;
+        auto result = vm_math(call(a, b, math_context()), "set operation");
+        if (!result)
+            throw VmFault(MathError{MathErrorCode::Inconclusive, "set operation", "set boundaries are unresolved"});
+        return Value(std::move(*result));
+    }
+    const auto* a = set_literal(left);
+    const auto* b = set_literal(right);
+    if (!a || !b)
+        throw VmFault(MathError{MathErrorCode::SetOperandTypeMismatch, "set operation", "operands must be compatible sets"});
+    switch (operation) {
+    case Opcode::SetUnion: return make_set_value(a->union_elements(*b));
+    case Opcode::SetIntersection: return make_set_value(a->intersection_elements(*b));
+    case Opcode::SetDifference: return make_set_value(a->difference_elements(*b));
+    case Opcode::SetSymmetricDifference: return make_set_value(a->symmetric_difference_elements(*b));
+    case Opcode::SetSubset: return Value(a->subset_of(*b));
+    default: throw VmFault(MathError{MathErrorCode::InternalError, "set operation", "invalid set opcode"});
+    }
+}
+
 LaminaVM* LaminaVM::current() noexcept {
     return active_vm;
 }
@@ -239,55 +302,62 @@ int LaminaVM::run(CodeModuleObj* prog) noexcept {
     const auto* previous_vm = active_vm;
     active_vm = this;
     regs = stack;
-    new_frame(this, prog, nullptr, prog->local_count);
     if (const char* debug = std::getenv("LMX_DEBUG_DUMP");
         debug && debug[0] != '\0' && debug[0] != '0') {
         std::cout << prog->disassemble() << std::endl;
     }
     try {
+        MathScope math_scope;
+        new_frame(this, prog, nullptr, prog->local_count);
         (void)execute(prog->code, nullptr);
         while (cur_frame) (void)pop_frame(this);
-        for (std::size_t i = 0; i < LMX_VM_REG_COUNT; ++i) regs[i] = Value{};
+        std::fill(stack, regs + LMX_VM_REG_COUNT, Value{});
+        regs = stack;
         active_vm = const_cast<LaminaVM*>(previous_vm);
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << std::endl;
+        if (dynamic_cast<const std::bad_alloc*>(&error))
+            std::cerr << "AllocationFailure: runtime: allocation failed" << std::endl;
+        else std::cerr << error.what() << std::endl;
         while (cur_frame) (void)pop_frame(this);
-        for (std::size_t i = 0; i < LMX_VM_REG_COUNT; ++i) regs[i] = Value{};
+        std::fill(stack, regs + LMX_VM_REG_COUNT, Value{});
+        regs = stack;
         active_vm = const_cast<LaminaVM*>(previous_vm);
         return 1;
     } catch (...) {
         std::cerr << "unknown VM failure" << std::endl;
         while (cur_frame) (void)pop_frame(this);
-        for (std::size_t i = 0; i < LMX_VM_REG_COUNT; ++i) regs[i] = Value{};
+        std::fill(stack, regs + LMX_VM_REG_COUNT, Value{});
+        regs = stack;
         active_vm = const_cast<LaminaVM*>(previous_vm);
         return 1;
     }
 }
 
-std::expected<Value, std::string> LaminaVM::invoke(
-    const FuncObj& function, const std::span<const Value> arguments) noexcept {
+std::expected<Value, MathError> LaminaVM::invoke(
+    const FuncObj& function, const std::span<const Value> arguments) noexcept try {
+    MathScope math_scope;
     if (!cur_frame || active_vm != this) {
-        return std::unexpected("Lamina callback invoked outside an active VM");
+        return std::unexpected(MathError{MathErrorCode::CallbackFailure, "callback", "Lamina callback invoked outside an active VM"});
     }
-    if (arguments.size() > LMX_LOCAL_VAR_COUNT) {
-        return std::unexpected("Lamina callback has too many arguments");
+    if (arguments.size() != function.arity) {
+        return std::unexpected(MathError{MathErrorCode::InvalidArgument, "callback", "argument count mismatch"});
     }
     const auto register_offset = static_cast<std::size_t>(regs - stack);
     if (register_offset + LMX_VM_REG_COUNT >=
         LMX_VM_REG_COUNT * LMX_CALLSTACK_MAX_COUNT) {
-        return std::unexpected("Lamina callback nesting limit exceeded");
+        return std::unexpected(MathError{MathErrorCode::ResourceLimit, "callback", "Lamina callback nesting limit exceeded"});
     }
 
     Frame* const outer_frame = cur_frame;
     Value* const outer_regs = regs;
     Value* const callback_regs = regs + LMX_VM_REG_COUNT;
-    new_frame(this, function.mod, nullptr, std::max<size_t>(function.local_count, arguments.size()));
-    for (std::size_t i = 0; i < arguments.size(); ++i) {
-        cur_frame->local_vars[i] = arguments[i];
-    }
-    regs = callback_regs;
     try {
+        new_frame(this, function.mod, nullptr, std::max<size_t>(function.local_count, arguments.size()));
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            cur_frame->local_vars[i] = arguments[i];
+        }
+        regs = callback_regs;
         auto result = execute(function.addr, outer_frame);
         while (cur_frame != outer_frame) (void)pop_frame(this);
         regs = outer_regs;
@@ -296,20 +366,76 @@ std::expected<Value, std::string> LaminaVM::invoke(
         }
         return result;
     } catch (const std::exception& error) {
+        if (regs >= callback_regs)
+            std::fill(callback_regs, regs + LMX_VM_REG_COUNT, Value{});
         while (cur_frame != outer_frame) (void)pop_frame(this);
         regs = outer_regs;
         for (std::size_t i = 0; i < LMX_VM_REG_COUNT; ++i) {
             callback_regs[i] = Value{};
         }
-        return std::unexpected(error.what());
+        const auto* fault = dynamic_cast<const VmFault*>(&error);
+        if (fault && fault->math_error()) return std::unexpected(*fault->math_error());
+        return std::unexpected(MathError{
+            dynamic_cast<const std::bad_alloc*>(&error) ? MathErrorCode::AllocationFailure : MathErrorCode::CallbackFailure,
+            "callback", error.what()});
     } catch (...) {
+        if (regs >= callback_regs)
+            std::fill(callback_regs, regs + LMX_VM_REG_COUNT, Value{});
         while (cur_frame != outer_frame) (void)pop_frame(this);
         regs = outer_regs;
         for (std::size_t i = 0; i < LMX_VM_REG_COUNT; ++i) {
             callback_regs[i] = Value{};
         }
-        return std::unexpected("unknown Lamina callback failure");
+        return std::unexpected(MathError{MathErrorCode::CallbackFailure, "callback", "unknown callback failure"});
     }
+} catch (const std::bad_alloc&) {
+    return std::unexpected(MathError{MathErrorCode::AllocationFailure, {}, {}});
+}
+
+std::expected<Value, MathError> LaminaVM::invoke(
+    const Value& target, const std::span<const Value> arguments) noexcept try {
+    MathScope math_scope;
+    if (target.kind == ValueKind::Function && target.c_ptr)
+        return invoke(*static_cast<const FuncObj*>(target.c_ptr), arguments);
+    if (!cur_frame || active_vm != this)
+        return std::unexpected(MathError{MathErrorCode::CallbackFailure, "callback", "Lamina callback invoked outside an active VM"});
+    const bool symbolic = is_object_value_kind(target.kind) && target.obj &&
+        target.obj->get_kind() == ObjectKind::SymbolicFunction;
+    if (!symbolic && target.kind != ValueKind::NativeFunction)
+        return std::unexpected(MathError{MathErrorCode::DomainError, "callback", "value is not callable"});
+    if (arguments.size() > 255 ||
+        regs + LMX_VM_REG_COUNT >= stack + LMX_VM_REG_COUNT * LMX_CALLSTACK_MAX_COUNT)
+        return std::unexpected(MathError{MathErrorCode::ResourceLimit, "callback", "callback register limit exceeded"});
+    auto* const outer_regs = regs;
+    auto* const callback_regs = regs + LMX_VM_REG_COUNT;
+    regs = callback_regs;
+    try {
+        for (size_t i = 0; i < arguments.size(); ++i)
+            regs[LMX_VM_REG_COUNT - 1 - i] = arguments[i];
+        Value result;
+        if (symbolic) result = symbolic_call(target, regs + LMX_VM_REG_COUNT, arguments.size());
+        else {
+            native_call(*static_cast<const NativeFuncObj*>(target.c_ptr), static_cast<uint8_t>(arguments.size()));
+            result = std::move(regs[0]);
+        }
+        std::fill(callback_regs, callback_regs + LMX_VM_REG_COUNT, Value{});
+        regs = outer_regs;
+        return result;
+    } catch (const std::exception& error) {
+        std::fill(callback_regs, callback_regs + LMX_VM_REG_COUNT, Value{});
+        regs = outer_regs;
+        const auto* fault = dynamic_cast<const VmFault*>(&error);
+        if (fault && fault->math_error()) return std::unexpected(*fault->math_error());
+        return std::unexpected(MathError{
+            dynamic_cast<const std::bad_alloc*>(&error) ? MathErrorCode::AllocationFailure : MathErrorCode::CallbackFailure,
+            "callback", error.what()});
+    } catch (...) {
+        std::fill(callback_regs, callback_regs + LMX_VM_REG_COUNT, Value{});
+        regs = outer_regs;
+        return std::unexpected(MathError{MathErrorCode::CallbackFailure, "callback", "unknown callback failure"});
+    }
+} catch (const std::bad_alloc&) {
+    return std::unexpected(MathError{MathErrorCode::AllocationFailure, {}, {}});
 }
 
 Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
@@ -323,7 +449,7 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
 
     VM_LABEL(New) {
         const auto &c = cur_frame->mod->cp[read_u16(ip + 2)];
-        build_constant(allocator, c, regs[ip[1]]);
+        build_constant(allocator, *cur_frame->mod, c, regs[ip[1]]);
         VM_NEXT
     }
 
@@ -342,11 +468,6 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
         VM_NEXT
     }
 
-    VM_LABEL(IConst) {
-        regs[ip[1]] = Value(static_cast<int64_t>(read_i16(ip + 2)));
-        VM_NEXT
-    }
-
     VM_LABEL(NewTuple) {
         regs[ip[1]] = Value(allocator.alloc_tuple(ip[2]), ValueKind::Tuple);
         VM_NEXT
@@ -358,7 +479,32 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(ArrLoad) {
-        regs[ip[1]] = reinterpret_cast<ArrayObj*>(regs[ip[2]].obj)->at(regs[ip[3]].int_val);
+        const auto& container = regs[ip[2]];
+        const auto& index = regs[ip[3]];
+        if (container.kind == ValueKind::Table && container.obj &&
+            container.obj->get_kind() == ObjectKind::Table) {
+            if (index.kind != ValueKind::Obj || !index.obj ||
+                index.obj->get_kind() != ObjectKind::String)
+                throw VmFault(MathError{MathErrorCode::DomainError, "index", "table key requires text"});
+            const auto* value = static_cast<const TableObj*>(container.obj)->find(
+                static_cast<const StringObj*>(index.obj)->value());
+            if (!value)
+                throw VmFault(MathError{MathErrorCode::IndexOutOfBounds, "index", "table key is absent"});
+            regs[ip[1]] = *value;
+        } else {
+            if (container.kind != ValueKind::Obj || !container.obj ||
+                container.obj->get_kind() != ObjectKind::Array)
+                throw VmFault(MathError{MathErrorCode::DomainError, "index", "expected array or table"});
+            regs[ip[1]] = static_cast<const ArrayObj*>(container.obj)->at(concrete_integer(index, "index"));
+        }
+        VM_NEXT
+    }
+    VM_LABEL(ArrayLength) {
+        const auto& source = regs[ip[2]];
+        if (source.kind != ValueKind::Obj || !source.obj ||
+            source.obj->get_kind() != ObjectKind::Array)
+            throw VmFault(MathError{MathErrorCode::DomainError, "length", "expected array"});
+        regs[ip[1]] = static_cast<const ArrayObj*>(source.obj)->len();
         VM_NEXT
     }
 
@@ -367,41 +513,37 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(IAdd) {
-        regs[ip[1]] = regs[ip[2]] + regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::IAdd, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ISub) {
-        regs[ip[1]] = regs[ip[2]] - regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ISub, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(IMul) {
-        regs[ip[1]] = regs[ip[2]] * regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::IMul, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(IDiv) {
-        regs[ip[1]] = Value(
-            fraction_component(regs[ip[2]].int_val),
-            fraction_component(regs[ip[3]].int_val));
+        regs[ip[1]] = numeric_binary(Opcode::IDiv, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(IMod) {
-        regs[ip[1]] = regs[ip[2]] % regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::IMod, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(IPow) {
-        regs[ip[1]] = static_cast<int64_t>(std::pow(
-            regs[ip[2]].int_val, regs[ip[3]].int_val
-            ));
+        regs[ip[1]] = numeric_binary(Opcode::IPow, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(INeg) {
-        regs[ip[1]] = -regs[ip[2]];
+        regs[ip[1]] = numeric_unary(Opcode::INeg, regs[ip[2]]);
         VM_NEXT
     }
 
@@ -410,7 +552,13 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(ArrStore) {
-        reinterpret_cast<ArrayObj*>(regs[ip[1]].obj)->store(regs[ip[2]].int_val, std::move(regs[ip[3]]));
+        store_array_path(regs[ip[1]], &regs[ip[2]] + 1, 1, std::move(regs[ip[3]]));
+        VM_NEXT
+    }
+
+    VM_LABEL(PathStore) {
+        store_array_path(cur_frame->local_vars[ip[1]], regs + LMX_VM_REG_COUNT,
+                         ip[2], std::move(regs[ip[3]]));
         VM_NEXT
     }
 
@@ -421,9 +569,13 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
 
     VM_LABEL(CallFast) {
         const auto* func = &cur_frame->mod->funcs[read_u16(ip + 1)];
+        if (ip[3] != func->arity)
+            throw VmFault(MathError{MathErrorCode::InvalidArgument, "call", "argument count mismatch"});
+        if (regs + LMX_VM_REG_COUNT >= stack + LMX_VM_REG_COUNT * LMX_CALLSTACK_MAX_COUNT)
+            throw VmFault(MathError{MathErrorCode::ResourceLimit, "call", "call stack limit exceeded"});
         new_frame(this, func->mod, ip + 4, std::max<size_t>(func->local_count, ip[3]));
         for (uint8_t i = 0; i < ip[3]; ++i) {
-            cur_frame->local_vars[i] = regs[LMX_VM_REG_COUNT - 1 - i];
+            cur_frame->local_vars[i] = std::move(regs[LMX_VM_REG_COUNT - 1 - i]);
         }
 
         regs += LMX_VM_REG_COUNT;
@@ -433,12 +585,15 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(Ret) {
-        const auto* return_address = pop_frame(this);
-        auto* returned_regs = regs;
-        regs -= LMX_VM_REG_COUNT;
-        if (cur_frame == stop_frame) return std::move(returned_regs[0]);
-        regs[0] = std::move(returned_regs[0]);
-        ip = return_address;
+        {
+            auto result = std::move(regs[0]);
+            std::fill(regs, regs + LMX_VM_REG_COUNT, Value{});
+            const auto* return_address = pop_frame(this);
+            if (regs > stack) regs -= LMX_VM_REG_COUNT;
+            if (cur_frame == stop_frame) return result;
+            regs[0] = std::move(result);
+            ip = return_address;
+        }
         VM_NEXT_RAW
     }
 
@@ -448,37 +603,37 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(ICmpEq) {
-        regs[ip[1]] = regs[ip[2]] == regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpEq, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ICmpNe) {
-        regs[ip[1]] = regs[ip[2]] != regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpNe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ICmpLt) {
-        regs[ip[1]] = regs[ip[2]] < regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpLt, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ICmpLe) {
-        regs[ip[1]] = regs[ip[2]] <= regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpLe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ICmpGt) {
-        regs[ip[1]] = regs[ip[2]] > regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpGt, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(ICmpGe) {
-        regs[ip[1]] = regs[ip[2]] >= regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::ICmpGe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(IfTrue) {
-        if (static_cast<bool>(regs[ip[1]])) {
+        if (condition_value(regs[ip[1]])) {
             ip += read_i16(ip + 2);
             VM_NEXT_RAW
         } else {
@@ -487,7 +642,7 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(IfFalse) {
-        if (!static_cast<bool>(regs[ip[1]])) {
+        if (!condition_value(regs[ip[1]])) {
             ip += read_i16(ip + 2);
             VM_NEXT_RAW
         } else {
@@ -514,56 +669,78 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
 
     VM_LABEL(FAdd) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? Value(as_real(regs[ip[2]]) + as_real(regs[ip[3]]))
-            : Value(as_fraction(regs[ip[2]]) + as_fraction(regs[ip[3]]));
+        regs[ip[1]] = numeric_binary(Opcode::FAdd, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(FSub) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? Value(as_real(regs[ip[2]]) - as_real(regs[ip[3]]))
-            : Value(as_fraction(regs[ip[2]]) - as_fraction(regs[ip[3]]));
+        regs[ip[1]] = numeric_binary(Opcode::FSub, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(FMul) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? Value(as_real(regs[ip[2]]) * as_real(regs[ip[3]]))
-            : Value(as_fraction(regs[ip[2]]) * as_fraction(regs[ip[3]]));
+        regs[ip[1]] = numeric_binary(Opcode::FMul, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(FDiv) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? Value(as_real(regs[ip[2]]) / as_real(regs[ip[3]]))
-            : Value(as_fraction(regs[ip[2]]) / as_fraction(regs[ip[3]]));
+        regs[ip[1]] = numeric_binary(Opcode::FDiv, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(FMod) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? Value(std::fmod(as_real(regs[ip[2]]), as_real(regs[ip[3]])))
-            : Value(as_fraction(regs[ip[2]]) % as_fraction(regs[ip[3]]));
+        regs[ip[1]] = numeric_binary(Opcode::FMod, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
 
     VM_LABEL(FNeg) {
-        regs[ip[1]] = regs[ip[2]].kind == ValueKind::Real
-            ? Value(-regs[ip[2]].real_val)
-            : Value(-as_fraction(regs[ip[2]]));
+        regs[ip[1]] = numeric_unary(Opcode::FNeg, regs[ip[2]]);
         VM_NEXT
     }
     VM_LABEL(MovRR) {
         regs[ip[1]] = regs[ip[2]];
         VM_NEXT
     }
-    VM_LABEL(Call) {
-        const auto* func = static_cast<const FuncObj*>(regs[ip[1]].c_ptr);
-        new_frame(this, func->mod, ip + 4, std::max<size_t>(func->local_count, ip[2]));
+    VM_LABEL(Call)
+    VM_LABEL(CallVariadic) {
+        const size_t instruction_size = *ip == Opcode::CallVariadic ? 8 : 4;
+        std::span<const NativeAbiKind> hints;
+        if (*ip == Opcode::CallVariadic) {
+            const auto* descriptor = cur_frame->mod->cp[read_u16(ip + 4)].native_argument_kinds;
+            hints = cur_frame->mod->native_argument_kinds.at(descriptor);
+        }
+        const auto& target = regs[ip[1]];
+        if (target.kind == ValueKind::NativeFunction && target.c_ptr) {
+            const auto& native = *static_cast<const NativeFuncObj*>(target.c_ptr);
+            const bool variadic = native.args_ty_len &&
+                native.args_ty[native.args_ty_len - 1] == NativeAbiKind::VarArgs;
+            const size_t fixed = native.args_ty_len - (variadic ? 1 : 0);
+            native_call(native, ip[2], variadic && hints.size() >= fixed
+                ? hints.subspan(fixed) : std::span<const NativeAbiKind>{});
+            ip += instruction_size;
+            VM_NEXT_RAW
+        }
+        if (is_object_value_kind(target.kind) && target.obj &&
+            target.obj->get_kind() == ObjectKind::SymbolicFunction) {
+            {
+                auto result = symbolic_call(target, regs + LMX_VM_REG_COUNT, ip[2]);
+                for (uint8_t i = 0; i < ip[2]; ++i) regs[LMX_VM_REG_COUNT - 1 - i] = Value{};
+                regs[0] = std::move(result);
+            }
+            ip += instruction_size;
+            VM_NEXT_RAW
+        }
+        if (target.kind != ValueKind::Function || !target.c_ptr)
+            VM_ERROR(RuntimeErrorType::CanNotCalling, "value is not callable");
+        const auto* func = static_cast<const FuncObj*>(target.c_ptr);
+        if (ip[2] != func->arity)
+            throw VmFault(MathError{MathErrorCode::InvalidArgument, "call", "argument count mismatch"});
+        if (regs + LMX_VM_REG_COUNT >= stack + LMX_VM_REG_COUNT * LMX_CALLSTACK_MAX_COUNT)
+            throw VmFault(MathError{MathErrorCode::ResourceLimit, "call", "call stack limit exceeded"});
+        new_frame(this, func->mod, ip + instruction_size, std::max<size_t>(func->local_count, ip[2]));
 
         for (uint8_t i = 0; i < ip[2]; ++i) {
-            cur_frame->local_vars[i] = regs[LMX_VM_REG_COUNT - 1 - i];
+            cur_frame->local_vars[i] = std::move(regs[LMX_VM_REG_COUNT - 1 - i]);
         }
 
         regs += LMX_VM_REG_COUNT;
@@ -572,47 +749,35 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
         VM_NEXT_RAW
     }
     VM_LABEL(And) {
-        regs[ip[1]] = regs[ip[2]] && regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::And, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(Or) {
-        regs[ip[1]] = regs[ip[2]] || regs[ip[3]];
+        regs[ip[1]] = numeric_binary(Opcode::Or, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpEq) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) == as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) == as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpEq, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpNe) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) != as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) != as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpNe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpLt) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) < as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) < as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpLt, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpLe) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) <= as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) <= as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpLe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpGt) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) > as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) > as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpGt, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(FCmpGe) {
-        regs[ip[1]] = uses_real(regs[ip[2]], regs[ip[3]])
-            ? as_real(regs[ip[2]]) >= as_real(regs[ip[3]])
-            : as_fraction(regs[ip[2]]) >= as_fraction(regs[ip[3]]);
+        regs[ip[1]] = numeric_binary(Opcode::FCmpGe, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(GetModule) {
@@ -675,20 +840,28 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
     }
     VM_LABEL(Contains) {
         const auto& container = regs[ip[3]];
-        const bool result = (container.kind == ValueKind::Set ||
-                             container.kind == ValueKind::Interval) && container.obj &&
-            container.obj->get_kind() == ObjectKind::Literal &&
-            reinterpret_cast<const LiteralObj*>(container.obj)->contains(regs[ip[2]]);
-        regs[ip[1]] = result;
+        if (container.kind == ValueKind::Math) {
+            regs[ip[1]] = Value(vm_math(lmcas::relations::membership(
+                numeric_expression(regs[ip[2]]), container.math_val, math_context()), "membership"));
+        } else {
+            regs[ip[1]] = container.kind == ValueKind::Set && container.obj &&
+                container.obj->get_kind() == ObjectKind::Literal &&
+                static_cast<const LiteralObj*>(container.obj)->contains(regs[ip[2]]);
+        }
         VM_NEXT
     }
     VM_LABEL(NotContains) {
         const auto& container = regs[ip[3]];
-        const bool result = (container.kind == ValueKind::Set ||
-                             container.kind == ValueKind::Interval) && container.obj &&
-            container.obj->get_kind() == ObjectKind::Literal &&
-            reinterpret_cast<const LiteralObj*>(container.obj)->contains(regs[ip[2]]);
-        regs[ip[1]] = !result;
+        if (container.kind == ValueKind::Math) {
+            auto result = vm_math(lmcas::relations::membership(
+                numeric_expression(regs[ip[2]]), container.math_val, math_context()), "membership");
+            regs[ip[1]] = Value(vm_math(lmcas::relations::logical_not(
+                std::move(result), math_context()), "membership"));
+        } else {
+            regs[ip[1]] = !(container.kind == ValueKind::Set && container.obj &&
+                container.obj->get_kind() == ObjectKind::Literal &&
+                static_cast<const LiteralObj*>(container.obj)->contains(regs[ip[2]]));
+        }
         VM_NEXT
     }
     VM_LABEL(Raise) {
@@ -696,49 +869,137 @@ Value LaminaVM::execute(const uint8_t* ip, Frame* stop_frame) {
         VM_ERROR(RuntimeErrorType::Runtime, text);
     }
     VM_LABEL(SetUnion) {
-        const auto* lhs = set_literal(regs[ip[2]]);
-        const auto* rhs = set_literal(regs[ip[3]]);
-        if (!lhs || !rhs)
-            VM_ERROR(RuntimeErrorType::Construct,
-                     "set union received a non-set operand");
-        regs[ip[1]] = make_set_value(lhs->union_elements(*rhs));
+        regs[ip[1]] = set_operation(Opcode::SetUnion, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(SetIntersection) {
-        const auto* lhs = set_literal(regs[ip[2]]);
-        const auto* rhs = set_literal(regs[ip[3]]);
-        if (!lhs || !rhs)
-            VM_ERROR(RuntimeErrorType::Construct,
-                     "set intersection received a non-set operand");
-        regs[ip[1]] = make_set_value(lhs->intersection_elements(*rhs));
+        regs[ip[1]] = set_operation(Opcode::SetIntersection, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(SetDifference) {
-        const auto* lhs = set_literal(regs[ip[2]]);
-        const auto* rhs = set_literal(regs[ip[3]]);
-        if (!lhs || !rhs)
-            VM_ERROR(RuntimeErrorType::Construct,
-                     "set difference received a non-set operand");
-        regs[ip[1]] = make_set_value(lhs->difference_elements(*rhs));
+        regs[ip[1]] = set_operation(Opcode::SetDifference, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(SetSymmetricDifference) {
-        const auto* lhs = set_literal(regs[ip[2]]);
-        const auto* rhs = set_literal(regs[ip[3]]);
-        if (!lhs || !rhs)
-            VM_ERROR(RuntimeErrorType::Construct,
-                     "set symmetric difference received a non-set operand");
-        regs[ip[1]] =
-            make_set_value(lhs->symmetric_difference_elements(*rhs));
+        regs[ip[1]] = set_operation(Opcode::SetSymmetricDifference, regs[ip[2]], regs[ip[3]]);
         VM_NEXT
     }
     VM_LABEL(SetSubset) {
-        const auto* lhs = set_literal(regs[ip[2]]);
-        const auto* rhs = set_literal(regs[ip[3]]);
-        if (!lhs || !rhs)
-            VM_ERROR(RuntimeErrorType::Construct,
-                     "set subset received a non-set operand");
-        regs[ip[1]] = lhs->subset_of(*rhs);
+        regs[ip[1]] = set_operation(Opcode::SetSubset, regs[ip[2]], regs[ip[3]]);
+        VM_NEXT
+    }
+
+    VM_LABEL(EqvConst) {
+        regs[ip[1]] = Value(static_cast<lmcas::semantics::Verdict>(ip[2]));
+        VM_NEXT
+    }
+    VM_LABEL(Equivalent) {
+        {
+            const auto proof = vm_math(lmcas::semantics::equivalent(
+                numeric_expression(regs[ip[2]]), numeric_expression(regs[ip[3]]), math_context()), "equivalent");
+            regs[ip[1]] = Value(numeric_verdict(proof, "equivalent"));
+        }
+        VM_NEXT
+    }
+    VM_LABEL(CheckNumeric) {
+        const auto constraint = static_cast<NumericConstraint>(ip[3]);
+        require_numeric_constraint(regs[ip[2]], constraint);
+        regs[ip[1]] = regs[ip[2]];
+        VM_NEXT
+    }
+    VM_LABEL(CheckInt64) {
+        (void)concrete_integer(regs[ip[2]], "integer");
+        regs[ip[1]] = regs[ip[2]];
+        VM_NEXT
+    }
+    VM_LABEL(CheckCondition) {
+        regs[ip[1]] = condition_value(regs[ip[2]]);
+        VM_NEXT
+    }
+    VM_LABEL(Approximate) {
+        regs[ip[1]] = numeric_approximate(regs[ip[2]], regs[ip[3]]);
+        VM_NEXT
+    }
+    VM_LABEL(CountInit) {
+        const auto count = concrete_integer(regs[ip[2]], "count");
+        if (count < 0)
+            throw VmFault(MathError{MathErrorCode::InvalidArgument, "count", "count must be nonnegative"});
+        regs[ip[1]] = Value::loop_counter(count);
+        VM_NEXT
+    }
+    VM_LABEL(CountNext) {
+        auto& count = cur_frame->local_vars[ip[1]];
+        if (count.kind != ValueKind::LoopCounter)
+            throw VmFault(MathError{MathErrorCode::InternalError, "count", "invalid loop counter"});
+        if (count.remaining_iterations == 0) {
+            ip += read_i16(ip + 2);
+            VM_NEXT_RAW
+        }
+        --count.remaining_iterations;
+        VM_NEXT
+    }
+    VM_LABEL(Not) {
+        if (regs[ip[2]].kind == ValueKind::Bool) regs[ip[1]] = !regs[ip[2]].bool_val;
+        else {
+            regs[ip[1]] = Value(vm_math(lmcas::relations::logical_not(
+                numeric_expression(regs[ip[2]]), math_context()), "not"));
+        }
+        VM_NEXT
+    }
+    VM_LABEL(Symbol) {
+        const auto& name = regs[ip[2]];
+        if (name.kind != ValueKind::Obj || !name.obj || name.obj->get_kind() != ObjectKind::String)
+            throw VmFault(MathError{MathErrorCode::DomainError, "symbol", "name must be text"});
+        {
+            regs[ip[1]] = Value(vm_math(lmcas::symbol(
+                static_cast<const StringObj*>(name.obj)->to_string(), math_context()), "symbol"));
+        }
+        VM_NEXT
+    }
+    VM_LABEL(ImaginaryUnit) {
+        {
+            auto zero = vm_math(lmcas::integer(0, math_context()), "imaginary unit");
+            auto one = vm_math(lmcas::integer(1, math_context()), "imaginary unit");
+            regs[ip[1]] = Value(vm_math(lmcas::complex(
+                std::move(zero), std::move(one), math_context()), "imaginary unit"));
+        }
+        VM_NEXT
+    }
+    VM_LABEL(GetNativeFunc) {
+        regs[ip[1]] = Value(static_cast<void*>(&cur_frame->mod->native_funcs[read_u16(ip + 2)]));
+        regs[ip[1]].kind = ValueKind::NativeFunction;
+        VM_NEXT
+    }
+    VM_LABEL(CheckContract) {
+        const auto& constant = cur_frame->mod->cp[read_u16(ip + 2)];
+        const auto* descriptor = constant.numeric_contract;
+        require_numeric_contract(regs[ip[1]], cur_frame->mod->numeric_contracts.at(descriptor));
+        VM_NEXT
+    }
+    VM_LABEL(DeclareType) {
+        const auto* descriptor = cur_frame->mod->cp[read_u16(ip + 2)].numeric_contract;
+        declare_value_type(regs[ip[1]], cur_frame->mod->numeric_contracts.at(descriptor));
+        VM_NEXT
+    }
+    VM_LABEL(GetModuleNativeAttr) {
+        regs[ip[1]] = Value(static_cast<void*>(
+            &reinterpret_cast<CodeModuleObj*>(regs[0].obj)->native_funcs[read_u16(ip + 2)]));
+        regs[ip[1]].kind = ValueKind::NativeFunction;
+        VM_NEXT
+    }
+    VM_LABEL(ConvertNumericContract) {
+        const auto* descriptor = cur_frame->mod->cp[read_u16(ip + 2)].numeric_conversion;
+        regs[ip[1]] = convert_numeric_contract(regs[ip[1]],
+            cur_frame->mod->numeric_conversions.at(descriptor));
+        VM_NEXT
+    }
+    VM_LABEL(RuleNew) {
+        {
+            auto rule = vm_math(lmcas::rule(
+                numeric_expression(regs[ip[2]]), numeric_expression(regs[ip[3]]),
+                math_context()), "rule");
+            regs[ip[1]] = Value(new RuleObj(std::move(rule)), ValueKind::Rule);
+        }
         VM_NEXT
     }
 

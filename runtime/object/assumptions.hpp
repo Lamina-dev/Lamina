@@ -1,7 +1,7 @@
 #pragma once
 
 #include "object.hpp"
-#include "assumption_context.hpp"
+#include <lmcas/semantics.hpp>
 
 #include <cstddef>
 #include <string>
@@ -9,20 +9,22 @@
 namespace lmx::runtime {
 
 class AssumptionsObj final : public Object {
-    LMCAS::AssumptionContext context_;
+    std::shared_ptr<const lmcas::Assumptions> snapshot_;
 
 public:
-    AssumptionsObj();
-    explicit AssumptionsObj(LMCAS::AssumptionContext context);
+    explicit AssumptionsObj(std::shared_ptr<const lmcas::Assumptions> snapshot = {}) noexcept;
 
-    [[nodiscard]] LMCAS::AssumptionContext& context() noexcept { return context_; }
-    [[nodiscard]] const LMCAS::AssumptionContext& context() const noexcept {
-        return context_;
+    [[nodiscard]] const std::shared_ptr<const lmcas::Assumptions>& snapshot() const noexcept {
+        return snapshot_;
     }
+    void replace(std::shared_ptr<const lmcas::Assumptions> snapshot) noexcept;
+    void push();
+    void pop();
+    [[nodiscard]] std::size_t depth() const noexcept { return snapshot_ ? snapshot_->depth() : 1; }
     [[nodiscard]] AssumptionsObj* copy() const;
     [[nodiscard]] bool equals(const AssumptionsObj& other) const;
     [[nodiscard]] std::size_t hash() const;
-    [[nodiscard]] std::string to_string() const noexcept;
+    [[nodiscard]] std::string to_string() const;
 };
 
 } // namespace lmx::runtime

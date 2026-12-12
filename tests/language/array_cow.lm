@@ -1,0 +1,42 @@
+import std
+
+func rhs() -> int {
+    std.printf("R")
+    9
+}
+
+func outer() -> int {
+    std.printf("O")
+    0
+}
+
+func inner() -> int {
+    std.printf("I")
+    return -1
+}
+
+func changed(input array<int>) -> array<int> {
+    var copy = input
+    copy[0] = 8
+    copy
+}
+
+let child = [1, 2]
+var siblings = [child, child]
+let snapshot = siblings
+siblings[outer()][inner()] = rhs()
+std.printf("|%lld,%lld,%lld", snapshot[0][1], siblings[0][1], siblings[1][1])
+
+var values = [1]
+let captured = (values, 2)
+values[0] = 7
+std.printf("|%lld,%lld", captured.1[0], values[0])
+
+let original = [1]
+let returned = changed(original)
+std.printf("|%lld,%lld", original[0], returned[0])
+
+var member = [3, 4]
+let members set<array<int>> = {member}
+member[0] = 6
+std.printf("|%d,%d", [3, 4] in members, member not in members)

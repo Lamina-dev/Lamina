@@ -1,0 +1,244 @@
+import std
+import std.mathematics_error
+import std.cas.assumptions
+import std.cas.conditions
+
+func same_condition(left conditions.Condition, right conditions.Condition) -> bool {
+    match left {
+        conditions.Condition(subject, property, truth) => match right {
+            conditions.Condition(value, name, holds) => property == name and truth == holds
+                and std.cas.same_structure(subject, value),
+            _ => false
+        },
+        conditions.ScopedCondition(subject, property, truth, variable, interval) => match right {
+            conditions.ScopedCondition(value, name, holds, coordinate, domain) =>
+                property == name and truth == holds and std.cas.same_structure(subject, value)
+                    and std.cas.same_structure(variable, coordinate)
+                    and std.cas.same_structure(interval, domain),
+            _ => false
+        },
+        conditions.VectorCondition(subject, property, truth) => match right {
+            conditions.VectorCondition(value, name, holds) => property == name and truth == holds
+                and std.cas.same_structure(subject, value),
+            _ => false
+        },
+        conditions.MatrixCondition(subject, property, truth) => match right {
+            conditions.MatrixCondition(value, name, holds) => property == name and truth == holds
+                and std.cas.same_structure(subject, value),
+            _ => false
+        },
+        conditions.SetCondition(subject, property, truth) => match right {
+            conditions.SetCondition(value, name, holds) => property == name and truth == holds
+                and std.cas.same_structure(subject, value),
+            _ => false
+        },
+        conditions.IntervalCondition(subject, property, truth) => match right {
+            conditions.IntervalCondition(value, name, holds) => property == name and truth == holds
+                and std.cas.same_structure(subject, value),
+            _ => false
+        },
+        _ => false
+    }
+}
+
+func contains(facts array<conditions.Condition>, expected conditions.Condition) -> bool {
+    var index = 0
+    loop facts.length {
+        if same_condition(facts[index], expected) { return true }
+        index = index + 1
+    }
+    false
+}
+
+func expect(context assumptions, condition conditions.Condition, expected assumptions.Truth) {
+    if assumptions.query(context, condition) != expected { raise("condition verdict") }
+    match std.cas.raw.assumptions.query(context, condition) {
+        Result.Ok(actual) => if actual != expected { raise("raw condition verdict") },
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+}
+
+func roundtrip(context assumptions) -> assumptions {
+    let encoded = assumptions.serialize(context)
+    let restored = assumptions.parse(encoded)
+    if assumptions.serialize(restored) != encoded { raise("assumptions encoding changed") }
+    match std.cas.raw.assumptions.serialize(context) {
+        Result.Ok(value) => if value != encoded { raise("raw assumptions encoding differs") },
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+    match std.cas.raw.assumptions.parse(encoded) {
+        Result.Ok(value) => if assumptions.serialize(value) != encoded { raise("raw assumptions parse differs") },
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+    let original = assumptions.facts(context)
+    let decoded = match std.cas.raw.assumptions.facts(restored) {
+        Result.Ok(value) => value,
+        Result.Err(error) => mathematics_error.raise(error)
+    }
+    if original.length != decoded.length { raise("assumption facts lost") }
+    var index = 0
+    loop original.length {
+        if not same_condition(original[index], decoded[index]) { raise("assumption graph changed") }
+        index = index + 1
+    }
+    restored
+}
+
+sym x, y, p, q
+let f = std.cas.symbolic_function("f", 2)
+let fx num = f(x, p)
+let domain = std.cas.interval(0, 2, true, false)
+let base = assumptions.empty()
+if assumptions.serialize(base) != "LMCAS-ASSUMPTIONS/2;1:11:0" { raise("assumptions format version") }
+let continuous = conditions.ScopedCondition(fx, "Continuous", true, x, domain)
+let denied = conditions.ScopedCondition(fx, "Continuous", false, x, domain)
+expect(base, continuous, assumptions.Undetermined)
+expect(base, denied, assumptions.Undetermined)
+
+# Accepted aliases are projected back to canonical property names.
+let outer = assumptions.with_condition(base,
+    conditions.ScopedCondition(fx, "continuous", false, x, domain))
+let frozen = assumptions.facts(outer)
+let outer_encoding = assumptions.serialize(outer)
+if not contains(frozen, denied) { raise("scoped fields or canonical property lost") }
+expect(outer, denied, assumptions.Proven)
+expect(outer, continuous, assumptions.Disproven)
+expect(roundtrip(outer), denied, assumptions.Proven)
+expect(outer, conditions.ScopedCondition(f(y, p), "Continuous", false, y, domain), assumptions.Proven)
+expect(outer, conditions.ScopedCondition(f(x, q), "Continuous", false, x, domain), assumptions.Undetermined)
+
+let differentiable = conditions.ScopedCondition(fx, "Differentiable", true, x, domain)
+let inner = match std.cas.raw.assumptions.with_condition(assumptions.push(outer), differentiable) {
+    Result.Ok(value) => value,
+    Result.Err(error) => mathematics_error.raise(error)
+}
+expect(inner, differentiable, assumptions.Proven)
+expect(inner, continuous, assumptions.Proven)
+expect(inner, denied, assumptions.Disproven)
+let restored_inner = roundtrip(inner)
+expect(restored_inner, continuous, assumptions.Proven)
+let popped = assumptions.pop(restored_inner)
+if assumptions.serialize(popped) != outer_encoding { raise("pop lost outer snapshot") }
+expect(popped, denied, assumptions.Proven)
+expect(outer, denied, assumptions.Proven)
+if assumptions.serialize(outer) != outer_encoding or not contains(frozen, denied) {
+    raise("inner scope mutated outer snapshot")
+}
+if contains(frozen, continuous) or contains(assumptions.facts(inner), denied) {
+    raise("continuity scope did not shadow")
+}
+let isolated = assumptions.empty()
+if assumptions.facts(isolated).length != 0 { raise("empty inherited facts") }
+expect(isolated, continuous, assumptions.Undetermined)
+expect(base, denied, assumptions.Undetermined)
+
+# The interval endpoint x belongs to the outer scope; body occurrences are bound.
+let outer_interval = std.cas.interval(0, x, true, true)
+let same_name = conditions.ScopedCondition(fx, "Differentiable", true, x, outer_interval)
+let named = roundtrip(assumptions.with_condition(base, same_name))
+if not contains(assumptions.facts(named), same_name) { raise("outer endpoint captured") }
+expect(named, same_name, assumptions.Proven)
+expect(named, conditions.ScopedCondition(f(y, p), "Differentiable", true, y, outer_interval), assumptions.Proven)
+let rebound = assumptions.with_domain(assumptions.push(named), "x", "Real")
+expect(rebound, same_name, assumptions.Undetermined)
+expect(named, same_name, assumptions.Proven)
+expect(assumptions.pop(roundtrip(rebound)), same_name, assumptions.Proven)
+
+expect(base, conditions.ScopedCondition(x, "Continuous", true, x, domain), assumptions.Proven)
+expect(base, conditions.ScopedCondition(x, "Differentiable", true, x, domain), assumptions.Proven)
+expect(base, conditions.ScopedCondition(1, "Increasing", false, x, domain), assumptions.Proven)
+expect(base, conditions.ScopedCondition(1, "Increasing", true, x, domain), assumptions.Disproven)
+expect(base, conditions.ScopedCondition(x, "Bounded", true, x, domain), assumptions.Proven)
+let entire = std.cas.parse_interval("interval(infinity(-1),infinity(1),0,0)")
+expect(base, conditions.ScopedCondition(x, "Unbounded", true, x, entire), assumptions.Proven)
+expect(base, conditions.ScopedCondition(x, "Bounded", true, x, entire), assumptions.Disproven)
+
+# Bounded describes uniform range bounds; Finite describes pointwise values.
+let finite = assumptions.with_condition(base, conditions.Condition(x, "Finite", true))
+expect(finite, conditions.Condition(x, "Bounded", true), assumptions.Undetermined)
+expect(roundtrip(finite), conditions.Condition(x, "Bounded", false), assumptions.Undetermined)
+let unbounded = roundtrip(assumptions.with_condition(finite, conditions.Condition(x, "Unbounded", true)))
+expect(unbounded, conditions.Condition(x, "Finite", true), assumptions.Proven)
+expect(unbounded, conditions.Condition(x, "Unbounded", true), assumptions.Proven)
+expect(unbounded, conditions.Condition(x, "Bounded", true), assumptions.Disproven)
+let self_member = std.cas.parse("membership(x,interval(x,x,1,1))")
+let self_range = assumptions.with_condition(base, conditions.Condition(self_member, "Truth", true))
+expect(self_range, conditions.Condition(x, "Bounded", true), assumptions.Undetermined)
+let member = std.cas.parse("membership(x,interval(0,2,1,1))")
+let ranged = roundtrip(assumptions.with_condition(base, conditions.Condition(member, "Truth", true)))
+expect(ranged, conditions.Condition(x, "Bounded", true), assumptions.Proven)
+expect(ranged, conditions.Condition(x, "Nonnegative", true), assumptions.Proven)
+
+expect(base, conditions.Condition(2, "Even", true), assumptions.Proven)
+expect(base, conditions.Condition(-3, "Odd", true), assumptions.Proven)
+expect(base, conditions.Condition(1/2, "Even", false), assumptions.Proven)
+let even = assumptions.with_condition(base, conditions.Condition(x, "even", true))
+if not contains(assumptions.facts(even), conditions.Condition(x, "Even", true)) { raise("parity fact lost") }
+expect(roundtrip(even), conditions.Condition(x + 1, "Odd", true), assumptions.Proven)
+let odd = roundtrip(assumptions.with_condition(assumptions.push(even), conditions.Condition(x, "Odd", true)))
+expect(odd, conditions.Condition(x, "Even", false), assumptions.Proven)
+expect(assumptions.pop(odd), conditions.Condition(x, "Even", true), assumptions.Proven)
+expect(even, conditions.Condition(x, "Odd", true), assumptions.Disproven)
+
+let negative = std.cas.parse_matrix("matrix(2,2,-1,0,0,-1)")
+let indefinite = std.cas.parse_matrix("matrix(2,2,-1,0,0,1)")
+let zero = std.cas.parse_matrix("matrix(2,2,0,0,0,0)")
+expect(base, conditions.MatrixCondition(negative, "NegativeDefinite", true), assumptions.Proven)
+expect(base, conditions.MatrixCondition(negative, "NegativeSemidefinite", true), assumptions.Proven)
+expect(base, conditions.MatrixCondition(negative, "PositiveDefinite", false), assumptions.Proven)
+expect(base, conditions.MatrixCondition(indefinite, "Indefinite", true), assumptions.Proven)
+expect(base, conditions.MatrixCondition(zero, "PositiveSemidefinite", true), assumptions.Proven)
+expect(base, conditions.MatrixCondition(zero, "NegativeSemidefinite", true), assumptions.Proven)
+let symbolic_matrix = std.cas.parse_matrix("matrix(2,2,p,0,0,q)")
+let matrix_fact = conditions.MatrixCondition(symbolic_matrix, "NegativeDefinite", true)
+let matrix_outer = assumptions.with_condition(base,
+    conditions.MatrixCondition(symbolic_matrix, "negative_definite", true))
+if not contains(assumptions.facts(matrix_outer), matrix_fact) { raise("matrix condition fields lost") }
+let matrix_inner = roundtrip(assumptions.with_condition(assumptions.push(matrix_outer),
+    conditions.MatrixCondition(symbolic_matrix, "NegativeDefinite", false)))
+expect(matrix_inner, matrix_fact, assumptions.Disproven)
+expect(assumptions.pop(matrix_inner), matrix_fact, assumptions.Proven)
+
+let vector_fact = conditions.VectorCondition(std.cas.parse_vector("vector(x,1/3)"), "Defined", true)
+let interval_fact = conditions.IntervalCondition(domain, "Defined", true)
+let set_fact = conditions.SetCondition(std.cas.finite_set([x, 1/3]), "Defined", true)
+let carriers = assumptions.with_condition(assumptions.with_condition(
+    assumptions.with_condition(matrix_outer, vector_fact), interval_fact), set_fact)
+let decoded_carriers = roundtrip(carriers)
+let carrier_facts = assumptions.facts(decoded_carriers)
+if not contains(carrier_facts, vector_fact) or not contains(carrier_facts, matrix_fact)
+    or not contains(carrier_facts, interval_fact) or not contains(carrier_facts, set_fact) {
+    raise("native condition carrier changed")
+}
+expect(decoded_carriers, vector_fact, assumptions.Proven)
+expect(decoded_carriers, matrix_fact, assumptions.Proven)
+expect(decoded_carriers, interval_fact, assumptions.Proven)
+expect(decoded_carriers, set_fact, assumptions.Proven)
+
+match std.cas.raw.assumptions.with_condition(outer, continuous) {
+    Result.Ok(_) => raise("contradictory same-layer condition accepted"),
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.ConflictingRules {
+        mathematics_error.raise(error)
+    }
+}
+match std.cas.raw.assumptions.query(base, conditions.Condition(fx, "Continuous", true)) {
+    Result.Ok(_) => raise("unscoped continuity accepted"),
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.InvalidArgument {
+        mathematics_error.raise(error)
+    }
+}
+match std.cas.raw.assumptions.with_condition(base,
+    conditions.ScopedCondition(fx, "Even", true, x, domain)) {
+    Result.Ok(_) => raise("scoped parity accepted"),
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.InvalidArgument {
+        mathematics_error.raise(error)
+    }
+}
+match std.cas.raw.assumptions.with_condition(base,
+    conditions.ScopedCondition(fx, "Continuous", true, x + 1, domain)) {
+    Result.Ok(_) => raise("nonsymbol coordinate accepted"),
+    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.InvalidArgument {
+        mathematics_error.raise(error)
+    }
+}
+std.printf("scoped-conditions-ok")

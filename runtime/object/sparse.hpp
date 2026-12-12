@@ -1,7 +1,7 @@
 #pragma once
 
 #include "object.hpp"
-#include "lmmc/sparse.h"
+#include <lmcas/sparse.hpp>
 
 #include <cstddef>
 #include <string>
@@ -9,23 +9,19 @@
 namespace lmx::runtime {
 
 class SparseMatrixObj final : public Object {
-    lmmc_sparse_mat_t matrix_{};
+    lmcas::sparse::Matrix matrix_;
 
 public:
-    explicit SparseMatrixObj(lmmc_sparse_mat_t& matrix) noexcept;
-    explicit SparseMatrixObj(lmmc_sparse_mat_t&& matrix) noexcept
-        : SparseMatrixObj(matrix) {}
-    ~SparseMatrixObj() noexcept;
+    explicit SparseMatrixObj(lmcas::sparse::Matrix matrix) noexcept;
 
     SparseMatrixObj(const SparseMatrixObj&) = delete;
     SparseMatrixObj& operator=(const SparseMatrixObj&) = delete;
 
-    [[nodiscard]] const lmmc_sparse_mat_t& matrix() const noexcept { return matrix_; }
-    [[nodiscard]] lmmc_sparse_mat_t& matrix() noexcept { return matrix_; }
-    [[nodiscard]] bool valid() const noexcept;
+    [[nodiscard]] const lmcas::sparse::Matrix& matrix() const noexcept { return matrix_; }
+    [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(matrix_); }
     [[nodiscard]] bool equals(const SparseMatrixObj& other) const noexcept;
     [[nodiscard]] std::size_t hash() const noexcept;
-    [[nodiscard]] std::string to_string() const noexcept;
+    [[nodiscard]] std::string to_string() const;
 };
 
 } // namespace lmx::runtime
