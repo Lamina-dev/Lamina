@@ -1,9 +1,8 @@
 import std
-import std.mathematics_error
+import std.cas.assumptions
 import std.cas.geometry
 import std.cas.calculus
 import std.cas.symbolic_matrix
-import std.cas.conditions
 import condition_support
 
 let zero = std.cas.parse("0")
@@ -17,11 +16,8 @@ let three = std.cas.parse("3")
         std.cas.equivalent(values[1], std.cas.parse("2*y")) == std.cas.Equivalent)
 }
 {
-    match geometry.vector_dot([one, two, three], [std.cas.parse("4"), std.cas.parse("5"), std.cas.parse("6")]) {
-        geometry.GeometryResult(value, _) =>
-            std.printf("%d|", std.cas.equivalent(value, std.cas.parse("32")) == std.cas.Equivalent),
-        _ => raise("unevaluated dot product")
-    }
+    let value = condition_support.unconditional(geometry.dot([one, two, three], [4, 5, 6]))
+    std.printf("%d|", std.cas.equivalent(value, std.cas.parse("32")) == std.cas.Equivalent)
 }
 {
     let line = geometry.line_from_two_points([zero, zero, zero], [one, one, one])
@@ -32,53 +28,68 @@ let three = std.cas.parse("3")
 }
 {
     let metric = symbolic_matrix.from_rows([[one, zero], [zero, one]])
-    std.printf("%d|", std.cas.equivalent(symbolic_matrix.determinant(metric), one) == std.cas.Equivalent
+    std.printf("%d|", std.cas.equivalent(symbolic_matrix.det(metric), one) == std.cas.Equivalent
         and std.cas.equivalent(symbolic_matrix.trace(metric), two) == std.cas.Equivalent)
-    let inverse = symbolic_matrix.inverse(metric)
+    let inverse = symbolic_matrix.inv(metric)
     let e11 = symbolic_matrix.from_rows([[one, zero], [zero, zero]])
     let e22 = symbolic_matrix.from_rows([[zero, zero], [zero, one]])
     let e12 = symbolic_matrix.from_rows([[zero, one], [zero, zero]])
     let e21 = symbolic_matrix.from_rows([[zero, zero], [one, zero]])
-    std.printf("%d|",
+    std.printf("%d",
         std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e11)), one) == std.cas.Equivalent
         and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e22)), one) == std.cas.Equivalent
         and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e12)), zero) == std.cas.Equivalent
         and std.cas.equivalent(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e21)), zero) == std.cas.Equivalent)
 }
-match std.cas.raw.geometry.vector_cross([one, two], [one, two]) {
-    Result.Ok(_) => std.printf("0"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.InvalidArgument => std.printf("1"),
-        _ => std.printf("0")
-    }
-}
 
 sym a, b, c, t, u, v
+{
+    let tangent = geometry.circle_line_intersection((a-1)^2 + (b+2)^2 == 9, a == 4, a, b)
+    let (kind, points) = tangent
+    if std.cas.conditions_of(tangent).length != 0 or kind != "tangent" or points.length != 1
+        or points[0].2 != 2 or points[0].1[0] != 4 or points[0].1[1] != -2 {
+        raise("tangent contact")
+    }
+    let (secant, pair) = geometry.circle_line_intersection(a^2+b^2 == 1, a+b == 1, a, b)
+    if secant != "secant" or pair.length != 2 or pair[0].2 != 1 or pair[1].2 != 1
+        or pair[0].1[0] == pair[1].1[0] or pair[0].1[0]+pair[0].1[1] != 1
+        or pair[1].1[0]+pair[1].1[1] != 1 {
+        raise("secant contacts")
+    }
+    let (disjoint, none) = geometry.circle_line_intersection(a^2+b^2-1, b-2, a, b)
+    if disjoint != "disjoint" or none.length != 0 { raise("disjoint circle and line") }
+    let (focus, directrix) = geometry.parabola((b-1)^2 == -4*(a+2), a, b)
+    if focus[0] != -3 or focus[1] != 1 or not std.cas.same_structure(directrix, a == -1) {
+        raise("parabola focus and directrix")
+    }
+    let (nearest, distance) = geometry.closest_on_segment([1, 6], [1, 2], [1, 3])
+    if nearest[0] != 1 or nearest[1] != 3 or distance != 3 { raise("closed segment projection") }
+}
 let origin = [zero, zero, zero]
 let line = geometry.line_from_two_points(origin, [zero, zero, a])
 let plane = geometry.plane_from_three_points([zero, zero, one], [one, zero, one], [zero, one, one])
-match geometry.line_plane_intersection(line, plane) {
-    geometry.GeometryResult(point, premises) => {
-        # 方向 (0,0,a) 的非退化证书为 a*a != 0；与 a != 0 等价。
-        if not condition_support.contains(premises, conditions.Condition(a*a, "Nonzero", true))
-            or not condition_support.contains(premises, conditions.Condition(a, "Real", true)) {
-            raise("missing line-plane intersection condition")
-        }
-        if std.cas.substitute(point[2], a => two) != 1 {
-            raise("conditional intersection value")
-        }
-    },
-    _ => raise("unevaluated intersection")
+{
+    let point = geometry.line_plane_intersection(line, plane)
+    if std.cas.is_unevaluated(point) { raise("unevaluated intersection") }
+    let premises = std.cas.conditions_of(point)
+    # 方向 (0,0,a) 的非退化证书为 a*a != 0；与 a != 0 等价。
+    if not condition_support.contains(premises, assumptions.condition(a*a, "Nonzero", true))
+        or not condition_support.contains(premises, assumptions.condition(a, "Real", true)) {
+        raise("missing line-plane intersection condition")
+    }
+    if std.cas.subs(point[2], a => two) != 1 {
+        raise("conditional intersection value")
+    }
 }
 
 {
-    let premise = conditions.Condition(b, "Positive", true)
-    let restricted = std.cas.raw.geometry.Plane([zero, zero, one], two, [premise])
-    match geometry.point_plane_distance(origin, restricted) {
-        geometry.GeometryResult(value, premises) => {
-            if value != 2 or not condition_support.contains(premises, premise) { raise("lost plane premise") }
-        },
-        _ => raise("unevaluated plane distance")
+    let restricted = geometry.plane_from_three_points([zero, zero, two], [b, zero, two], [zero, one, two])
+    let distance = geometry.point_plane_distance(origin, restricted)
+    let premises = std.cas.conditions_of(distance)
+    if not condition_support.contains(premises, assumptions.condition(b, "Real", true))
+        or not condition_support.contains(premises, assumptions.condition(b*b, "Nonzero", true))
+        or std.cas.subs(distance, b => 1) != 2 or std.cas.subs(distance, b => -1) != 2 {
+        raise("lost plane premise")
     }
     let x_axis = geometry.line_from_two_points(origin, [one, zero, zero])
     let y_axis = geometry.line_from_two_points([zero, zero, two], [zero, one, two])
@@ -87,12 +98,6 @@ match geometry.line_plane_intersection(line, plane) {
     }
     let projection = condition_support.unconditional(geometry.vector_project([three, one], [one, one]))
     if projection[0] != 2 or projection[1] != 2 { raise("vector projection") }
-    match std.cas.raw.geometry.scalar_project([three, one], [zero, zero]) {
-        Result.Err(error) => {
-            if mathematics_error.code(error) != mathematics_error.DomainError { raise("projection domain") }
-        },
-        Result.Ok(_) => raise("scalar projection onto the zero vector")
-    }
     if condition_support.unconditional(geometry.vector_mixed([one, zero, zero], [zero, one, zero], [zero, zero, two])) != 2 {
         raise("oriented triple product")
     }
@@ -116,11 +121,8 @@ match geometry.line_plane_intersection(line, plane) {
     if std.cas.equivalent(flux, std.cas.parse("1/3")) != std.cas.Equivalent { raise("surface flux") }
     let area = condition_support.unconditional(geometry.greens_theorem_area([t, t^2], t, zero, one))
     if std.cas.equivalent(area, std.cas.parse("1/6")) != std.cas.Equivalent { raise("signed area integral") }
-    match geometry.curve_integral_scalar(std.cas.parse("1/(b-a)"), [b, c], [t, zero], t, zero, one) {
-        geometry.GeometryUnevaluated(integral, _) => {
-            let free = std.cas.free_variables(integral)
-            if free.length != 1 or not std.cas.same_structure(free[0], a) { raise("held curve integral scope") }
-        },
-        _ => raise("uncertain pole must retain the integral")
-    }
+    let integral = geometry.curve_integral_scalar(std.cas.parse("1/(b-a)"), [b, c], [t, zero], t, zero, one)
+    if not std.cas.is_unevaluated(integral) { raise("uncertain pole must retain the integral") }
+    let free = std.cas.free_variables(integral)
+    if free.length != 1 or not std.cas.same_structure(free[0], a) { raise("held curve integral scope") }
 }

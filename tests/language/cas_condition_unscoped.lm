@@ -1,0 +1,7 @@
+import std
+import std.cas.assumptions
+
+sym x, p
+let f = std.cas.symbolic_function("f", 2)
+let fx num = f(x, p)
+assumptions.query(assumptions.empty(), assumptions.condition(fx, "Continuous", true))

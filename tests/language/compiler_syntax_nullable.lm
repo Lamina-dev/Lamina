@@ -1,5 +1,3 @@
-import std
-
 func optional(value num?) -> num? {
     value
 }
@@ -18,7 +16,28 @@ let present real<m>? = 2<m>
 let nested array<num<m>?>? = null
 let pair (num, int)? = null
 
-std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+func successor(value int?) -> int {
+    if value != null { value + 1 } else { 0 }
+}
+
+func sum(pair (int, int)?) -> int {
+    if pair == null {
+        0
+    } else {
+        let (a, b) = pair
+        a + b
+    }
+}
+
+func first(values array<int>?) -> int {
+    if null != values { successor(values[0]) } else { 0 }
+}
+
+if successor(null) != 0 or successor(6) != 7 { raise("nullable integer") }
+if sum(null) != 0 or sum((4, 5)) != 9 { raise("nullable tuple") }
+if first(null) != 0 or first([10]) != 11 { raise("nullable array") }
+
+print(
     if numeric == null { "ok" } else { "bad" },
     if integer == null { "ok" } else { "bad" },
     if rational == null { "ok" } else { "bad" },
@@ -28,4 +47,4 @@ std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
     if optional(null) == null { "ok" } else { "bad" },
     if optional_length(present) != null { "ok" } else { "bad" },
     if nested == null { "ok" } else { "bad" },
-    if pair == null { "ok" } else { "bad" })
+    if pair == null { "ok" } else { "bad" }, sep=",")

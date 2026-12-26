@@ -1,8 +1,7 @@
 import std
-import std.mathematics_error
 import std.cas.algebra
 import std.cas.symbolic_matrix
-import std.cas.conditions
+import std.cas.assumptions
 import std.linalg
 import condition_support
 
@@ -12,49 +11,34 @@ func p(source text) -> num {
 
 let x = std.cas.symbol("x")
 {
-    let value = match algebra.factor(p("x^2-1")) {
-        conditions.Value(expression) => expression,
-        _ => raise("expected unconditional factorization")
+    let value = condition_support.unconditional(algebra.factor(p("x^2-1")))
+    let equal = std.cas.equivalent(value, p("(x-1)*(x+1)")) == std.cas.Equivalent
+    std.printf("%d|", equal)
+}
+{
+    let value = algebra.cancel(p("(x^2-1)/(x-1)"))
+    if not condition_support.contains(std.cas.conditions_of(value), assumptions.condition(p("x-1"), "Nonzero", true)) {
+        raise("cancellation lost excluded point")
     }
-let equal = std.cas.equivalent(value, p("(x-1)*(x+1)")) == std.cas.Equivalent
+    let equal = condition_support.equivalent(value, p("x+1"))
+        and std.cas.equivalent(value, p("x+1")) != std.cas.Equivalent
     std.printf("%d|", equal)
 }
 {
-    let value = match std.cas.raw.algebra.cancel(p("(x^2-1)/(x-1)")) {
-        Result.Ok(result) => match result {
-            conditions.Conditional(expression, premises) => {
-                if not condition_support.contains(premises, conditions.Condition(p("x-1"), "Nonzero", true)) {
-                    raise("raw cancellation lost excluded point")
-                }
-                expression
-            },
-            _ => raise("expected conditional cancellation")
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-let equal = std.cas.equivalent(value, p("x+1")) == std.cas.Equivalent
+    let sym_matrix = symbolic_matrix.from_rows([[x, p("1")], [p("1"), x]])
+    let value = symbolic_matrix.det(sym_matrix)
+    let equal = std.cas.equivalent(value, p("x^2-1")) == std.cas.Equivalent
     std.printf("%d|", equal)
-}
-{
-    let sym_matrix = symbolic_matrix.from_rows([
-    [x, p("1")],
-    [p("1"), x]
-])
-{
-    let value = symbolic_matrix.determinant(sym_matrix)
-let equal = std.cas.equivalent(value, p("x^2-1")) == std.cas.Equivalent
-    std.printf("%d|", equal)
-}
 }
 
-let rotated = std.cas.evaluate_real(symbolic_matrix.trace(symbolic_matrix.rotation(1/2, 2)), 30)
+let rotated = std.cas.eval_real(symbolic_matrix.trace(symbolic_matrix.rotation(1/2, 2)), 30)
 if rotated <= 1.75516 or rotated >= 1.75517 { raise("rotation coefficient") }
 let reflector = symbolic_matrix.reflection(1/4, 2)
 let reference = symbolic_matrix.from_rows([[1, 0], [0, -1]])
-let reflected = std.cas.evaluate_real(symbolic_matrix.trace(
+let reflected = std.cas.eval_real(symbolic_matrix.trace(
     symbolic_matrix.multiply(reflector, reference)), 30)
 if reflected <= 1.75516 or reflected >= 1.75517 { raise("reflection coefficient") }
-if symbolic_matrix.determinant(symbolic_matrix.scaling(2, 3, 2)) != 6 {
+if symbolic_matrix.det(symbolic_matrix.scaling(2, 3, 2)) != 6 {
     raise("scaling coefficient")
 }
 
@@ -64,23 +48,14 @@ if cases.length != 2 { raise("missing pivot branch") }
 var ranks = 0
 var i = 0
 loop cases.length {
-    match cases[i] {
-        symbolic_matrix.RankCase(rank, premises) => {
-            if not condition_support.contains(premises, conditions.Condition(x, "Nonzero", if rank == 1 { true } else { false })) {
-                raise("incorrect pivot premise")
-            }
-            ranks = ranks + rank
-        }
+    let (rank, premises) = cases[i]
+    if not condition_support.contains(premises, assumptions.condition(x, "Nonzero", if rank == 1 { true } else { false })) {
+        raise("incorrect pivot premise")
     }
+    ranks = ranks + rank
     i = i + 1
 }
 if ranks != 1 { raise("expected zero and nonzero ranks") }
-match std.cas.raw.symbolic_matrix.rank(pivot) {
-    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
-        raise("undecided pivot became a domain error")
-    },
-    Result.Ok(_) => raise("conditional rank became unconditional")
-}
 
 let companion = symbolic_matrix.from_rows([[0, 1], [x, 0]])
 let spaces = symbolic_matrix.eigenspaces(companion)
@@ -89,31 +64,29 @@ var simple = 0
 var repeated = 0
 i = 0
 loop spaces.length {
-    match spaces[i] {
-        symbolic_matrix.Eigenspace(_, multiplicity, basis, premises) => {
-            if linalg.row_count(basis) != 2 or linalg.column_count(basis) != 1 or premises.length != 1 {
-                raise("eigenspace dimension or premise lost")
-            }
-            match premises[0] {
-                conditions.Condition(subject, property, truth) => {
-                    if property != "Nonzero" or truth != (if multiplicity == 1 { true } else { false })
-                        or std.cas.evaluate_real_with(subject, ["x"], [0], 30) != 0
-                        or std.cas.evaluate_real_with(subject, ["x"], [4], 30) == 0 {
-                        raise("incorrect eigenvalue collision premise")
-                    }
-                },
-                _ => raise("expected a scalar eigenvalue premise")
-            }
-            if multiplicity == 1 { simple = simple + 1 }
-            if multiplicity == 2 { repeated = repeated + 1 }
+    let (value, multiplicity, basis) = spaces[i]
+    let premises = std.cas.conditions_of(spaces[i])
+    if premises.length != 1 or std.cas.conditions_of(basis).length != 1
+        or std.cas.conditions_of(multiplicity).length != 1 {
+        raise("eigenspace dimension or premise lost")
+    }
+    let fact = assumptions.scalar_fact(premises[0])
+    if fact != null {
+        let (subject, property, truth) = fact
+        let sample = if truth { 4 } else { 0 }
+        let order = std.cas.subs(multiplicity, x => sample)
+        if std.cas.subs(linalg.row_count(basis), x => sample) != 2
+            or std.cas.subs(linalg.column_count(basis), x => sample) != 1
+            or property != "Nonzero" or truth != (if order == 1 { true } else { false })
+            or std.cas.eval_real(subject, ["x"], [0], 30) != 0
+            or std.cas.eval_real(subject, ["x"], [4], 30) == 0 {
+            raise("incorrect eigenvalue collision premise")
         }
+        if order == 1 { simple = simple + 1 }
+        if order == 2 { repeated = repeated + 1 }
+    } else {
+        raise("expected a scalar eigenvalue premise")
     }
     i = i + 1
 }
 if simple != 2 or repeated != 1 { raise("incorrect conditional multiplicities") }
-match std.cas.raw.symbolic_matrix.jordan(companion) {
-    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
-        raise("undecided Jordan form became a domain error")
-    },
-    Result.Ok(_) => raise("assumed distinct eigenvalues")
-}

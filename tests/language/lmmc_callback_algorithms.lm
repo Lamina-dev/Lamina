@@ -1,9 +1,33 @@
-import std.mathematics_error
 import std
+import std.integrate
 import std.linalg
 import std.nonlinear
 import std.ode
 import std.optimize
+
+{
+    let c = linalg.vector([1, 1, 1])
+    let a = linalg.matrix([[1, 1, 0], [1, 0, 1], [0, 1, 1]])
+    let lp = optimize.maximize_linear(c, a, c, "Real")
+    if lp != null {
+        if lp.1 != 3/2 or linalg.element_at(lp.2, 2) != 1/2 { raise("exact simplex optimum") }
+    } else { raise("feasible linear program") }
+    let ilp = optimize.maximize_linear(c, a, c, "Integer")
+    if ilp != null {
+        if ilp.1 != 1 { raise("integer optimum") }
+    } else { raise("feasible integer program") }
+    if optimize.maximize_linear(linalg.vector([1]), linalg.matrix([[2], [-2]]),
+        linalg.vector([1, -1]), "Integer") != null { raise("infeasible integer program") }
+}
+
+{
+    sym t
+    let (boxes, complete) = nonlinear.isolate((t^2-2)^2*(t-1), t, -2, 2, 1/10^5, 12, 40)
+    if not complete or boxes.length != 3 or not boxes[0].3 or not boxes[1].3 or not boxes[2].3
+        or boxes[0].2 >= 0 or boxes[1].1 > 1 or boxes[1].2 < 1 or boxes[2].1 <= 1 {
+        raise("root isolation lost a repeated root or failed to separate the roots")
+    }
+}
 
 func root_function(x num) -> num {
     x * x - 2.0
@@ -14,100 +38,293 @@ func root_derivative(x num) -> num {
 }
 
 func exponential_rhs(time num, state vector<num>) -> vector<num> {
-    match linalg.raw.element_at(state, 0) {
-        Result.Ok(value) => match linalg.raw.vector_real([value]) {
-            Result.Ok(result) => result,
-            Result.Err(_) => state
-        },
-        Result.Err(_) => state
-    }
+    linalg.vector([linalg.element_at(state, 0)])
 }
 
 func objective(x vector<num>) -> num {
-    match linalg.raw.element_at(x, 0) {
-        Result.Ok(value) => {
-            let delta = value - 3.0
-            delta * delta
-        },
-        Result.Err(_) => objective(x)
-    }
+    let delta = linalg.element_at(x, 0) - 3.0
+    delta * delta
 }
 
 func gradient(x vector<num>) -> vector<num> {
-    match linalg.raw.element_at(x, 0) {
-        Result.Ok(value) => match linalg.raw.vector_real([2.0 * (value - 3.0)]) {
-            Result.Ok(result) => result,
-            Result.Err(_) => x
-        },
-        Result.Err(_) => x
-    }
+    linalg.vector([2.0 * (linalg.element_at(x, 0) - 3.0)])
 }
 
-match nonlinear.raw.bisection(root_function, 1.0, 2.0, 0.001, 0.001, 100, 30) {
-    Result.Ok(result) => std.printf("%.4f|", nonlinear.root(result)),
-    Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
-}
-match nonlinear.raw.newton_with_derivative(root_function, root_derivative, 1.0, 0.001, 0.001, 100, 30) {
-    Result.Ok(result) => std.printf("%.4f|", nonlinear.root(result)),
-    Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
+func unit_root(x num) -> num {
+    x - 1
 }
 
-match linalg.raw.vector([1.0]) {
-    Result.Ok(initial) => match ode.raw.runge_kutta_fourth_fifth_order(exponential_rhs, initial, 0.0, 1.0, 0.1, 0.001, 0.001, 1000, 30) {
-        Result.Ok(result) => {
-            match ode.raw.final_state(result) {
-                Result.Ok(state) => match linalg.raw.element_at(state, 0) {
-                    Result.Ok(value) => std.printf("%.5f|", value),
-                    Result.Err(_) => std.printf("err|")
-                },
-                Result.Err(_) => std.printf("err|")
-            }
-            match linalg.raw.element_at(initial, 0) {
-                Result.Ok(value) => std.printf("%.1f|", value),
-                Result.Err(_) => std.printf("err|")
-            }
-        },
-        Result.Err(_) => std.printf("err|")
-    },
-    Result.Err(_) => std.printf("err|")
+func fractional_root(x num) -> num {
+    x - 1/2
 }
 
-match linalg.raw.vector([0.0]) {
-    Result.Ok(initial) => match optimize.raw.limited_memory_broyden_fletcher_goldfarb_shanno(objective, gradient, initial, 0.001, 0.001, 100, 30) {
-        Result.Ok(result) => {
-            match optimize.raw.solution(result) {
-                Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
-                    Result.Ok(value) => std.printf("%.4f", value),
-                    Result.Err(_) => std.printf("err")
-                },
-                Result.Err(_) => std.printf("err")
-            }
-            match linalg.raw.element_at(initial, 0) {
-                Result.Ok(value) => std.printf("|%.1f", value),
-                Result.Err(_) => std.printf("|err")
-            }
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(_) => std.printf("err")
-}
+func shallow(x num) -> num { (x-1)/10^15 }
+func shallow_slope(x num) -> num { 1/10^15 }
+func tiny_root(x num) -> num { 10^12*x-1 }
+func bowl(x num) -> num { 10^30*x*x+1 }
+func bowl_slope(x num) -> num { 2*10^30*x }
+func translated(x num) -> num { x-100000000000000 }
+func scaled_constant(x num) -> num { 10^20 }
+func pole(x num) -> num { 1/(x-2) }
+func reversed_line(x num) -> num { ((x+2/7)*10^38-2)*10^38 }
+func shifted_alias(x num) -> num { ((x-5)*(x-7)*(x-9)*(x-11)*(x-13))^2/1024 }
 
-if nonlinear.root(nonlinear.types.RootResult(true, 1, 1.0, 0, 0, "none")) != 1 {
+let bisected = nonlinear.bisection(root_function, 1.0, 2.0, 0.001, 0.001, 100, 30)
+std.printf("%.4f|", bisected.3)
+let newton = nonlinear.newton(root_function, root_derivative, 1.0, 0.001, 0.001, 100, 30)
+std.printf("%.4f|", newton.3)
+
+let start = linalg.vector([1.0])
+let solution = ode.rk45(exponential_rhs, start, 0.0, 1.0, 0.1, 0.001, 0.001, 1000, 30)
+std.printf("%.5f|", linalg.element_at(solution.1, 0))
+std.printf("%.1f|", linalg.element_at(start, 0))
+
+let guess = linalg.vector([0.0])
+let minimum = optimize.lbfgs(objective, gradient, guess, 0.001, 0.001, 100, 30)
+std.printf("%.4f", linalg.element_at(minimum.1, 0))
+std.printf("|%.1f", linalg.element_at(guess, 0))
+
+func fit_errors(x vector<num>) -> vector<num> {
+    let v = linalg.element_at(x, 0)
+    linalg.vector([v-1, v-3])
+}
+func fit_jacobian(x vector<num>) -> matrix<num> {
+    linalg.matrix([[1], [1]])
+}
+func wide_error(x vector<num>) -> vector<num> {
+    linalg.vector([linalg.element_at(x, 0) + 2*linalg.element_at(x, 1) - 5])
+}
+let fit = optimize.levenberg_marquardt(fit_errors, guess, 1/10^12, 0, 50, 40)
+if not fit.2 or std.math.abs(linalg.element_at(fit.1, 0)-2) > 1/10^12
+    or std.math.abs(fit.4^2-2) > 1/10^12 { raise("overdetermined fit") }
+let analytic = optimize.levenberg_marquardt(fit_errors, fit_jacobian, guess, 1/10^12, 0, 50, 40)
+if not analytic.2 or std.math.abs(linalg.element_at(analytic.1, 0)-2) > 1/10^12 {
+    raise("rectangular Jacobian")
+}
+let upper = linalg.vector([1])
+let box = optimize.levenberg_marquardt(fit_errors, guess, guess, upper, 1/10^12, 0, 50, 40)
+let box_jac = optimize.levenberg_marquardt(fit_errors, fit_jacobian, guess, guess, upper, 1/10^12, 0, 50, 40)
+if not box.2 or not box_jac.2 or box.4 != 2 or box_jac.4 != 2
+    or linalg.element_at(box.1, 0) != 1 or linalg.element_at(box_jac.1, 0) != 1 {
+    raise("bounded least squares")
+}
+let wide = optimize.levenberg_marquardt(wide_error, linalg.vector([0, 0]), 1/10^12, 0, 50, 40)
+if not wide.2 or std.math.abs(linalg.element_at(wide.1, 0)-1) > 1/10^12
+    or std.math.abs(linalg.element_at(wide.1, 1)-2) > 1/10^12 { raise("wide least squares") }
+
+if nonlinear.bisection(unit_root, 0, 2, 0.001, 0.001, 100, 30).3 != 1 {
     raise("exact nonlinear root")
 }
-if nonlinear.root(nonlinear.types.RootResult(true, 1, 1/2, 0, 0, "none")) != 1/2 {
+if nonlinear.bisection(fractional_root, 0, 1, 0.001, 0.001, 100, 30).3 != 1/2 {
     raise("fractional nonlinear root")
 }
-
 let normal_root = nonlinear.bisection(root_function, 1, 2, 0.001, 0.001, 100, 30)
-if std.math.absolute_value(nonlinear.root(normal_root)^2 - 2) > 0.01 {
-    raise("normal bisection result")
+if std.math.abs(normal_root.3^2 - 2) > 0.01 { raise("normal bisection result") }
+let scaled = nonlinear.bisection(shallow, 0, 2, 1/10^8, 0, 50, 30)
+if not scaled.1 or scaled.3 != 1 or scaled.6 != "residual_tolerance" { raise("scaled bracket") }
+let small = nonlinear.bisection(tiny_root, 0, 1, 0, 1/10^6, 70, 30)
+if not small.1 or small.6 != "bracket_tolerance" or std.math.abs(tiny_root(small.3)) > 1/10^6 {
+    raise("relative bisection near zero")
 }
+if nonlinear.newton(shallow, shallow_slope, 0, 1/10^8, 0, 20, 30).3 != 1
+    or nonlinear.secant(shallow, 0, 2, 1/10^8, 0, 20, 30).3 != 1 {
+    raise("small function scale accepted a distant initial point")
+}
+if nonlinear.newton(shallow, shallow_slope, 0, 1/10^8, 0, 1/10^12, 20, 30).2 != 0
+    or nonlinear.newton(shallow, 0, 1/10^8, 0, 0, 20, 30).3 != 1
+    or nonlinear.secant(shallow, 0, 2, 1/10^8, 0, 0, 20, 30).3 != 1 {
+    raise("independent residual tolerance")
+}
+let flat = nonlinear.newton(shallow, shallow_slope, 0, 1/10^20, 0, 20, 30)
+if not flat.1 or flat.3 != 1 or flat.5 != 0 { raise("nonzero derivative") }
+let precise = nonlinear.newton(root_function, root_derivative, 1, 1/10^55, 0, 20, 60)
+if not precise.1 or std.math.abs(precise.3^2 - 2) > 1/10^55 { raise("high precision Newton") }
+let stalled = nonlinear.newton(bowl, bowl_slope, 1/10^15, 1/10^12, 0, 20, 30)
+if stalled.1 or stalled.3 != 0 or stalled.5 != 1 or stalled.6 != "step_tolerance" {
+    raise("Newton step without a root")
+}
+let secant = nonlinear.secant(bowl, 0, 1/10^15, 1/10^12, 0, 20, 30)
+if secant.1 or secant.5 != 2 or secant.6 != "step_tolerance" { raise("secant step without a root") }
+let no_slope = nonlinear.newton(bowl, bowl_slope, 0, 0, 0, 20, 30)
+if no_slope.1 or no_slope.2 != 1 or no_slope.5 != 1 or no_slope.6 != "derivative_limit" {
+    raise("lost derivative stop")
+}
+let one_step = nonlinear.newton(root_function, root_derivative, 1, 0, 0, 1, 30)
+if one_step.1 or one_step.3 != 3/2 or one_step.5 != 1/4 or one_step.6 != "iteration_limit" {
+    raise("lost Newton iterate")
+}
+let no_secant = nonlinear.secant(root_function, -1, 1, 0, 0, 20, 30)
+if no_secant.1 or no_secant.5 != 1 or no_secant.6 != "secant_limit" {
+    raise("lost secant stop")
+}
+
+let a = 1/3
+let b = a + 1/10^20
+if std.math.abs(integrate.simpson(scaled_constant, a, b, 2, 15) - 1) > 1/10^13 {
+    raise("rational interval width")
+}
+if std.math.abs(integrate.gauss_legendre(scaled_constant, b, a, 2, 15) + 1) > 1/10^13 {
+    raise("reversed rational interval")
+}
+let origin = 100000000000000
+if integrate.trapezoid(translated, origin, origin+1, 2, 15) != 1/2 { raise("translated midpoint") }
+let right = -2/7 + 5/10^38
+let left = -2/7 - 2/10^38
+if std.math.abs(integrate.simpson(reversed_line, right, left, 6, 15) - 7/2) > 1/10^13 {
+    raise("reversed translated panels")
+}
+let reversed_romberg = integrate.romberg(shifted_alias, 13, 5, 1/10^6, 10, 15)
+if reversed_romberg.4 != "ok" or std.math.abs(reversed_romberg.1 + 20480/693) > 1/10^6 {
+    raise("reversed Romberg alias")
+}
+let zero_a = integrate.adaptive(pole, 2, 2, 1/10^12, 0, 10, 30)
+let zero_r = integrate.romberg(pole, 2, 2, 1/10^12, 8, 30)
+let zero_t = integrate.tanh_sinh(pole, 2, 2, 1/10^12, 100, 30)
+if zero_a.1 != 0 or zero_a.2 != 0 or zero_a.3 != 0 or zero_a.4 != "ok" { raise("empty adaptive") }
+if zero_r.1 != 0 or zero_r.2 != 0 or zero_r.3 != 0 or zero_r.4 != "ok" { raise("empty Romberg") }
+if zero_t.1 != 0 or zero_t.2 != 0 or zero_t.3 != 0 or zero_t.4 != "ok" { raise("empty tanh-sinh") }
+let coarse = integrate.romberg(root_function, 0, 1, 1/10^12, 2, 30)
+if coarse.4 != "level_limit" or coarse.3 != 3 or coarse.2 <= 0 {
+    raise("missing Romberg error estimate")
+}
+
+if std.math.abs(bisected.3 - std.math.evalf(std.math.sqrt(2), 30, mode="step")) > 0.001 {
+    raise("bisection bracket width")
+}
+let off_center = nonlinear.bisection(shallow, 0, 3, 1/10^8, 0, 50, 30)
+if not off_center.1 or std.math.abs(off_center.3 - 1) > 1/10^8 { raise("small slope away from midpoint") }
+let numeric_slope = nonlinear.newton(shallow, 0, 1/10^20, 0, 20, 30)
+if not numeric_slope.1 or numeric_slope.3 != 1 { raise("small numerical derivative") }
+
 let initial = linalg.vector([1])
-let normal_ode = ode.runge_kutta_fourth_fifth_order(
-    exponential_rhs, initial, 0, 1, 0.1, 0.001, 0.001, 1000, 30)
-let final_state = ode.final_state(normal_ode)
-if std.math.absolute_value(linalg.element_at(final_state, 0) - std.approximate(std.math.e, 30)) > 0.001 {
+let normal_ode = ode.rk45(exponential_rhs, initial, 0, 1, 0.1, 0.001, 0.001, 1000, 30)
+if std.math.abs(linalg.element_at(normal_ode.1, 0) - std.math.evalf(std.math.e, 30, mode="step")) > 0.001 {
     raise("normal ODE result")
 }
 if linalg.element_at(initial, 0) != 1 { raise("ODE changed initial state") }
+
+func ode_slope(t num, state vector<num>) -> vector<num> {
+    linalg.vector([2*t])
+}
+func ode_level(t num, state vector<num>) -> num {
+    linalg.element_at(state, 0) - 1/2
+}
+let (dense_states, dense_hits, dense_last) = ode.solve_ivp("rk4", ode_slope, linalg.vector([0]),
+    0, [0, 1/4, 1/4, 1/2, 1], 1, 0, 0, 1, 30)
+if not dense_last.2 or dense_last.3 != 1 or dense_states.length != 5 or dense_hits.length != 0
+    or linalg.element_at(dense_states[2], 0) != 1/16 or linalg.element_at(dense_states[3], 0) != 1/4 {
+    raise("dense RK4 samples")
+}
+let (before_hit, hits, stopped) = ode.solve_ivp("rk4", ode_slope, linalg.vector([1]),
+    1, [3/4, 1/2, 0], 1, 0, 0, 1, 30, ode_level, -1, true)
+if not stopped.2 or stopped.6 != "event" or hits.length != 1 or before_hit.length != 1
+    or std.math.abs(stopped.5^2-1/2) > 1/10^20 or hits[0].1 != stopped.5
+    or std.math.abs(linalg.element_at(hits[0].2, 0)-1/2) > 1/10^20 {
+    raise("backward ODE event")
+}
+func ode_unit(t num, state vector<num>) -> vector<num> {
+    linalg.vector([1])
+}
+func ode_pair(t num, state vector<num>) -> num {
+    let delta = linalg.element_at(state, 0) - 30/100
+    delta*(delta - 1/100)
+}
+let (pair_states, pair_hits, pair_last) = ode.solve_ivp("euler", ode_unit, linalg.vector([0]),
+    0, [1], 1, 0, 0, 1, 30, ode_pair, 0, false)
+if pair_hits.length != 2 or pair_last.6 != "none" or pair_states.length != 1
+    or std.math.abs(pair_hits[0].1 - 30/100) > 1/10^20 or std.math.abs(pair_hits[1].1 - 31/100) > 1/10^20 {
+    raise("unresolved pair of ODE crossings")
+}
+let (pair_before, pair_first, pair_stop) = ode.solve_ivp("rk4", ode_unit, linalg.vector([1]),
+    1, [1/2, 1/4, 0], 1, 0, 0, 1, 30, ode_pair, 0, true)
+if pair_stop.6 != "event" or pair_before.length != 1 or pair_first.length != 1
+    or std.math.abs(pair_stop.5 - 31/100) > 1/10^20 or pair_first[0].1 != pair_stop.5 {
+    raise("first backward ODE crossing")
+}
+func ode_touch(t num, state vector<num>) -> num {
+    (t - 37/100)^2
+}
+func ode_miss(t num, state vector<num>) -> num {
+    ((t - 37/100)^2 + 1/10^12)/10^40
+}
+let (touch_before, touch_hits, touch_stop) = ode.solve_ivp("rk4", ode_slope, linalg.vector([0]),
+    0, [1/4, 37/100, 37/100, 1], 1, 0, 0, 1, 30, ode_touch, 0, true)
+if touch_stop.6 != "event" or touch_before.length != 3 or touch_hits.length != 1
+    or touch_stop.5 != 37/100 or linalg.element_at(touch_hits[0].2, 0) != (37/100)^2 {
+    raise("off-grid ODE touch")
+}
+let (miss_states, miss_hits, miss_last) = ode.solve_ivp("euler", ode_unit, linalg.vector([0]),
+    0, [1], 1, 0, 0, 1, 30, ode_miss, 0, true)
+if miss_hits.length != 0 or miss_last.6 != "none" or miss_states.length != 1 {
+    raise("near miss is not an ODE touch")
+}
+func ode_scaled(t num, state vector<num>) -> vector<num> {
+    linalg.vector([10^25])
+}
+func ode_coupled(t num, state vector<num>) -> vector<num> {
+    linalg.vector([1, (linalg.element_at(state, 0) - 1000000) + 1])
+}
+func ode_turn(t num, state vector<num>) -> vector<num> {
+    linalg.vector([2*t-1, 1])
+}
+func ode_late(t num, state vector<num>) -> vector<num> {
+    linalg.vector([100-99*t, 1])
+}
+let fixed = ode.euler(ode_slope, linalg.vector([3]), 0, 1, 0.5, 0, 0, 2, 30)
+if !fixed.2 or fixed.3 != 2 or linalg.element_at(fixed.1, 0) != 7/2 { raise("Euler fixed step") }
+let backward = ode.rk4(ode_slope, linalg.vector([3]), 1, 0, 0.3, 0, 0, 4, 30)
+if !backward.2 or backward.3 != 4 or backward.5 != 0 or linalg.element_at(backward.1, 0) != 2 {
+    raise("backward RK4")
+}
+let limited = ode.rk4(ode_slope, linalg.vector([3]), 0, 1, 0.3, 0, 0, 2, 30)
+if limited.2 or limited.3 != 2 or limited.4 != 8 or limited.5 != 3/5 or limited.6 != "step_limit"
+    or linalg.element_at(limited.1, 0) != 84/25 { raise("lost last accepted step") }
+let singular_stage = ode.implicit_euler(exponential_rhs, initial, 0, 1, 1, 0, 0, 1, 30)
+if singular_stage.2 or singular_stage.3 != 0 or singular_stage.5 != 0 or singular_stage.6 != "singular_jacobian" {
+    raise("singular implicit stage")
+}
+func cycling_rhs(t num, state vector<num>) -> vector<num> {
+    let y = linalg.element_at(state, 0)
+    linalg.vector([3*y-y^3-2])
+}
+func cycling_jacobian(t num, state vector<num>) -> matrix<num> {
+    let y = linalg.element_at(state, 0)
+    linalg.matrix([[3-3*y^2]])
+}
+let cycle = ode.implicit_euler(cycling_rhs, cycling_jacobian, guess, 0, 1, 1, 1/10^12, 0, 1, 30)
+if cycle.2 or cycle.3 != 0 or cycle.5 != 0 or cycle.6 != "stagnation" {
+    raise("repeated implicit stage")
+}
+let shifted = ode.euler(ode_unit, linalg.vector([0]), 100000, 100010, 0.7, 0, 0, 15, 6)
+if !shifted.2 or shifted.3 != 15 or shifted.5 != 100010 or linalg.element_at(shifted.1, 0) != 10 {
+    raise("translated ODE")
+}
+let thirds = ode.rk4(ode_unit, linalg.vector([0]), 1, 0, 1/3, 0, 0, 3, 15)
+if !thirds.2 or thirds.3 != 3 or thirds.4 != 12 or thirds.5 != 0
+    or std.math.abs(linalg.element_at(thirds.1, 0)+1) > 1/10^13 { raise("rational RK4 step") }
+let tail = ode.euler(ode_unit, linalg.vector([0]), 0, 1+1/10^45, 1, 0, 0, 1, 15)
+if tail.2 or tail.3 != 1 or tail.5 != 1 or tail.6 != "step_limit" { raise("unreached ODE endpoint") }
+let tiny_end = 1 + 1/10^25
+let narrow = ode.rk4(ode_scaled, linalg.vector([0]), 1, tiny_end, 1/10^26, 0, 0, 10, 15)
+if !narrow.2 or narrow.3 != 10 or narrow.4 != 40 or narrow.5 != tiny_end
+    or linalg.element_at(narrow.1, 0) != 1 { raise("collapsed ODE interval") }
+let (tail_states, tail_events, tail_last) = ode.solve_ivp("rk4", ode_scaled, linalg.vector([-(10^25)]),
+    0, [1-1/10^25, 1], 1, 0, 0, 1, 15)
+if not tail_last.2 or linalg.element_at(tail_states[0], 0) != -1 { raise("dense ODE tail") }
+let coupled_initial = linalg.vector([1000000, 0])
+let lost = ode.rk45(ode_coupled, coupled_initial, 0, 10, 1, 0.0001, 0, 100, 6)
+if lost.2 or lost.3 != 0 or lost.5 != 0 or lost.6 != "roundoff_limit"
+    or linalg.element_at(lost.1, 1) != 0 { raise("lost component accepted") }
+let resolved = ode.rk4(ode_coupled, coupled_initial, 0, 10, 1, 0, 0, 10, 9)
+if !resolved.2 or linalg.element_at(resolved.1, 0) != 1000010 or linalg.element_at(resolved.1, 1) != 60 {
+    raise("resolved component stopped")
+}
+let turn = ode.rk45(ode_turn, linalg.vector([10^8, 0]), 0, 1, 1, 0.001, 0, 1, 6)
+if !turn.2 or turn.3 != 1 or linalg.element_at(turn.1, 0) != 10^8 or linalg.element_at(turn.1, 1) != 1 {
+    raise("zero net increment")
+}
+let late = ode.euler(ode_late, linalg.vector([10^7, 0]), 0, 2, 1, 0, 0, 2, 6)
+if late.2 or late.3 != 1 or late.5 != 1 or late.6 != "roundoff_limit"
+    or linalg.element_at(late.1, 0) != 10000100 or linalg.element_at(late.1, 1) != 1 {
+    raise("last accepted state before component stall")
+}

@@ -1,20 +1,18 @@
-import std.mathematics_error
 import std
 
 sym x, y
-sym fallback
 
 let one = 1 as num
 let two = 2 as num
 let three = 3 as num
 
-std.printf("%d|", (std.cas.substitute_named(
+std.printf("%d|", (std.cas.subs(
     std.cas.parse("x + 1"), "x", two) === three) == std.cas.Equivalent)
-std.printf("%d|", (std.cas.substitute_many(
+std.printf("%d|", (std.cas.subs(
     std.cas.parse("x + y"), ["x", "y"], [two, three]) === 5) == std.cas.Equivalent)
 
 {
-    let value = std.cas.evaluate_real_with(std.cas.parse("x^2 + y"), ["x", "y"], [3, 4], 30)
+    let value = std.cas.eval_real(std.cas.parse("x^2 + y"), ["x", "y"], [3, 4], 30)
     std.printf("%.1f|", value)
 }
 
@@ -47,13 +45,14 @@ std.printf("%d|", (std.cas.substitute_many(
 
 {
     sym A
-    let bindings = match std.cas.match_expr(x^2, A^2, {A}) {
-        null => raise("expected pattern match"),
-        captures => captures
+    let bindings = std.cas.match_expr(x^2, A^2, {A})
+    if bindings != null {
+        let value = bindings["A"]
+        std.printf("%lld,%d,%d|", std.cas.table_size(bindings),
+            std.cas.table_has(bindings, "A"), std.cas.same_structure(value, x))
+    } else {
+        raise("expected pattern match")
     }
-    let value = bindings["A"]
-    std.printf("%lld,%d,%d|", std.cas.table_size(bindings),
-        std.cas.table_has(bindings, "A"), std.cas.same_structure(value, x))
 }
 if std.cas.match_expr(x, std.cas.parse("sin(A)"), {std.cas.symbol("A")}) != null {
     raise("mismatched expression returned bindings")

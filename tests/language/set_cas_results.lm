@@ -8,3 +8,85 @@ std.printf("%d,%d,%d|%d",
     -1 in solutions, 1 in solutions,
     solutions subset {-1 as num, 1 as num, 2 as num},
     no_solutions subset {})
+
+let square = std.cas.solve(x^2 == 2, x)
+let doubled = std.cas.solve((x^2-2)^2 == 0, x)
+let quartic = std.cas.roots(x^4-4, x)
+let root = std.math.sqrt(2 as num)
+if square != quartic or not (square subset quartic) or not (quartic subset square)
+    or root not in square or -root not in quartic or (2 as num) in square
+    or std.cas.multiplicity(doubled, root) != 2 or std.cas.multiplicity(doubled, -root) != 2
+    or std.cas.multiplicity(doubled, 2 as num) != 0 {
+    raise("algebraic root identity")
+}
+let common = square & quartic
+if common != square or std.cas.set_to_array(square | quartic).length != 2
+    or std.cas.set_to_array(square - quartic).length != 0
+    or std.cas.set_to_array(square xor quartic).length != 0
+    or std.cas.multiplicity(doubled & quartic, root) != 2 {
+    raise("algebraic set operations")
+}
+let a = std.cas.set_to_array(square)
+let b = std.cas.set_to_array(quartic)
+if not std.cas.set_subset(a, b) or not std.cas.set_subset(b, a)
+    or not std.cas.set_contains(a, root) or not std.cas.set_contains(b, -root)
+    or std.cas.set_union(a, b).length != 2 or std.cas.set_intersection(a, b).length != 2
+    or std.cas.set_difference(a, b).length != 0 or std.cas.set_symmetric_difference(a, b).length != 0 {
+    raise("array and solution-set operations disagree")
+}
+let partial = std.cas.set_difference(b, [root])
+if partial.length != 1 or not std.cas.set_contains(partial, -root) or std.cas.set_contains(partial, root) {
+    raise("removed the wrong conjugate")
+}
+let other = std.cas.roots((x^2-3)^3, x)
+let radical = std.math.sqrt(3 as num)
+if radical not in other or -radical not in other or std.cas.multiplicity(other, radical) != 3
+    or std.cas.set_to_array(other & square).length != 0 {
+    raise("algebraic conjugates from distinct fields")
+}
+
+let shifted = std.cas.solve(((x+2)^2-3)^3 == 0, x)
+let shifted_quartic = std.cas.roots((x+2)^4-9, x)
+let shared = shifted & shifted_quartic
+let combined = shifted_quartic | shifted
+if (-2-radical) not in shared or (-2+radical) not in shared
+    or std.cas.set_to_array(combined).length != 2
+    or std.cas.multiplicity(shared, -2-radical) != 3 or std.cas.multiplicity(combined, -2+radical) != 3 {
+    raise("shifted algebraic roots lost their identity or order")
+}
+let principal = std.cas.parse("lambert_w(-1/4)")
+let lower_branch = std.cas.parse("lambert_w_minus_one(-1/4)")
+let product = std.cas.roots((x-principal)*(x*std.math.exp(x)+1/4)^2, x)
+let saved = std.cas.parse_serialized_set(std.cas.serialize_expr(product))
+let lower_only = saved - {principal}
+if saved != {principal, lower_branch} or std.cas.multiplicity(saved, principal) != 3
+    or std.cas.multiplicity(saved, lower_branch) != 2
+    or std.cas.multiplicity(saved, -1 as num) != 0
+    or std.cas.multiplicity(lower_only, lower_branch) != 2 or principal in lower_only {
+    raise("Lambert branch identity or multiplicity changed")
+}
+
+{
+    let guarded = std.cas.simplify(x/x)
+    let one = 1 as num
+    if std.cas.conditions_of(std.cas.set_to_array({guarded, guarded})[0]).length == 0
+        or not std.cas.same_structure({guarded, one, guarded}, {one})
+        or not std.cas.same_structure({one, guarded}, {one}) {
+        raise("an unconditional literal did not subsume its guarded copies")
+    }
+}
+
+let first = std.cas.parse("algebraic_root(x,1,x^2-2)")
+let second = std.cas.parse("algebraic_root(x,1,x^4-4)")
+let literal = {first, second, first}
+let singleton = {first}
+if std.cas.set_to_array(literal).length != 2 or std.cas.same_structure(literal, singleton)
+    or not std.cas.same_structure(literal, std.cas.finite_set([second, first])) {
+    raise("finite literal keys were deduplicated by mathematical equality")
+}
+if literal != singleton or not (literal subset singleton) or not (singleton subset literal)
+    or std.cas.equivalent(literal, singleton) != std.cas.Equivalent
+    or std.cas.set_to_array(literal | singleton).length != 1
+    or std.cas.set_intersection([first, second], [root]).length != 1 {
+    raise("semantic set query used structural keys")
+}

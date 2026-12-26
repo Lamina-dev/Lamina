@@ -6,22 +6,18 @@ sym x
 let zero num = 0
 let one num = 1
 
-let by_name = std.cas.differentiate(x^2, "x")
-let by_symbol = std.cas.differentiate(x^2, x)
+let by_name = std.cas.diff(x^2, "x")
+let by_symbol = std.cas.diff(x^2, x)
 let solutions = std.cas.set_to_array(std.cas.solve(x^2 == 1, "x"))
 let truth = assumptions.query(assumptions.empty(), x, "positive")
 let matrix = symbolic_matrix.from_rows([[one, zero], [zero, one]])
-let decomposition = symbolic_matrix.lower_upper_decomposition(matrix)
+let (permutation, lower, upper) = symbolic_matrix.lu(matrix)
 
 std.printf("%d|%d|%d|", (by_name === 2*x) == std.cas.Equivalent,
     std.cas.set_subset(solutions, [-1 as num, one])
         and std.cas.set_subset([-1 as num, one], solutions),
     std.cas.same_structure(by_name, by_symbol))
-match truth {
-    assumptions.Undetermined => std.printf("U|"),
-    _ => std.printf("bad|")
-}
-match decomposition {
-    symbolic_matrix.SymbolicLU(_, _, _) => std.printf("LU"),
-    _ => std.printf("bad")
-}
+if truth != std.cas.Unknown { raise("unconstrained sign was decided") }
+if not std.cas.same_structure(permutation, matrix) or not std.cas.same_structure(lower, matrix)
+    or not std.cas.same_structure(upper, matrix) { raise("LU of identity") }
+std.printf("U|LU")

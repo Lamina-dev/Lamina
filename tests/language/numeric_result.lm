@@ -1,32 +1,85 @@
-import std.mathematics_error
 import std
+use std.math.{evalf, log, log2, log10}
+use std.special.{zeta}
 
 let eight num = 8
-let zero num = 0
-let invalid = std.cas.raw.differentiate(eight, "")
+std.printf("%.1f", evalf(log2(eight), 15, mode="step"))
 
-std.printf("%.1f|", std.approximate(std.math.binary_logarithm(eight), 15))
-
-match std.math.raw.binary_logarithm(zero) {
-    Result.Ok(_) => std.printf("unexpected|"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.DomainError => std.printf("DomainError|"),
-        _ => std.printf("unexpected error|")
-    }
+let change = log(eight, 2)
+if not std.cas.same_structure(change, std.cas.parse("log(8,2)"))
+    or not std.cas.same_structure(log2(eight), change)
+    or not std.cas.same_structure(log10(100), std.cas.parse("log10(100)"))
+    or evalf(change, 30) != 3 or evalf(log2(eight), 2) != 3
+    or evalf(log10(100), 30) != 2 or evalf(log(9, 3), 30) != 2
+    or evalf(log(2, 4), 30) != 1/2 or evalf(log(eight, 4), 30) != 3/2
+    or evalf(log(eight)/log(2), 30) != 3
+    or evalf(log(7, 2), 10) != 2.807354922 {
+    raise("change of base")
+}
+let log_step = evalf(change, 30, mode="step")
+if log_step != 2.99999999999999999999999999999
+    or evalf(log2(eight), 30, mode="step") != log_step
+    or evalf(log10(3), 4, mode="step") != evalf(log(3)/log(10), 4, mode="step")
+    or evalf(std.cas.parse("log(8,2)-3"), 30, mode="step") != log_step-3
+    or not std.cas.same_structure(change-3, 0 as num)
+    or evalf(change-3, 30, mode="step") != 0
+    or evalf(change-3, 30) != 0 {
+    raise("stepwise logarithm")
+}
+sym b
+if not std.cas.same_structure(log(2, -2), log(2)/log(-2))
+    or not std.cas.same_structure(std.cas.subs(log(2, b), b => -2), log(2, -2))
+    or not std.cas.same_structure(log(2, std.math.I), log(2)/log(std.math.I))
+    or evalf(log(-2, 3), 20, mode="step") != evalf(log(-2)/log(3), 20, mode="step") {
+    raise("principal logarithm base")
 }
 
-match invalid {
-    Result.Ok(value) => match std.math.raw.binary_logarithm(value) {
-        Result.Ok(_) => std.printf("unexpected|"),
-        Result.Err(_) => std.printf("err|")
-    },
-    Result.Err(_) => std.printf("err|")
+let difference = std.cas.parse("(sqrt(1+b)-1)/b")
+let tiny = 1/10^80
+let bound = std.cas.subs(difference, b => tiny)
+if std.cas.eval_real(difference, ["b"], [tiny], 30) != 1/2
+    or std.cas.eval_complex(difference, ["b"], [tiny], 30) != 1/2
+    or evalf(bound, 30) != 1/2 or evalf(bound, 30, mode="step") != 0 {
+    raise("cancellation after substitution")
 }
 
-match invalid {
-    Result.Ok(value) => match std.cas.raw.evaluate_real(value, 30) {
-        Result.Ok(_) => std.printf("unexpected"),
-        Result.Err(_) => std.printf("err")
-    },
-    Result.Err(_) => std.printf("err")
+let phases = std.cas.parse("exp(I*1e-130)-exp(I*3e-130)")
+let components = std.cas.eval_complex(phases, 40)
+let symmetric = std.cas.parse("(exp(I*1e-130)-exp(I*3e-130))+(exp(-I*1e-130)-exp(-I*3e-130))")
+if std.math.re(components) != 4/10^260 or std.math.im(components) != -2/10^130
+    or evalf(phases, 40) != components or std.cas.eval_real(symmetric, 40) != 8/10^260 {
+    raise("complex cancellation lost a component")
+}
+
+let exact = zeta(100)
+let rounded = evalf(exact, 45)
+let final = evalf(exact, 45, mode="final")
+let stepwise = evalf(exact, 45, mode="step")
+if not std.cas.same_structure(rounded, final)
+    or not std.cas.same_structure(rounded, zeta(evalf(100, 45, mode="step")))
+    or rounded != 1.00000000000000000000000000000078886090522101
+    or stepwise != 1.00000000000000000000000000000078886090522103 {
+    raise("zeta precision paths")
+}
+
+let values = std.linalg.vector([exact, 1/3])
+let vector_final vector<num> = evalf(values, 45)
+let vector_step vector<num> = evalf(values, 45, mode="step")
+if std.linalg.vector_size(vector_final) != 2 or std.linalg.vector_size(vector_step) != 2
+    or std.linalg.element_at(vector_final, 0) != rounded
+    or std.linalg.element_at(vector_step, 0) != stepwise {
+    raise("vector precision paths")
+}
+let row = std.linalg.matrix([[1/3, exact]])
+let matrix_final matrix<num> = evalf(row, 45, mode="final")
+let matrix_step matrix<num> = evalf(row, 45, mode="step")
+if std.linalg.row_count(matrix_final) != 1 or std.linalg.column_count(matrix_final) != 2
+    or std.linalg.row_count(matrix_step) != 1 or std.linalg.column_count(matrix_step) != 2
+    or std.linalg.element_at(matrix_final, 0, 1) != rounded
+    or std.linalg.element_at(matrix_step, 0, 1) != stepwise {
+    raise("matrix precision paths")
+}
+let coarse = evalf(1/3, 3)
+if evalf(coarse, 45) == evalf(1/3, 45) or evalf(coarse, 45, mode="step") == evalf(1/3, 45) {
+    raise("evalf recovered lost digits")
 }

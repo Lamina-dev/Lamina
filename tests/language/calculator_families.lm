@@ -1,0 +1,20 @@
+import calculator_ode as calculator
+import calculator_support as checks
+import std.cas.assumptions as asm
+
+sym x, y, c, d, a
+let domain = checks.domain(["x", "a"], [], [])
+func grade(value num, constants array<num>, region assumptions) -> text {
+    calculator.check_branch("linear", [1, 0, 0], 0, 0, 2, [], "",
+        (y == value, constants, [], false), region, false).1
+}
+
+let positive = asm.with_sign(domain, "x", "Positive")
+if grade(c+d, [c, d], domain) == "PROVEN" or grade(c+c*x, [c, c], domain) == "PROVEN"
+    or grade(c+a*d*x, [c, d], domain) == "PROVEN" {
+    raise("unproved rank of the initial jet")
+}
+if grade(c*(1+x)+d*(1-x), [c, d], positive) != "PROVEN"
+    or grade(c+a*d*x, [c, d], asm.with_sign(domain, "a", "Positive")) != "PROVEN" {
+    raise("independent homogeneous solutions on the regular interval")
+}

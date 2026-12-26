@@ -2,5 +2,5 @@ import std
 
 sym i
 let expression = i + 1
-std.printf("%d,%d\n", (std.cas.substitute(expression, i => 2) === 3) == std.cas.Equivalent,
+std.printf("%d,%d\n", (std.cas.subs(expression, i => 2) === 3) == std.cas.Equivalent,
     std.cas.same_structure(i, I))

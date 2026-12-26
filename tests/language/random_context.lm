@@ -1,35 +1,12 @@
-import std.mathematics_error
 import std
 import std.random
 
-match random.raw.create(42) {
-    Result.Ok(first_rng) => match random.raw.create(42) {
-        Result.Ok(second_rng) => match random.raw.uniform(first_rng, 0.0, 1.0) {
-            Result.Ok(first_value) => match random.raw.uniform(second_rng, 0.0, 1.0) {
-                Result.Ok(second_value) => {
-                    std.printf("%d|", if first_value == second_value { true } else { false })
-                    match random.raw.clone(first_rng) {
-                        Result.Ok(clone) => match random.raw.integer(first_rng, 0, 1000000) {
-                            Result.Ok(original_next) => match random.raw.integer(clone, 0, 1000000) {
-                                Result.Ok(clone_next) => {
-                                    std.printf("%d|", if original_next == clone_next { true } else { false })
-                                    match random.raw.normal(clone, 0.0, 0.0) {
-                                        Result.Ok(_) => std.printf("ok"),
-                                        Result.Err(_) => std.printf("err")
-                                    }
-                                },
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            },
-                            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    }
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let first_rng = random.create(42)
+let second_rng = random.create(42)
+let first_value = random.uniform(first_rng, 0.0, 1.0)
+let second_value = random.uniform(second_rng, 0.0, 1.0)
+std.printf("%d|", if first_value == second_value { true } else { false })
+let clone = random.clone(first_rng)
+let original_next = random.randint(first_rng, 0, 1000000)
+let clone_next = random.randint(clone, 0, 1000000)
+std.printf("%d", if original_next == clone_next { true } else { false })

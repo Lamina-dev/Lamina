@@ -1,84 +1,52 @@
-import std.mathematics_error
 import std
+import std.linalg
+use std.math.{evalf}
 
-func real_error(result Result<num, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
+let v = linalg.vector([1.0, 2.0, 3.0])
+std.printf("%.1f,%.1f|", evalf(linalg.element_at(v, 0), 15, mode="step"),
+    evalf(linalg.element_at(v, 2), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.dot(v, v), 15, mode="step"))
+let a = linalg.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],])
+std.printf("%lldx%lld,%.1f|", linalg.row_count(a), linalg.column_count(a),
+    evalf(linalg.element_at(a, 1, 2), 15, mode="step"))
+let b = linalg.matrix([[7.0, 8.0,], [9.0, 10.0,], [11.0, 12.0,]])
+let product = linalg.multiply(a, b)
+std.printf("%lldx%lld,%.1f,%.1f|", linalg.row_count(product), linalg.column_count(product),
+    evalf(linalg.element_at(product, 0, 0), 15, mode="step"),
+    evalf(linalg.element_at(product, 1, 1), 15, mode="step"))
+std.printf("%d|", if product == linalg.multiply(a, b) { true } else { false })
+if !std.cas.same_structure(a * b, product) { raise("rectangular matrix product") }
+if !std.cas.same_structure(a * v, linalg.vector([14, 32])) { raise("matrix-vector product") }
+
+let A = linalg.matrix([[2, 1], [0, 3]])
+let B = linalg.matrix([[4, 1], [3, 0]])
+let X = A \ B
+let Y = B / A
+if !std.cas.same_structure(X, linalg.matrix([[3/2, 1/2], [1, 0]])) or
+   !std.cas.same_structure(Y, linalg.matrix([[2, -1/3], [3/2, -1/2]])) {
+    raise("matrix solve orientation or exactness")
+}
+if !std.cas.same_structure(A * X, B) or !std.cas.same_structure(Y * A, B) {
+    raise("matrix solve residual")
+}
+if !std.cas.same_structure(A*B, linalg.matrix([[11, 2], [9, 0]])) or
+   !std.cas.same_structure(A.*B, linalg.matrix([[8, 1], [0, 0]])) or
+   !std.cas.same_structure(A .* B * A, linalg.matrix([[16, 7], [0, 9]])) {
+    raise("ordinary and elementwise product precedence")
+}
+if !std.cas.same_structure(A^2, linalg.matrix([[4, 5], [0, 9]])) or
+   !std.cas.same_structure(A.^2, linalg.matrix([[4, 1], [0, 9]])) or
+   !std.cas.same_structure(2.^A, linalg.matrix([[4, 2], [1, 8]])) {
+    raise("matrix and elementwise powers")
+}
+if !std.cas.same_structure(10 .- A .+ B, linalg.matrix([[12, 10], [13, 7]])) or
+   !std.cas.same_structure((A .+ 1) ./ 2, linalg.matrix([[3/2, 1], [1/2, 2]])) or
+   !std.cas.same_structure(6 ./ v, linalg.vector([6, 3, 2])) or
+   !std.cas.same_structure(2 .* v .* v, linalg.vector([2, 8, 18])) {
+    raise("ordered scalar and container broadcasts")
 }
 
-func vector_error(result Result<vector<num>, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
-}
-
-func matrix_error(result Result<matrix<num>, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
-}
-
-match std.linalg.raw.vector([1.0, 2.0, 3.0]) {
-    Result.Ok(v) => {
-        match std.linalg.raw.element_at(v, 0) {
-            Result.Ok(first) => match std.linalg.raw.element_at(v, 2) {
-                Result.Ok(last) => std.printf("%.1f,%.1f,%d|", std.approximate(first, 15), std.approximate(last, 15),
-                    real_error(std.linalg.raw.element_at(v, 3))),
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.dot_product(v, v) {
-            Result.Ok(dot) => std.printf("%.1f|", std.approximate(dot, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.vector([1.0, 2.0,]) {
-            Result.Ok(short) => std.printf("%d|", real_error(std.linalg.raw.dot_product(v, short))),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],]) {
-            Result.Ok(a) => {
-                match std.linalg.raw.element_at(a, 1, 2) {
-                    Result.Ok(value) => std.printf("%lldx%lld,%.1f,%d|",
-                        std.linalg.row_count(a), std.linalg.column_count(a), std.approximate(value, 15),
-                        real_error(std.linalg.raw.element_at(a, 2, 0))),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-                match std.linalg.raw.matrix([[7.0, 8.0,], [9.0, 10.0,], [11.0, 12.0,]]) {
-                    Result.Ok(b) => match std.linalg.raw.multiply(a, b) {
-                        Result.Ok(product) => {
-                            match std.linalg.raw.element_at(product, 0, 0) {
-                                Result.Ok(first) => match std.linalg.raw.element_at(product, 1, 1) {
-                                    Result.Ok(last) => std.printf("%lldx%lld,%.1f,%.1f|",
-                                        std.linalg.row_count(product), std.linalg.column_count(product),
-                                        std.approximate(first, 15), std.approximate(last, 15)),
-                                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                                },
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            }
-                            match std.linalg.raw.multiply(a, b) {
-                                Result.Ok(same) => std.printf("%d|", if product == same { true } else { false }),
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            }
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-                match std.linalg.raw.vector([1.0, 2.0,]) {
-                    Result.Ok(short_vector) => std.printf("%d|",
-                        vector_error(std.linalg.raw.matrix_vector_product(a, short_vector))),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        std.printf("%d|", matrix_error(std.linalg.raw.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0],])))
-        match std.stats.raw.histogram(v, 2, 30) {
-            Result.Ok(table) => {
-    let edges = std.cas.table_vector(table, "edges")
-    std.printf("%lld,%d,%d,%lld,%d",
-                    std.cas.table_size(table), std.cas.table_has(table, "counts"),
-                    std.cas.table_has(table, "missing"), std.linalg.vector_size(edges),
-                    vector_error(std.cas.raw.table_vector(table, "missing")))
-},
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let table = std.stats.histogram(v, 2, 30)
+let edges = std.cas.table_vector(table, "edges")
+std.printf("%lld,%d,%d,%lld", std.cas.table_size(table), std.cas.table_has(table, "counts"),
+    std.cas.table_has(table, "missing"), linalg.vector_size(edges))

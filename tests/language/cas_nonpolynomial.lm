@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.algebra.coefficients(std.cas.parse("sin(x)"), x)

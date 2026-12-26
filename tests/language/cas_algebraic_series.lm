@@ -1,0 +1,82 @@
+import std
+import std.cas.series
+import std.cas.assumptions
+import condition_support
+
+sym x, y, t, a
+let zero = std.cas.parse("0")
+let one = std.cas.parse("1")
+let branches = series.puiseux(y^2-x-x^2, x, y, zero, 3)
+if branches.length != 2 { raise("lost a Puiseux branch") }
+let lower = series.remove_remainder(branches[0])
+let upper = series.remove_remainder(branches[1])
+if std.cas.subs(lower, x => one) != -11/8 or std.cas.subs(upper, x => one) != 11/8 {
+    raise("incorrect Puiseux coefficients")
+}
+let restored = std.cas.parse_serialized_expr(std.cas.serialize_expr(std.cas.subs(branches[1], x => t)))
+if not std.cas.same_structure(series.remainder(restored), t^(7/2))
+    or std.cas.subs(series.remove_remainder(restored), t => one) != 11/8 {
+    raise("renaming lost the ramification or the remainder")
+}
+let shifted = series.puiseux((y-1)^2-(x-2), "x", "y", 2, 1)
+if shifted.length != 2 or std.cas.subs(series.remove_remainder(shifted[0]), x => 3) != 0
+    or std.cas.subs(series.remove_remainder(shifted[1]), x => 3) != 2
+    or std.math.evalf(std.cas.subs(series.remainder(shifted[0]), x => 6), 30) != 8 {
+    raise("translation changed the center of a ramified branch")
+}
+let sheets = series.puiseux((y-1)*(y-2)*(y-3)*(y-5)+a-x, x, y, zero, 1)
+if sheets.length != 4 or std.cas.conditions_of(sheets[0]).length == 0 {
+    raise("missing conditional algebraic sheets")
+}
+let sheet = std.cas.parse_serialized_expr(std.cas.serialize_expr(sheets[0]))
+let specialized = std.cas.subs(sheet, a => zero)
+if not std.cas.same_structure(series.remainder(specialized), x^2)
+    or not condition_support.equivalent(std.cas.subs(series.remove_remainder(specialized), x => one), std.cas.parse("7/8")) {
+    raise("specialization changed the algebraic lift")
+}
+let root = series.remove_remainder(series.puiseux((y-1)*(y-2)*(y-3)*(y-5)+a-x, x, y, 0, 0)[0])
+if not condition_support.equivalent(std.cas.subs(std.cas.diff(root, a), a => zero), std.cas.parse("1/8")) {
+    raise("implicit derivative did not follow the selected sheet")
+}
+let collision = series.puiseux((y-a)^4-x^5, x, y, zero, 1)
+if collision.length != 4 or not std.cas.same_structure(series.remainder(collision[2]), x^(5/4))
+    or not condition_support.equivalent(series.remove_remainder(collision[2]), a) {
+    raise("multiple tangents lost the order of contact")
+}
+let line = series.puiseux(y-a-x, x, y, zero, 2)[0]
+if std.cas.conditions_of(line).length != 0
+    or not condition_support.equivalent(std.cas.subs(series.remove_remainder(line), a => zero), x) {
+    raise("translation excluded the origin")
+}
+let split = series.puiseux(y^2-a*x^2-x^3, x, y, zero, 2)
+if split.length != 2 or std.cas.conditions_of(split[0]).length == 0 {
+    raise("singular change of scale lost its nonzero premise")
+}
+if series.intersection_multiplicity(y^2-x^3, y, x, y, 0, 0) != 3
+    or series.intersection_multiplicity((x-2)^2, (y+3)^3, "x", "y", 2, -3) != 6 {
+    raise("incorrect local intersection length")
+}
+let contact = series.intersection_multiplicity(y, y-a*x^3, x, y, zero, zero)
+if std.cas.conditions_of(contact).length == 0 or std.cas.subs(contact, a => one) != 3 {
+    raise("lost the exceptional parameter of the intersection")
+}
+let input = [zero, one, one]
+let inverse = series.revert(input, 8)
+let prefix = series.revert(input)
+if inverse.length != 8 or inverse[7] != 132 or prefix.length != 3 or prefix[2] != -1 {
+    raise("incorrect series reversion order")
+}
+let identity = series.compose(input, inverse, 8)
+if identity[0] != 0 or identity[1] != 1 { raise("inverse changed the origin or tangent") }
+var index = 2
+loop 6 {
+    if identity[index] != 0 { raise("composition with the inverse is not the identity") }
+    index = index + 1
+}
+let guarded = series.revert([zero, a, one], 4)
+let premise = assumptions.condition(a, "Nonzero", true)
+if not condition_support.contains(std.cas.conditions_of(guarded), premise)
+    or std.cas.subs(guarded[3], a => 2) != 1/16 {
+    raise("series reversion discarded the unit condition")
+}
+std.printf("%d", 1)

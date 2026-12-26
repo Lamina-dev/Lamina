@@ -1,26 +1,19 @@
 import std
 import std.math
 import std.special
-import std.complex
+use std.math.{evalf}
 
-let root = math.square_root(2)
+let root = math.sqrt(2)
 std.printf("%d|", if root^2 == 2 { true } else { false })
-let imaginary = math.square_root(-1)
-std.printf("%d|", if complex.imaginary_part(imaginary) == 1 { true } else { false })
+let imaginary = math.sqrt(-1)
+std.printf("%d|", if math.im(imaginary) == 1 { true } else { false })
 std.printf("%d|", if math.floor(9223372036854775808.5) == 9223372036854775808 { true } else { false })
 std.printf("%d|", if math.round(-9223372036854775808.5) == -9223372036854775809 { true } else { false })
 std.printf("%d|", if math.constant("R") == math.constant("KB") * math.constant("AVOGADRO") { true } else { false })
 std.printf("%d|", if math.constant("FARADAY") == math.constant("AVOGADRO") * 1.602176634e-19 { true } else { false })
 let gamma_half = special.gamma(1/2)
-std.printf("%d|", special.approximately_equal(std.approximate(gamma_half, 15), std.approximate(math.square_root(math.pi), 15), 1e-12))
-let negative_branch = std.approximate(special.lambert_w_negative_one(-1/10), 14)
-std.printf("%d|", special.approximately_equal(negative_branch, std.approximate(-3.577152063957297, 15), 1e-12))
-std.printf("%d|", if math.clamp(7, 0, 5) == 5 { true } else { false })
-match std.math.raw.natural_logarithm(0) {
-    Result.Ok(value) => std.printf("bad"),
-    Result.Err(error) => std.printf("error|")
-}
-match std.special.raw.gamma(0) {
-    Result.Ok(value) => std.printf("bad"),
-    Result.Err(error) => std.printf("error")
-}
+std.printf("%d|", math.isclose(evalf(gamma_half, 15, mode="step"),
+    evalf(math.sqrt(math.pi), 15, mode="step"), 1e-12))
+let negative_branch = evalf(special.lambert_w_negative_one(-1/10), 14, mode="step")
+std.printf("%d|", math.isclose(negative_branch, evalf(-3.577152063957297, 15, mode="step"), 1e-12))
+std.printf("%d", if math.clamp(7, 0, 5) == 5 { true } else { false })

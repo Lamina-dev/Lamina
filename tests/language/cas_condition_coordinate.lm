@@ -1,0 +1,8 @@
+import std
+import std.cas.assumptions
+
+sym x, p
+let f = std.cas.symbolic_function("f", 2)
+let fx num = f(x, p)
+assumptions.with_condition(assumptions.empty(),
+    assumptions.scoped_condition(fx, "Continuous", true, x + 1, std.cas.interval(0, 2, true, false)))

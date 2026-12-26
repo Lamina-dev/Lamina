@@ -1,0 +1,98 @@
+import std.cas
+import std.cas.assumptions as asm
+import std.cas.ordinary_differential_equations as ode
+import std.cas.series as expansions
+use std.cas.calculus.{inflection_points}
+use std.cas.algebra.{collect}
+use std.cas.equation_solving.{rational_inequality}
+use std.cas.symbolic_matrix.{jordan}
+use std.linalg.{matrix, multiply, inv}
+use std.math.{abs, complex, exp, sin, sqrt, pi, evalf, re, im}
+use std.special.{erf, zeta, E1, Ei}
+
+sym x, m, s, a, t
+let real_mean = asm.with_domain(asm.empty(), "m", "Real")
+let normal = asm.with_sign(real_mean, "s", "Positive")
+let density = exp(-((x-m)^2)/(2*s^2)) / (s*sqrt(2*pi))
+let points = inflection_points(normal, density, x)
+if points.length != 2 or cas.conditions_of(points).length != 2
+    or cas.equivalence_proof(normal, points[0], m-s) != cas.Equivalent
+    or cas.equivalence_proof(normal, points[1], m+s) != cas.Equivalent { raise("inflection coordinates") }
+let mass = cas.integrate(normal, density, x, points[0], points[1])
+if cas.is_unevaluated(mass) or cas.conditions_of(mass).length != 2 { raise("normal integral lost its domain") }
+let restored = cas.parse_serialized_expr(cas.serialize_expr(mass))
+let probability = cas.subs(restored, {m => 3, s => 2})
+if not cas.same_structure(restored, mass) or cas.conditions_of(restored).length != 2
+    or cas.equivalence_proof(normal, restored, erf(sqrt(1/2))) != cas.Equivalent
+    or cas.conditions_of(probability).length != 0
+    or cas.equivalent(probability, erf(sqrt(1/2))) != cas.Equivalent { raise("exact probability changed") }
+if evalf(probability, 2) != 68/100 { raise("probability rounded to two significant digits") }
+
+let polynomial = collect(a*x + x + x^2, x)
+if cas.subs(polynomial, {x => 2, a => 3}) != 12 { raise("polynomial collection") }
+let reals = asm.with_domain(asm.empty(), "x", "Real")
+let region = cas.solve(reals, abs(x) == x, x)
+if cas.conditions_of(region).length != 0 or not cas.same_structure(region,
+    cas.parse_set("interval_union(interval(0,infinity(1),1,0))")) { raise("expected the nonnegative real interval") }
+let families = cas.families(cas.solve(reals, sin(x) == 0, "x"))
+if families.length != 1 { raise("expected a periodic family") }
+let (member, parameters, guards) = families[0]
+if parameters.length != 1 or guards.length != 0 { raise("parameter domain lost") }
+if sin(cas.subs(member, parameters[0] => 2)) != 0 { raise("invalid member of the solution family") }
+
+let cases = cas.branches(rational_inequality((a/a)*x-1, x-1, ">", x))
+if cases.length == 0 { raise("inequality unresolved") }
+let premises = cas.conditions_of(cases[0])
+if premises.length != 1 { raise("lost denominator guard") }
+let fact = asm.scalar_fact(premises[0])
+if fact != null {
+    let (subject, property, truth) = fact
+    if not truth or property != "Nonzero" or not cas.same_structure(subject, a) { raise("unexpected guard") }
+} else { raise("unexpected scoped condition") }
+
+let time = asm.with_domain(asm.empty(), "t", "Real")
+let y = ode.linear_initial_value(time, [1, 0], 3*t^2, t, 0, [2])
+let (basis, value, constants) = ode.linear_parts(y)
+let obligations = cas.conditions_of(y)
+var index = 0
+loop obligations.length {
+    if asm.query(time, obligations[index]) != cas.Equivalent { raise("ODE domain") }
+    index = index + 1
+}
+if basis.length != 0 or constants.length != 0 or cas.subs(value, t => 2) != 10 { raise("ODE initial data") }
+
+let A = matrix([[2, -3/2], [0, 2]])
+let (P, J) = jordan(A)
+if not cas.same_structure(multiply(multiply(P, J), inv(P)), A) { raise("invalid Jordan basis") }
+let expansion = expansions.series(x^x, x, 4)
+if cas.is_unevaluated(expansion) or cas.same_structure(expansions.remainder(expansion), 0) {
+    raise("missing logarithmic series remainder")
+}
+
+let exact = zeta(100)
+let rounded = evalf(exact, 45)
+let direct = zeta(evalf(100, 45, mode="step"))
+let stepwise = evalf(exact, 45, mode="step")
+if not cas.same_structure(rounded, direct)
+    or not cas.same_structure(rounded, evalf(exact, 45, mode="final"))
+    or rounded != 1.00000000000000000000000000000078886090522101
+    or stepwise != 1.00000000000000000000000000000078886090522103 { raise("zeta precision paths") }
+
+let saved = cas.parse_serialized_expr(cas.serialize_expr(E1(x)))
+let cut = evalf(cas.subs(saved, x => -1), 30)
+if re(cut) != -1.89511781635593675546652093433 or im(cut) != -evalf(pi, 30) {
+    raise("E1 upper bank")
+}
+let lower = evalf(cas.subs(saved, x => -1-I/100), 30)
+if im(lower) <= 0 or not cas.same_structure(lower, cas.parse_serialized_expr(cas.serialize_expr(lower))) {
+    raise("complex E1 round trip")
+}
+if evalf(Ei(-1), 30) != -evalf(E1(1), 30) { raise("real principal value") }
+let upper_lip = complex(-2, 0)
+let lower_lip = cas.parse_serialized_expr(cas.serialize_expr(complex(-2, -0)))
+if cas.same_structure(upper_lip, lower_lip)
+    or im(evalf(Ei(upper_lip), 30)) != evalf(pi, 30)
+    or im(evalf(Ei(lower_lip), 30)) != -evalf(pi, 30)
+    or im(evalf(cas.subs(saved, x => lower_lip), 30)) != evalf(pi, 30) {
+    raise("complex cut side changed across serialization or substitution")
+}

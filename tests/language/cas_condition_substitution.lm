@@ -1,0 +1,5 @@
+import std
+
+sym a
+let result = std.cas.simplify(a/a) + 2
+std.cas.subs(result, a => 0)

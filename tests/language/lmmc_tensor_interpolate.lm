@@ -2,131 +2,88 @@ import std
 import std.linalg
 import std.tensor
 import std.interpolate
-import std.math
-import std.mathematics_error
+use std.math.{evalf, floor, ceil}
 
-func tensor_value(value Result<tensor<num>, mathematics_error.MathError>) -> tensor<num> {
-    match value {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+func make_reshape_view() -> tensor<num> {
+    let values = linalg.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+    let source = tensor.from_flat(values, [floor(2), 2, 2])
+    tensor.reshape(source, [floor(4), 2])
 }
 
-func invalid_tensor(value Result<tensor<num>, mathematics_error.MathError>) -> bool {
-    match value {
-        Result.Ok(_) => false,
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => true,
-            _ => false
-        }
-    }
+let values = linalg.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+let source = tensor.from_flat(values, [floor(2), 2, 2])
+std.printf("%.0f|", evalf(tensor.sum(source), 15, mode="step"))
+let view = make_reshape_view()
+let shape = tensor.shape(view)
+let last = tensor.element_at(view, [3, floor(1)])
+std.printf("%dx%d:%.0f|", shape[0], shape[1], evalf(last, 15, mode="step"))
+let permuted = tensor.permute(source, [floor(2), 1, 0])
+std.printf("%.0f|", evalf(tensor.element_at(permuted, [1, 1, 1]), 15, mode="step"))
+let slice = tensor.slice(source, 0, 2, 0, 1, 0, 2)
+std.printf("%.0f|", evalf(tensor.element_at(slice, [1, 0, 1]), 15, mode="step"))
+let contracted = tensor.contract(source, source, [floor(0)], [ceil(0)])
+if tensor.element_at(contracted, [0, 0, 0, 0]) != 26 { raise("rounded tensor contraction") }
+
+func scalar_result(value num) -> num { value + 1 }
+
+let columns = tensor.sum_axis(view, 0)
+if tensor.shape(columns)[0] != 2 or tensor.element_at(columns, [1]) != 20 {
+    raise("rank-two axis reduction")
+}
+let total = tensor.sum_axis(columns, 0)
+if total + 1 != 37 or scalar_result(total) != 37 or evalf(total, 15) != 36 {
+    raise("rank-one reduction is not scalar")
+}
+let matrix_sum = tensor.sum_axis(source, 1)
+if linalg.row_count(matrix_sum) != 2 or linalg.element_at(matrix_sum, 1, 0) != 12
+    or linalg.element_at(matrix_sum .+ 1, 0, 1) != 7
+    or tensor.element_at(tensor.sum_axis(matrix_sum, 0), [1]) != 20 {
+    raise("rank-three reduction cannot be used as matrix or tensor")
+}
+let rank4 = tensor.reshape(source, [2, 2, 1, 2])
+let retained = tensor.sum_axis(rank4, [3, 0], keepdims=true)
+let retained_shape = tensor.shape(retained)
+if retained_shape[0] != 1 or retained_shape[1] != 2 or retained_shape[2] != 1 or retained_shape[3] != 1
+    or tensor.element_at(retained, [0, 1, 0, 0]) != 22 {
+    raise("multi-axis keepdims")
+}
+let centered = tensor.subtract(rank4, tensor.divide(retained, 4))
+if tensor.element_at(centered, [1, 1, 0, 1]) != 5/2 or tensor.sum(centered) != 0 {
+    raise("trailing-axis broadcast")
+}
+let no_axes = tensor.sum_axis(source, [])
+if tensor.element_at(no_axes, [1, 1, 0]) != 7
+    or tensor.sum_axis(source, [2, 0, 1]) != 36
+    or tensor.element_at(tensor.maximum(rank4, [0, 3], true), [0, 1, 0, 0]) != 8
+    or tensor.minimum(rank4, [0, 1, 2, 3], false) != 1 {
+    raise("multi-axis reduction")
+}
+let empty = tensor.from_flat(linalg.vector([]), [2, 0, 3])
+let zero_rows = tensor.sum_axis(empty, 1, keepdims=true)
+if tensor.shape(zero_rows)[1] != 1 or tensor.element_at(zero_rows, [1, 0, 2]) != 0
+    or tensor.shape(tensor.sum_axis(empty, [0, 2]))[0] != 0 or tensor.norm(empty) != 0 {
+    raise("empty tensor reduction")
 }
 
-func invalid_element(value Result<num, mathematics_error.MathError>) -> bool {
-    match value {
-        Result.Ok(_) => false,
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => true,
-            _ => false
-        }
-    }
-}
+let x = linalg.vector([0.0, 1.0, 2.0, 3.0])
+let y = linalg.vector([0.0, 1.0, 4.0, 9.0])
+let query = linalg.vector([1.5])
+let interpolated = interpolate.cubic_spline(x, y, query, 30)
+std.printf("%.3f", evalf(linalg.element_at(interpolated, 0), 15, mode="step"))
 
-func make_reshape_view(fallback tensor<num>) -> tensor<num> {
-    match linalg.raw.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
-        Result.Ok(values) => match tensor.raw.from_flat(values, [std.math.floor(2), 2, 2]) {
-            Result.Ok(source) => match tensor.raw.reshape(source, [std.math.floor(4), 2]) {
-                Result.Ok(view) => view,
-                Result.Err(_) => source
-            },
-            Result.Err(_) => fallback
-        },
-        Result.Err(_) => fallback
-    }
+let scale = 10^40
+let delta = 1/scale
+let edge = interpolate.linear(linalg.vector([0, 1]), linalg.vector([scale, 0]),
+                              linalg.vector([1 - delta, 1]), 15)
+if linalg.element_at(edge, 0) != 1 or linalg.element_at(edge, 1) != 0 {
+    raise("near-endpoint interpolation")
 }
-
-match linalg.raw.vector([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]) {
-    Result.Ok(values) => match tensor.raw.from_flat(values, [std.math.floor(2), 2, 2]) {
-        Result.Ok(source) => {
-            match tensor.raw.sum(source) {
-                Result.Ok(total) => std.printf("%.0f|", std.approximate(total, 15)),
-                Result.Err(_) => std.printf("err|")
-            }
-            let view = make_reshape_view(source)
-            let view_shape = tensor.shape(view)
-            match tensor.raw.element_at(view, [3, std.math.floor(1)]) {
-                Result.Ok(last) => std.printf("%dx%d:%.0f|", view_shape[0], view_shape[1], std.approximate(last, 15)),
-                Result.Err(_) => std.printf("err|")
-            }
-            match tensor.raw.permute(source, [std.math.floor(2), 1, 0]) {
-                Result.Ok(permuted) => match tensor.raw.element_at(permuted, [1, 1, 1]) {
-                    Result.Ok(last) => std.printf("%.0f|", std.approximate(last, 15)),
-                    Result.Err(_) => std.printf("err|")
-                },
-                Result.Err(_) => std.printf("err|")
-            }
-            match tensor.raw.slice(source, 0, 2, 0, 1, 0, 2) {
-                Result.Ok(slice) => match tensor.raw.element_at(slice, [1, 0, 1]) {
-                    Result.Ok(value) => std.printf("%.0f|", std.approximate(value, 15)),
-                    Result.Err(_) => std.printf("err|")
-                },
-                Result.Err(_) => std.printf("err|")
-            }
-            let contracted = tensor_value(tensor.raw.contract(
-                source, source, [std.math.floor(0)], [std.math.ceil(0)]))
-            match tensor.raw.element_at(contracted, [0, 0, 0, 0]) {
-                Result.Ok(value) => if value != 26 { raise("rounded tensor contraction") },
-                Result.Err(error) => mathematics_error.raise(error)
-            }
-            if not invalid_tensor(tensor.raw.from_flat(values, [0, 2, 2])) {
-                raise("zero tensor dimension")
-            }
-            if not invalid_tensor(tensor.raw.from_flat(values, [std.math.floor(-2), 2, 2])) {
-                raise("negative tensor dimension")
-            }
-            if not invalid_tensor(tensor.raw.from_flat(values, [2, 2])) {
-                raise("tensor element count")
-            }
-            if not invalid_tensor(tensor.raw.reshape(source, [std.math.floor(3), 2])) {
-                raise("tensor reshape element count")
-            }
-            if not invalid_element(tensor.raw.element_at(source, [std.math.floor(2), 0, 0])) {
-                raise("tensor index bounds")
-            }
-            if not invalid_element(tensor.raw.element_at(source, [0, 0])) {
-                raise("tensor index count")
-            }
-            if not invalid_tensor(tensor.raw.permute(source, [0, 0, 2])) {
-                raise("duplicate tensor permutation axis")
-            }
-            if not invalid_tensor(tensor.raw.permute(source, [0, 1, 3])) {
-                raise("tensor permutation axis bounds")
-            }
-            if not invalid_tensor(tensor.raw.contract(source, source, [0, 0], [0, 1])) {
-                raise("duplicate tensor contraction axis")
-            }
-            if not invalid_tensor(tensor.raw.contract(source, source, [3], [0])) {
-                raise("tensor contraction axis bounds")
-            }
-        },
-        Result.Err(_) => std.printf("err|err|err|err|")
-    },
-    Result.Err(_) => std.printf("err|err|err|err|")
-}
-
-match linalg.raw.vector([0.0, 1.0, 2.0, 3.0]) {
-    Result.Ok(x) => match linalg.raw.vector([0.0, 1.0, 4.0, 9.0]) {
-        Result.Ok(y) => match linalg.raw.vector([1.5]) {
-            Result.Ok(query) => match interpolate.raw.cubic_spline(x, y, query, 30) {
-                Result.Ok(values) => match linalg.raw.element_at(values, 0) {
-                    Result.Ok(value) => std.printf("%.3f", std.approximate(value, 15)),
-                    Result.Err(_) => std.printf("err")
-                },
-                Result.Err(_) => std.printf("err")
-            },
-            Result.Err(_) => std.printf("err")
-        },
-        Result.Err(_) => std.printf("err")
-    },
-    Result.Err(_) => std.printf("err")
+let nodes = linalg.vector([0, 1, 3, 4, 5])
+let points = linalg.vector([2, 7/2])
+let base = interpolate.akima(nodes, linalg.vector([0, 1, 9, 16, 25]), points, 40)
+let small = interpolate.akima(nodes, linalg.vector([0, delta, 9*delta, 16*delta, 25*delta]), points, 40)
+if linalg.element_at(base, 0) != 167/40 or linalg.element_at(base, 1) != 61/5
+    or linalg.element_at(small, 0)*scale != linalg.element_at(base, 0)
+    or linalg.element_at(small, 1)*scale != linalg.element_at(base, 1) {
+    raise("Akima slope weights depend on units")
 }

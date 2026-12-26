@@ -1,0 +1,6 @@
+use std.math.{log}
+use std.cas.{eval_real, derivative, limit}
+import std.cas.assumptions
+sym x, p
+let slope = eval_real(assumptions.empty(), derivative(log(x), x, p, "real"))
+print(limit(slope, p, 0, "left"))

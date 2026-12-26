@@ -1,82 +1,29 @@
 import std
-import std.mathematics_error
-import std.math
 import std.linalg
 import std.sparse
-import std.integrate
-import std.cas
+import std.cas.calculus
+use std.math.{evalf, sqrt}
 
 sym x
+std.printf("sqrt(2) = %.6f\n", evalf(sqrt(2.0), 15, mode="step"))
+let matrix = linalg.matrix([[3.0, 8.0], [4.0, 6.0]])
+std.printf("det = %.1f\n", linalg.det(matrix))
 
-std.printf("square_root(2) = %.6f\n", std.approximate(std.math.square_root(2.0), 15))
-
-match std.linalg.raw.matrix([[3.0, 8.0], [4.0, 6.0]]) {
-    Result.Ok(matrix) => match std.linalg.raw.determinant(matrix) {
-        Result.Ok(det) => std.printf("determinant = %.1f\n", det),
-        Result.Err(error) => std.printf("determinant failed: %s\n",
-            mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("matrix failed: %s\n",
-        mathematics_error.message(error))
-}
-
-match std.linalg.raw.matrix([[4.0, 1.0], [1.0, 3.0]]) {
-    Result.Ok(dense) => match std.sparse.raw.from_dense(dense, 0.0) {
-        Result.Ok(sparse) => match std.linalg.raw.vector([1.0, 2.0]) {
-            Result.Ok(rhs) => match std.sparse.raw.default_options(2) {
-                Result.Ok(options) =>
-                    match std.sparse.raw.conjugate_gradient(sparse, rhs, options, 30) {
-                        Result.Ok(result) =>
-                            match std.sparse.raw.solution(result) {
-                                Result.Ok(solution) =>
-                                    match std.linalg.raw.element_at(solution, 0) {
-                                        Result.Ok(first) => std.printf(
-                                            "sparse cg converged=%d x[0] ~= %.6f\n",
-                                            std.sparse.converged(result), first),
-                                        Result.Err(error) => std.printf("element failed: %s\n",
-                                            mathematics_error.message(error))
-                                    },
-                                Result.Err(error) => std.printf("solution failed: %s\n",
-                                    mathematics_error.message(error))
-                            },
-                        Result.Err(error) => std.printf("cg failed: %s\n",
-                            mathematics_error.message(error))
-                    },
-                Result.Err(error) => std.printf("options failed: %s\n",
-                    mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("rhs failed: %s\n",
-                mathematics_error.message(error))
-        },
-        Result.Err(error) => std.printf("sparse convert failed: %s\n",
-            mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("dense convert failed: %s\n",
-        mathematics_error.message(error))
-}
+let dense = linalg.matrix([[4.0, 1.0], [1.0, 3.0]])
+let system = sparse.from_dense(dense, 0.0)
+let rhs = linalg.vector([1.0, 2.0])
+let result = sparse.cg(system, rhs, sparse.default_options(2), 30)
+std.printf("sparse cg converged=%d x[0] ~= %.6f\n", result.2, linalg.element_at(result.1, 0))
 
 func integrand(value num) -> num {
     value * value
 }
 
-match std.integrate.raw.adaptive(integrand, 0.0, 1.0, 0.000001, 0.000001, 20, 30) {
-    Result.Ok(result) => std.printf("integral x^2 = %.6f (%s)\n",
-        std.integrate.value(result), std.integrate.status(result)),
-    Result.Err(error) => std.printf("integral failed: %s\n",
-        mathematics_error.message(error))
-}
-
+let integral = std.integrate.adaptive(integrand, 0.0, 1.0, 0.000001, 0.000001, 20, 30)
+std.printf("integral x^2 = %.6f (%s)\n", integral.1, integral.4)
 let polynomial = x^3 + 2*x
-{
-    let derivative = std.cas.differentiate(polynomial, "x")
-    std.printf("d/dx correct = %d\n",
-        std.cas.equivalent(derivative, 3*x^2 + 2) == std.cas.Equivalent)
-}
+let derivative = std.cas.diff(polynomial, "x")
+std.printf("d/dx correct = %d\n", std.cas.equivalent(derivative, 3*x^2 + 2) == std.cas.Equivalent)
 
-match std.math.raw.natural_logarithm(0) {
-    Result.Ok(_) => raise("expected a domain error"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.DomainError => std.printf("domain\n"),
-        _ => raise("unexpected mathematical error")
-    }
-}
+let curvature = std.cas.calculus.curvature(std.cas.parse("floor(x)"), "x")
+if not std.cas.is_unevaluated(curvature) { raise("floor curvature is unresolved") }

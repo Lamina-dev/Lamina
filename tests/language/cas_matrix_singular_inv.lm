@@ -1,0 +1,5 @@
+import std
+import std.linalg
+
+let singular = linalg.matrix([[std.math.evalf(3, 15, mode="step"), 1], [6, 2]])
+linalg.inv(singular)

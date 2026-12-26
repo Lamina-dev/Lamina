@@ -1,0 +1,33 @@
+import std.units
+
+let kilograms = units.quantity(2.0, "kg")
+let seconds = units.quantity(2.0, "s")
+let zero_mass = units.quantity(0.0, "kg")
+
+func quantity_convert() {
+    units.convert(kilograms, "s")
+}
+
+func quantity_subtract() {
+    units.subtract(kilograms, seconds)
+}
+
+func quantity_divide_zero() {
+    units.divide(kilograms, zero_mass)
+}
+
+func quantity_zero_power() {
+    units.pow(zero_mass, -1)
+}
+
+func quantity_unknown() {
+    units.quantity(1.0, "unknown")
+}
+
+func quantity_add() {
+    units.add(units.quantity(1.0, "km"), seconds)
+}
+
+func quantity_not_a_unit() {
+    units.quantity(1.0, "not_a_unit")
+}

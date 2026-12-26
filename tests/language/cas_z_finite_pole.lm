@@ -1,0 +1,6 @@
+import std
+import std.cas.integral_transforms
+
+sym t, s
+let image = integral_transforms.z(std.cas.parse("rising(-2,t)/factorial(t)"), t, s)
+std.cas.eval_real(image.1, ["s"], [0], 40)

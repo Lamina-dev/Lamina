@@ -1,44 +1,54 @@
 import std
-import std.cas.conditions
-import std.cas.geometry
+import std.cas.assumptions
 
-func contains(premises array<conditions.Condition>, expected conditions.Condition) -> bool {
-    match expected {
-        conditions.Condition(subject, property, truth) => {
-            var index = 0
-            loop premises.length {
-                let found = match premises[index] {
-                    conditions.Condition(value, name, holds) =>
-                        name == property and holds == truth
-                            and (std.cas.same_structure(value, subject)
-                                or std.cas.equivalent(value, subject) == std.cas.Equivalent),
-                    _ => false
-                }
-                if found { return true }
-                index = index + 1
+func contains(premises array<condition>, expected condition) -> bool {
+    let target = assumptions.scalar_fact(expected)
+    var index = 0
+    loop premises.length {
+        let fact = premises[index]
+        if fact == expected { return true }
+        if target != null {
+            let actual = assumptions.scalar_fact(fact)
+            if actual != null {
+                if actual.2 == target.2 and actual.3 == target.3
+                    and std.cas.equivalent(actual.1, target.1) == std.cas.Equivalent { return true }
             }
-            false
-        },
-        _ => false
+        }
+        index = index + 1
     }
+    false
 }
 
-func unconditional(result geometry.GeometryResult<num>) -> num {
-    match result {
-        geometry.GeometryResult(value, premises) => {
-            if premises.length != 0 { raise("expected unconditional scalar") }
-            value
-        },
-        _ => raise("unresolved geometric result")
+func equivalent(value num, expected num) -> bool {
+    var domain = assumptions.empty()
+    let premises = std.cas.conditions_of(value)
+    var index = 0
+    loop premises.length {
+        domain = assumptions.with_condition(domain, premises[index])
+        index = index + 1
     }
+    let proof = std.cas.equivalence_proof(domain, value, expected)
+    if proof != std.cas.Equivalent { return false }
+    let pending = std.cas.conditions_of(proof)
+    index = 0
+    loop pending.length {
+        let verdict = assumptions.query(domain, pending[index])
+        if verdict != std.cas.Equivalent or std.cas.conditions_of(verdict).length != 0 { return false }
+        index = index + 1
+    }
+    true
 }
 
-func unconditional(result geometry.GeometryResult<array<num>>) -> array<num> {
-    match result {
-        geometry.GeometryResult(value, premises) => {
-            if premises.length != 0 { raise("expected unconditional components") }
-            value
-        },
-        _ => raise("unresolved geometric result")
+func unconditional(value num) -> num {
+    if std.cas.conditions_of(value).length != 0 or std.cas.is_unevaluated(value) {
+        raise("expected unconditional scalar")
     }
+    value
+}
+
+func unconditional(values array<num>) -> array<num> {
+    if std.cas.conditions_of(values).length != 0 or std.cas.is_unevaluated(values) {
+        raise("expected unconditional components")
+    }
+    values
 }

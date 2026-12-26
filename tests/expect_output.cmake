@@ -7,6 +7,7 @@ execute_process(
     RESULT_VARIABLE result
     OUTPUT_VARIABLE stdout
     ERROR_VARIABLE stderr
+    ENCODING UTF-8
 )
 
 if(NOT result EQUAL 0)

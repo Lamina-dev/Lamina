@@ -1,0 +1,59 @@
+import std
+import std.stats
+import std.random
+
+let values = std.linalg.vector([1.0, 2.0, 3.0, 4.0])
+let single = std.linalg.vector([5.0])
+let first = random.create(12345)
+
+func random_uniform() {
+    random.uniform(first, 1.0, 1.0)
+}
+
+func random_normal() {
+    random.normal(first, 0.0, 0.0)
+}
+
+func random_exponential() {
+    random.exponential(first, 0.0)
+}
+
+func random_integer() {
+    random.randint(first, 2, 1)
+}
+
+func random_vector() {
+    random.vector(first, 0, 0.0, 1.0)
+}
+
+func random_clone_normal() {
+    let rng = random.create(42)
+    random.uniform(rng, 0.0, 1.0)
+    let clone = random.clone(rng)
+    random.randint(clone, 0, 1000000)
+    random.normal(clone, 0.0, 0.0)
+}
+
+func stats_variance() {
+    stats.variance(single)
+}
+
+func stats_stddev() {
+    stats.stddev(single)
+}
+
+func stats_cov_size() {
+    stats.cov(values, std.linalg.vector([1.0, 2.0]))
+}
+
+func stats_quantile_negative() {
+    stats.quantile(values, -0.1)
+}
+
+func stats_quantile_high() {
+    stats.quantile(values, 1.1)
+}
+
+func stats_histogram_bins() {
+    stats.histogram(values, 0, 30)
+}

@@ -1,31 +1,83 @@
-import std.mathematics_error
 import std
+import std.cas.assumptions
 import std.integrate
+import condition_support
+
+func guarded(x num) -> num {
+    sym a, b
+    if x < 1/2 { return std.cas.simplify(a/a) }
+    std.cas.simplify(b/b)
+}
+
+sym a, b
+{
+    let estimate = integrate.trapezoid(guarded, 0, 1, 2, 30)
+    let premises = std.cas.conditions_of(estimate)
+    if premises.length != 2
+        or not condition_support.contains(premises, assumptions.condition(a, "Nonzero", true))
+        or not condition_support.contains(premises, assumptions.condition(b, "Nonzero", true)) {
+        raise("quadrature lost callback conditions")
+    }
+    let (area, uncertainty, count, reason) = integrate.adaptive(guarded, 0, 1, 0.001, 0, 4, 30)
+    if std.cas.conditions_of(area).length != 2 or std.cas.conditions_of(uncertainty).length != 2 {
+        raise("conditional quadrature estimate")
+    }
+}
 
 func square(x num) -> num {
     let nested_native_call = std.printf("")
     x * x
 }
 
-func failing_integrand(x num) -> num {
-    let values = [1]
-    let ignored = values[4]
-    x
-}
-
-match integrate.raw.adaptive(square, 0.0, 1.0, 0.001, 0.001, 20, 30) {
-    Result.Ok(result) => std.printf(
-        "%.6f|%s|", integrate.value(result), integrate.status(result)
-    ),
-    Result.Err(error) => std.printf("%s|", mathematics_error.message(error))
-}
-
-match integrate.raw.adaptive(failing_integrand, 0.0, 1.0, 0.001, 0.001, 20, 30) {
-    Result.Ok(_) => std.printf("unexpected"),
-    Result.Err(_) => std.printf("err|alive")
-}
-
+let (value, error, evaluations, status) = integrate.adaptive(square, 0.0, 1.0, 0.001, 0.001, 20, 30)
+std.printf("%.6f|%s", value, status)
+if error < 0 or evaluations <= 0 { raise("quadrature diagnostics") }
 let normal = integrate.adaptive(square, 0, 1, 0.001, 0.001, 20, 30)
-if std.math.absolute_value(integrate.value(normal) - 1/3) > 0.001 {
-    raise("normal integration result")
+if std.math.abs(normal.1 - 1/3) > 0.001 { raise("normal integration result") }
+
+func jump(x num) -> num {
+    if x == 3/8 { raise("sampled a breakpoint") }
+    if x < 3/8 { return 2 }
+    return -1
+}
+let cut = integrate.adaptive(jump, 1, 0, 1/10^18, 0, 10, 35, [1, 3/8, 0, 3/8])
+if cut.4 != "ok" or cut.1 != -1/8 { raise("oriented open panels") }
+let slope = std.cas.integrate_adaptive(std.cas.parse("abs(x-1/3)"), "x", 0, 1, 1/10^20, 8, 35, [1/3])
+if std.math.abs(slope.1-5/18) > 1/10^20 { raise("symbolic breakpoint") }
+
+func peak(x num) -> num { std.math.exp(-10000*(x-3/8)^2) }
+func aliased(x num) -> num { (x*(x^2-1)*(4*x^2-1)*(3*x^2-1))^2 }
+let narrow = integrate.adaptive(peak, 0, 1, 1/10^10, 0, 20, 40)
+let parts = integrate.adaptive(peak, 0, 3/8, 1/10^10, 0, 20, 40).1
+    + integrate.adaptive(peak, 3/8, 1, 1/10^10, 0, 20, 40).1
+if narrow.4 != "ok" or std.math.abs(narrow.1 - parts) > 1/10^10 {
+    raise("adaptive quadrature missed a narrow peak")
+}
+func shifted(x num) -> num { std.math.exp(-1000000*(x-13/32)^2) }
+func aligned(x num) -> num { std.math.exp(-1000000*(x-3/8)^2) }
+let displaced = integrate.adaptive(shifted, 0, 1, 1/10^10, 0, 20, 40)
+let centered = integrate.adaptive(aligned, 0, 1, 1/10^10, 0, 20, 40)
+if displaced.4 != "ok" or centered.4 != "ok" or std.math.abs(displaced.1 - centered.1) > 1/10^10 {
+    raise("translation hid a narrow peak")
+}
+if integrate.adaptive(shifted, 0, 1, 1/10^10, 0, 2, 40).4 != "warning_max_depth" {
+    raise("unresolved peak accepted at the depth limit")
+}
+func bump(x num) -> num {
+    let u = 1 - (80*(x-23/57))^2
+    return ((u+std.math.abs(u))/2)^4
+}
+func background(x num) -> num { 1/10^20+std.math.exp(-1000000*(x-17/53)^2) }
+let compact = integrate.adaptive(bump, 0, 1, 1/10^10, 0, 20, 40)
+let offset = integrate.adaptive(background, 0, 1, 1/10^10, 0, 20, 40)
+if compact.4 != "ok" or std.math.abs(compact.1 - 16/1575) > 1/10^10 {
+    raise("adaptive quadrature missed compact support")
+}
+if offset.4 != "ok" or std.math.abs(offset.1 - 17724538509055/10^16) > 1/10^10 {
+    raise("constant background masked a narrow peak")
+}
+let polynomial = integrate.adaptive(aliased, -1, 1, 1/10^12, 0, 20, 40)
+let reference = integrate.gauss_legendre(aliased, -1, 1, 8, 40)
+if polynomial.4 != "ok" or std.math.abs(polynomial.1 - reference) > 1/10^12 {
+    raise("adaptive quadrature accepted coincident zeros")
 }

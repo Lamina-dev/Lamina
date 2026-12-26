@@ -1,0 +1,93 @@
+import std
+import std.sparse
+
+func check_options(max_iter int, restart int, fill int) {
+    let dense = std.linalg.matrix([[4.0, 1.0], [1.0, 3.0]])
+    let matrix = sparse.from_dense(dense, 0.0)
+    let rhs = std.linalg.vector([1.0, 2.0])
+    let options = (0.001, 0.001, max_iter, restart, "jacobi", 0.001, fill)
+    sparse.cg(matrix, rhs, options, 30)
+}
+
+func sparse_unknown_count() {
+    sym x
+    sparse.nonzero_count(sparse.from_triplets(1, 1, [0], [0], [x]))
+}
+
+func sparse_invalid_sweeps() {
+    let a = sparse.from_dense(std.linalg.matrix([[1, 2], [0, 0], [3, 6]]), 0)
+    sparse.svd(a, 0, 30)
+}
+
+func sparse_wrong_rhs() {
+    let a = sparse.from_dense(std.linalg.matrix([[1], [2]]), 0)
+    sparse.qr_solve(a, std.linalg.vector([1]))
+}
+
+func sparse_zero_iterations() {
+    check_options(std.math.floor(0), 2, 10)
+}
+
+func sparse_negative_iterations() {
+    check_options(std.math.floor(-1), 2, 10)
+}
+
+func sparse_iterations_overflow() {
+    check_options(18446744073709551616, 2, 10)
+}
+
+func sparse_min_iterations() {
+    check_options(-9223372036854775808, 2, 10)
+}
+
+func sparse_iterations_underflow() {
+    check_options(-9223372036854775809, 2, 10)
+}
+
+func sparse_zero_restart() {
+    check_options(100, std.math.ceil(0), 10)
+}
+
+func sparse_negative_restart() {
+    check_options(100, std.math.ceil(-1), 10)
+}
+
+func sparse_restart_overflow() {
+    check_options(100, 9223372036854775808, 10)
+}
+
+func sparse_zero_fill() {
+    check_options(100, 2, std.math.round(0))
+}
+
+func sparse_negative_fill() {
+    check_options(100, 2, std.math.round(-1))
+}
+
+func sparse_fill_overflow() {
+    check_options(100, 2, 9223372036854775808)
+}
+
+func sparse_negative_row() {
+    sparse.from_triplets(1, 1, [std.math.floor(-1)], [0], [7])
+}
+
+func sparse_negative_column() {
+    sparse.from_triplets(1, 1, [0], [std.math.ceil(-1)], [7])
+}
+
+func sparse_row_bounds() {
+    sparse.from_triplets(1, 1, [std.math.floor(1)], [0], [7])
+}
+
+func sparse_column_bounds() {
+    sparse.from_triplets(1, 1, [0], [std.math.ceil(1)], [7])
+}
+
+func sparse_row_overflow() {
+    sparse.from_triplets(1, 1, [9223372036854775808], [0], [7])
+}
+
+func sparse_column_overflow() {
+    sparse.from_triplets(1, 1, [0], [9223372036854775808], [7])
+}

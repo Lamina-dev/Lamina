@@ -1,0 +1,4 @@
+import std
+
+sym t, u, v
+std.cas.ordinary_differential_equations.reduce_autonomous(std.cas.assumptions.empty(), u, t, u, v, 0, [1])

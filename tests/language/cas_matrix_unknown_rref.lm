@@ -1,0 +1,5 @@
+import std
+import std.linalg
+
+sym pivot
+linalg.rref(linalg.matrix([[pivot]]))

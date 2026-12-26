@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.set_to_array(std.cas.roots(0*x, "x"))

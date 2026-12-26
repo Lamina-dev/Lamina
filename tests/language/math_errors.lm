@@ -1,26 +1,4 @@
 import std
-import std.mathematics_error
-import std.math
-import std.linalg
-import std.integrate
-import std.cas.raw
-import std.cas.raw.calculus
-
-func code_name(code mathematics_error.MathErrorCode) -> text {
-    match code {
-        mathematics_error.DomainError => "DomainError",
-        mathematics_error.DimensionMismatch => "DimensionMismatch",
-        mathematics_error.ParseError => "ParseError",
-        mathematics_error.CallbackFailure => "CallbackFailure",
-        mathematics_error.Inconclusive => "Inconclusive",
-        _ => "unexpected"
-    }
-}
-
-func observe(label text, error mathematics_error.MathError) {
-    std.printf("%s:%s|", label,
-        code_name(mathematics_error.code(error)))
-}
 
 func failing_integrand(value num) -> num {
     let values = [1]
@@ -28,39 +6,102 @@ func failing_integrand(value num) -> num {
     value
 }
 
-match raw.parse("0^0") {
-    Result.Ok(expression) => match raw.evaluate_real(expression, 30) {
-        Result.Ok(_) => std.printf("domain:unexpected\n"),
-        Result.Err(error) => observe("domain", error)
-    },
-    Result.Err(error) => observe("domain", error)
+func interval_complex() {
+    std.cas.interval(I, 1, true, true)
 }
 
-match linalg.raw.matrix([[1.0, 2.0]]) {
-    Result.Ok(lhs) => match linalg.raw.matrix([[3.0, 4.0]]) {
-        Result.Ok(rhs) => match linalg.raw.multiply(lhs, rhs) {
-            Result.Ok(_) => std.printf("matrix:unexpected\n"),
-            Result.Err(error) => observe("matrix", error)
-        },
-        Result.Err(error) => observe("matrix-rhs", error)
-    },
-    Result.Err(error) => observe("matrix-lhs", error)
+func log2_zero() {
+    let zero num = 0
+    std.math.log2(zero)
 }
 
-match raw.parse("(") {
-    Result.Ok(_) => std.printf("parse:unexpected\n"),
-    Result.Err(error) => observe("parse", error)
+func log2_diff() {
+    let eight num = 8
+    std.math.log2(std.cas.diff(eight, ""))
 }
 
-match integrate.raw.adaptive(
-    failing_integrand, 0.0, 1.0, 0.001, 0.001, 20, 30
-) {
-    Result.Ok(_) => std.printf("callback:unexpected\n"),
-    Result.Err(error) => observe("callback", error)
+func evalf_diff() {
+    let eight num = 8
+    std.math.evalf(std.cas.diff(eight, ""), 30, mode="step")
 }
 
-match std.cas.raw.calculus.curvature(std.cas.parse("floor(x)"), "x") {
-    Result.Ok(_) => std.printf("curvature:unexpected\n"),
-    Result.Err(error) => std.printf("curvature:%s|",
-        code_name(mathematics_error.code(error)))
+func evalf_mode() {
+    std.math.evalf(1/3, 45, mode="other")
+}
+
+func diff_empty_symbol() {
+    std.cas.diff(std.cas.symbol("x"), "")
+}
+
+func integral_interior_pole() {
+    sym x
+    std.cas.integrate(1/x, x, -1, 1)
+}
+
+func log_zero() {
+    std.math.log(0)
+}
+
+func gamma_zero() {
+    std.special.gamma(0)
+}
+
+func parse_domain() {
+    std.cas.eval_real(std.cas.parse("0^0"), 30)
+}
+
+func parse_parenthesis() {
+    std.cas.parse("(")
+}
+
+func matrix_product() {
+    let lhs = std.linalg.matrix([[1.0, 2.0]])
+    let rhs = std.linalg.matrix([[3.0, 4.0]])
+    std.linalg.multiply(lhs, rhs)
+}
+
+func callback_failure() {
+    std.integrate.adaptive(failing_integrand, 0.0, 1.0, 0.001, 0.001, 20, 30)
+}
+
+func nonsymmetric_eig() {
+    let rotation = std.linalg.matrix([[0, -1], [1, 0]])
+    std.linalg.eig(rotation, true, true, 100, 60)
+}
+
+func vector_index() {
+    std.linalg.element_at(std.linalg.vector([1.0, 2.0, 3.0]), 3)
+}
+
+func dot_size() {
+    let v = std.linalg.vector([1.0, 2.0, 3.0])
+    std.linalg.dot(v, std.linalg.vector([1.0, 2.0,]))
+}
+
+func matrix_index() {
+    let a = std.linalg.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],])
+    std.linalg.element_at(a, 2, 0)
+}
+
+func matrix_vector_size() {
+    let a = std.linalg.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],])
+    std.linalg.multiply(a, std.linalg.vector([1.0, 2.0,]))
+}
+
+func ragged_matrix() {
+    std.linalg.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0],])
+}
+
+func missing_vector() {
+    let table = std.stats.histogram(std.linalg.vector([1.0, 2.0, 3.0]), 2, 30)
+    std.cas.table_vector(table, "missing")
+}
+
+func complex_divide_zero() {
+    std.complex.divide(std.math.complex(3.0, 4.0), std.math.complex(0.0, 0.0))
+}
+
+func eval_real_diff() {
+    let eight num = 8
+    std.cas.eval_real(std.cas.diff(eight, ""), 30)
 }

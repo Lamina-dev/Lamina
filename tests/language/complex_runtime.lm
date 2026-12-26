@@ -1,28 +1,23 @@
-import std.mathematics_error
 import std
+use std.math.{re, im, I, evalf}
 
-let lhs = std.complex.from_cartesian(3.0, 4.0)
-let rhs = std.complex.from_cartesian(1.0, -2.0)
-let zero = std.complex.from_cartesian(0.0, 0.0)
-let same = if lhs == std.complex.from_cartesian(3.0, 4.0) { true } else { false }
+if !std.cas.same_structure(I, std.math.I) or !std.cas.same_structure(I, 1I) {
+    raise("imported imaginary unit differs from the predefined constant")
+}
+
+let lhs = std.math.complex(3.0, 4.0)
+let rhs = std.math.complex(1.0, -2.0)
+let same = if lhs == std.math.complex(3.0, 4.0) { true } else { false }
 let symbolic num = lhs
 
-let sum = std.complex.add(lhs, rhs)
-std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(sum), 15),
-    std.approximate(std.complex.imaginary_part(sum), 15))
-let product = std.complex.multiply(lhs, rhs)
-std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(product), 15),
-    std.approximate(std.complex.imaginary_part(product), 15))
-let difference = std.complex.subtract(lhs, rhs)
-std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(difference), 15),
-    std.approximate(std.complex.imaginary_part(difference), 15))
-let conjugate = std.complex.conjugate(lhs)
-std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(conjugate), 15),
-    std.approximate(std.complex.imaginary_part(conjugate), 15))
-std.printf("%.1f|", std.approximate(std.complex.absolute_value(lhs), 15))
-match std.complex.raw.divide(lhs, zero) {
-    Result.Ok(_) => std.printf("ok|"),
-    Result.Err(_) => std.printf("err|")
+func print_parts(value num) {
+    std.printf("%.1f,%.1f|", evalf(re(value), 15, mode="step"), evalf(im(value), 15, mode="step"))
 }
+
+print_parts(std.complex.add(lhs, rhs))
+print_parts(std.complex.multiply(lhs, rhs))
+print_parts(std.complex.subtract(lhs, rhs))
+print_parts(std.math.conj(lhs))
+std.printf("%.1f|", evalf(std.math.abs(lhs), 15, mode="step"))
 let symbolic_ok = if symbolic + rhs == 4 + 2 * I { true } else { false }
 std.printf("%d|%d\n", same, symbolic_ok)

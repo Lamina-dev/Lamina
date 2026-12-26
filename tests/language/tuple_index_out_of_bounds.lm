@@ -1,2 +1,2 @@
 let pair = (1, 2)
-pair.3
+pair.3[0]

@@ -12,4 +12,4 @@ std.printf("%d %d %d %d %d %d\n",
     values == same,
     if 1 in closed { true } else { false },
     if 1 not in open { true } else { false },
-    std.cas.substitute(1 as num, binding) + 1)
+    std.cas.subs(1 as num, binding) + 1)

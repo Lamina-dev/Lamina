@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.diff(x^2, x^2)

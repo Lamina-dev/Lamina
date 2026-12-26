@@ -1,0 +1,4 @@
+import std
+
+sym q, p
+std.cas.derivative(q^2, q, p, "other")

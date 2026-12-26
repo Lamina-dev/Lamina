@@ -1,16 +1,8 @@
 import std
-import std.mathematics_error
 import std.cas.algebra
 import std.cas.equation_solving
-import std.cas.conditions
+import std.cas.assumptions
 import condition_support
-
-func unconditional(result conditions.ExpressionResult) -> num {
-    match result {
-        conditions.Value(value) => value,
-        _ => raise("expected unconditional algebra result")
-    }
-}
 
 func factor_product(factors array<num>) -> num {
     var product num = 1
@@ -22,123 +14,189 @@ func factor_product(factors array<num>) -> num {
     product
 }
 
-sym x, y
+func check_elimination(values set<num>, expected num) {
+    let result = std.cas.set_to_array(values)
+    if result.length != 1 or std.cas.equivalent(result[0], expected) != std.cas.Equivalent {
+        raise("elimination did not remove the leading variable")
+    }
+}
+
+func check_pair(source basis, first num, second num) {
+    let items = std.cas.set_to_array(equation_solving.polynomials(source))
+    if items.length != 2 { raise("expected a two-polynomial basis") }
+    if std.cas.equivalent(items[0], first) == std.cas.Equivalent {
+        if std.cas.equivalent(items[1], second) != std.cas.Equivalent { raise("wrong second polynomial") }
+    } else {
+        if std.cas.equivalent(items[1], first) != std.cas.Equivalent
+            or std.cas.equivalent(items[0], second) != std.cas.Equivalent { raise("wrong basis polynomials") }
+    }
+}
+
+sym x, y, u, v
 
 let x2_minus_one = std.cas.parse("x^2 - 1")
 let x_minus_one = std.cas.parse("x - 1")
 let x_plus_one = std.cas.parse("x + 1")
 
 {
-    let expected = std.cas.parse("(x - 1)*(x + 1)")
-    let factored = unconditional(algebra.factor(x2_minus_one))
-    std.printf("%d|", std.cas.equivalent(factored, expected) == std.cas.Equivalent
-        and not std.cas.same_structure(factored, x2_minus_one))
+    let factored = condition_support.unconditional(algebra.factor(x2_minus_one))
+    let factors = std.cas.match_expr(std.cas.simplify(factored), u*v, {u, v})
+    if factors != null {
+        let parts = {factors["u"], factors["v"]}
+        if parts != {x_minus_one, x_plus_one} {
+            raise("incorrect linear factors of x^2-1")
+        }
+    } else { raise("expected a product of linear factors") }
+    let expanded = condition_support.unconditional(std.cas.expand(factored))
+    std.printf("%d|", std.cas.equivalent(expanded, x2_minus_one) == std.cas.Equivalent
+        and std.cas.same_structure(expanded, std.cas.expand(x2_minus_one)))
 }
 {
     let value = std.cas.parse("(x^2 - 1)/(x - 1)")
-    let cancelled = match algebra.cancel(value) {
-        conditions.Conditional(expression, premises) => {
-            if not condition_support.contains(premises, conditions.Condition(x_minus_one, "Nonzero", true)) {
-                raise("cancellation lost excluded point")
-            }
-            expression
-        },
-        _ => raise("expected conditional cancellation")
+    let cancelled = algebra.cancel(value)
+    let premises = std.cas.conditions_of(cancelled)
+    if std.cas.is_unevaluated(cancelled)
+        or not condition_support.contains(premises, assumptions.condition(x_minus_one, "Nonzero", true)) {
+        raise("cancellation lost excluded point")
     }
-    std.printf("%d|", std.cas.equivalent(cancelled, x + 1) == std.cas.Equivalent
+    if std.cas.equivalent(cancelled, x + 1) == std.cas.Equivalent { raise("filled the hole at one") }
+    let restored = std.cas.parse_serialized_expr(std.cas.serialize_expr(cancelled))
+    let excluded = std.cas.solve(restored == 2, x)
+    if std.cas.is_unevaluated(excluded) or std.cas.conditions_of(excluded).length != 0
+        or std.cas.set_to_array(excluded).length != 0 or std.cas.solve(restored == 4, x) != {3 as num} {
+        raise("solving after cancellation changed the punctured domain")
+    }
+    std.printf("%d|", condition_support.equivalent(cancelled, x + 1)
         and not std.cas.same_structure(cancelled, value))
 }
-std.printf("%d|", std.cas.same_structure(unconditional(algebra.simplify_trigonometric(
+{
+    let parts = algebra.real_partial_fractions((x^2-1)/(x-1), x)
+    if not condition_support.contains(std.cas.conditions_of(parts), assumptions.condition(x-1, "Nonzero", true))
+        or not condition_support.equivalent(parts, x+1) {
+        raise("partial fractions lost a removable pole")
+    }
+}
+{
+    let (q, r) = algebra.div_mod(x^2+1, y*x+1, x)
+    let nonzero = assumptions.condition(y, "Nonzero", true)
+    if not condition_support.contains(std.cas.conditions_of(r), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(q), nonzero)
+        or std.cas.equivalent(std.cas.subs(q, y => 1), x-1) != std.cas.Equivalent
+        or std.cas.subs(r, y => 1) != 2 {
+        raise("division lost the leading coefficient guard or returned the wrong remainder")
+    }
+}
+{
+    let roots = algebra.ordered_real_roots(algebra.cancel((x^2-1)/(x-1)) == 2, x)
+    if roots.length != 0 or std.cas.conditions_of(roots).length != 0 {
+        raise("ordering roots restored an excluded point")
+    }
+    let pair = algebra.ordered_real_roots(x+1/x == 4, x)
+    if pair.length != 2 or pair[1] <= pair[0]
+        or std.cas.simplify(pair[1]^3+pair[1]^(-3)) != 52 {
+        raise("ordered real roots lost exact arithmetic")
+    }
+}
+{
+    let (polynomial, bounds) = algebra.isolate_algebraic(std.math.sqrt(3), x)
+    if std.cas.equivalent(polynomial, x^2-3) != std.cas.Equivalent
+        or not (std.math.sqrt(3) in bounds) or -std.math.sqrt(3) in bounds {
+        raise("algebraic isolation selected the wrong root")
+    }
+}
+std.printf("%d|", std.cas.same_structure(condition_support.unconditional(algebra.trigsimp(
     std.cas.parse("sin(x)^2 + cos(x)^2"))), 1 as num))
+{
+    let (leading, factors) = algebra.factor_mod(x^12+1, x, 2)
+    if leading != 1 or factors.length != 2 { raise("missing inseparable factors") }
+    let (first, m) = factors[0]
+    let (second, n) = factors[1]
+    if m != 4 or n != 4 or std.cas.equivalent(first*second, (x+1)*(x^2+x+1)) != std.cas.Equivalent {
+        raise("wrong factors over the binary field")
+    }
+}
+{
+    let (leading, factors) = algebra.factor_mod(x^2+y, x, 2, y, y^2+y+1)
+    if leading != 1 or factors.length != 1 { raise("missing factor over the field of four elements") }
+    let (base, m) = factors[0]
+    if m != 2 or std.cas.equivalent(base, x+y+1) != std.cas.Equivalent {
+        raise("incorrect inverse Frobenius on the coefficient")
+    }
+}
+{
+    let (leading, factors) = algebra.factor_extension((x^2-2)^2, x, y, y^2-2)
+    if leading != 1 or factors.length != 2 { raise("missing number field factors") }
+    let (first, m) = factors[0]
+    let (second, n) = factors[1]
+    if m != 2 or n != 2 or std.cas.equivalent(first*second, x^2-y^2) != std.cas.Equivalent {
+        raise("wrong factors over the quadratic field")
+    }
+}
 {
     let value = std.cas.parse("x*y + x")
     let expected = x*(y + 1)
-    let factored = match algebra.factor_multivariate(value, [x, y]) {
-        algebra.MultivariateFactorization(coefficient, factors, cofactor, complete) => {
-            if not complete or factors.length != 2 or cofactor != 1 {
-                raise("incomplete factorization of x*(y+1)")
-            }
-            var product = coefficient * cofactor
-            var index = 0
-            loop factors.length {
-                match factors[index] {
-                    algebra.MultivariateFactor(base, multiplicity) => {
-                        product = product * base^multiplicity
-                    }
-                }
-                index = index + 1
-            }
-            product
-        }
+    let (coefficient, factors, cofactor, complete) = algebra.factor_multivariate(value, [x, y])
+    if not complete or factors.length != 2 or cofactor != 1 {
+        raise("incomplete factorization of x*(y+1)")
+    }
+    var factored = coefficient * cofactor
+    var index = 0
+    loop factors.length {
+        let (base, multiplicity) = factors[index]
+        factored = factored * base^multiplicity
+        index = index + 1
     }
     std.printf("%d|", std.cas.equivalent(factored, expected) == std.cas.Equivalent
         and not std.cas.same_structure(factored, value))
 }
 std.printf("%d|", std.cas.equivalent(
-    algebra.multivariate_greatest_common_divisor(
+    algebra.gcd(
         std.cas.parse("x*y + x"), std.cas.parse("x*y + x"), [x, y]), x*(y + 1)) == std.cas.Equivalent)
 
-let common = algebra.multivariate_greatest_common_divisor((2*x + 1)*y, 2*x + 1, [x, y])
+let common = algebra.gcd((2*x + 1)*y, 2*x + 1, [x, y])
 if std.cas.equivalent(common, 2*x + 1) != std.cas.Equivalent {
     raise("multivariate gcd lost its leading coefficient")
 }
-match algebra.polynomial_coefficients(std.cas.parse("x+1/y"), x) {
-    algebra.PolynomialCoefficients(values, premises) => {
-        if premises.length == 0 or values.length != 2 or values[1] != 1
-            or std.cas.equivalent(std.cas.substitute(values[0], y => 2 as num), std.cas.parse("1/2")) != std.cas.Equivalent {
-            raise("symbolic coefficient domain or order")
-        }
+{
+    let values = algebra.coefficients(std.cas.parse("x+1/y"), x)
+    let premises = std.cas.conditions_of(values)
+    if premises.length == 0 or values.length != 2 or std.cas.subs(values[1], y => 2) != 1
+        or std.cas.equivalent(std.cas.subs(values[0], y => 2 as num), std.cas.parse("1/2")) != std.cas.Equivalent {
+        raise("symbolic coefficient domain or order")
     }
 }
-match algebra.polynomial_coefficients(0 as num, "x") {
-    algebra.PolynomialCoefficients(values, premises) => {
-        if values.length != 0 or premises.length != 0 { raise("expected zero polynomial") }
+{
+    let values = algebra.coefficients(0 as num, "x")
+    if values.length != 0 or std.cas.conditions_of(values).length != 0 { raise("expected zero polynomial") }
+}
+{
+    let value = algebra.resultant(y*x + 1, x + 1, x)
+    let premises = std.cas.conditions_of(value)
+    if not condition_support.contains(premises, assumptions.condition(y, "Nonzero", true))
+        or not condition_support.equivalent(value, y - 1) {
+        raise("resultant lost leading coefficient condition")
     }
-}
-match std.cas.raw.algebra.polynomial_coefficients(std.cas.parse("sin(x)"), x) {
-    Result.Err(error) => {
-        if mathematics_error.code(error) != mathematics_error.Inconclusive {
-            raise("unsupported coefficient ring")
-        }
-    },
-    Result.Ok(_) => raise("nonpolynomial recognized as polynomial")
-}
-match algebra.polynomial_resultant(y*x + 1, x + 1, x) {
-    conditions.Conditional(value, premises) => {
-        if not condition_support.contains(premises, conditions.Condition(y, "Nonzero", true))
-            or std.cas.equivalent(value, y - 1) != std.cas.Equivalent {
-            raise("resultant lost leading coefficient condition")
-        }
-    },
-    _ => raise("expected conditional resultant")
 }
 
 {
     let source = std.cas.parse("exp(2*x) - 1")
-    let reconstructs = match algebra.factor_transcendental(source, x) {
-        std.cas.raw.algebra.TranscendentalFactorization(factors, premises) =>
-            (if factors.length > 0 and premises.length == 0 { true } else { false })
-                and std.cas.equivalent(factor_product(factors), source) == std.cas.Equivalent
-    }
+    let factors = condition_support.unconditional(algebra.factor_transcendental(source, x))
+    let reconstructs = (if factors.length > 0 { true } else { false })
+        and std.cas.equivalent(factor_product(factors), source) == std.cas.Equivalent
     let polynomial = std.cas.parse("exp(x)^2 - 1")
-    let splits = match algebra.factor_transcendental(polynomial, x) {
-        std.cas.raw.algebra.TranscendentalFactorization(factors, premises) =>
-            (if factors.length >= 2 and premises.length == 0 { true } else { false })
-                and std.cas.equivalent(factor_product(factors), polynomial) == std.cas.Equivalent
-    }
-    match algebra.factor_transcendental(std.cas.parse("sin(x)/x"), x) {
-        std.cas.raw.algebra.TranscendentalFactorization(_, premises) => {
-            std.printf("%d|", reconstructs and splits and condition_support.contains(
-                premises, conditions.Condition(x, "Nonzero", true)))
-        }
-    }
+    let parts = condition_support.unconditional(algebra.factor_transcendental(polynomial, x))
+    let splits = (if parts.length >= 2 { true } else { false })
+        and std.cas.equivalent(factor_product(parts), polynomial) == std.cas.Equivalent
+    let guarded = algebra.factor_transcendental(std.cas.parse("sin(x)/x"), x)
+    std.printf("%d|", reconstructs and splits and condition_support.contains(
+        std.cas.conditions_of(guarded), assumptions.condition(x, "Nonzero", true)))
 }
 
 std.printf("%d|", std.cas.equivalent(
-    unconditional(algebra.polynomial_greatest_common_divisor(
+    condition_support.unconditional(algebra.gcd(
         x2_minus_one, std.cas.parse("x^2 - 2*x + 1"))), x - 1) == std.cas.Equivalent)
 std.printf("%d|", std.cas.equivalent(
-    unconditional(algebra.polynomial_resultant(x2_minus_one, x_minus_one, "x")), 0 as num) == std.cas.Equivalent)
+    condition_support.unconditional(algebra.resultant(x2_minus_one, x_minus_one, "x")), 0 as num) == std.cas.Equivalent)
 std.printf("%d|", equation_solving.ideal_membership(
     std.cas.parse("x + y - 1"), [std.cas.parse("x + y - 1")], ["x", "y"]))
 
@@ -147,27 +205,76 @@ std.printf("%d|", equation_solving.ideal_membership(
         std.cas.parse("x + y - 1"),
         std.cas.parse("x - y")
     ]
-    let basis = std.cas.set_to_array(
-        equation_solving.groebner_basis(generators, ["x", "y"]))
-    var basis_in_ideal = if basis.length > 0 { true } else { false }
+    let source = equation_solving.groebner_basis(generators, ["x", "y"])
+    let items = std.cas.set_to_array(equation_solving.polynomials(source))
+    var basis_in_ideal = if items.length > 0 { true } else { false }
     var index = 0
-    loop basis.length {
+    loop items.length {
         basis_in_ideal = basis_in_ideal
-            and equation_solving.ideal_membership(basis[index], generators, ["x", "y"])
+            and equation_solving.ideal_membership(items[index], generators, ["x", "y"])
         index = index + 1
     }
     let generators_reduce =
-        equation_solving.ideal_membership(generators[0], basis, ["x", "y"])
-        and equation_solving.ideal_membership(generators[1], basis, ["x", "y"])
+        equation_solving.ideal_membership(generators[0], source)
+        and equation_solving.ideal_membership(generators[1], source)
     std.printf("%d|", basis_in_ideal and generators_reduce
-        and not equation_solving.ideal_membership(1 as num, basis, ["x", "y"]))
+        and not equation_solving.ideal_membership(1 as num, source))
 }
 
 {
-    let value = std.cas.evaluate_real_with(
+    let generators = [x^2-y, y^2-2]
+    let graded = equation_solving.groebner_basis(generators, [x, y], "GradedReverseLex")
+    let lex = equation_solving.fglm(graded, ["y", "x"], "Lex")
+    let saved = [graded, lex]
+    if equation_solving.quotient_dimension(lex) != 4
+        or equation_solving.normal_form(x^4, saved[0]) != 2
+        or std.cas.equivalent(equation_solving.normal_form(x^6, saved[1]), 2*x^2) != std.cas.Equivalent {
+        raise("normal form lost the stored order")
+    }
+    check_pair(lex, y-x^2, x^4-2)
+    check_pair(equation_solving.reduced_groebner_basis(generators, [y, x]), y-x^2, x^4-2)
+    check_pair(equation_solving.fglm(lex, [y, x], "GradedLex"), x^2-y, y^2-2)
+    check_elimination(equation_solving.elimination_ideal(saved[1], 1), x^4-2)
+    check_elimination(equation_solving.elimination_ideal(saved[0], 1), y^2-2)
+    check_elimination(equation_solving.elimination_ideal(generators, ["x", "y"], 1), y^2-2)
+    check_elimination(equation_solving.elimination_ideal(generators, [y, x], 1), x^4-2)
+    if not equation_solving.ideal_membership(x^4-2, saved[0])
+        or not equation_solving.ideal_membership(x^2-y, saved[1])
+        or equation_solving.ideal_membership(x^2-2, lex)
+        or equation_solving.ideal_membership(x^2-2, generators, [x, y]) {
+        raise("membership changed after FGLM")
+    }
+}
+
+{
+    let generators = [x^2, u^2, x*u-y^2]
+    let graded = equation_solving.reduced_groebner_basis(generators, ["x", "y", "u"], "GradedLex")
+    let reverse = equation_solving.reduced_groebner_basis(generators, [x, y, u], "GradedReverseLex")
+    # x*u leads in GradedLex, but y^2 leads in GradedReverseLex.
+    if std.cas.set_to_array(equation_solving.polynomials(graded)).length != 6
+        or std.cas.set_to_array(equation_solving.polynomials(reverse)).length != 3 {
+        raise("graded orders used the same tie break")
+    }
+}
+
+{
+    let guarded = equation_solving.groebner_basis([x-std.cas.simplify(u/u)], ["x"], "Lex")
+    let converted = equation_solving.fglm(guarded, [x], "GradedReverseLex")
+    let nonzero = assumptions.condition(u, "Nonzero", true)
+    if not condition_support.contains(std.cas.conditions_of(guarded), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(equation_solving.normal_form(x, guarded)), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(equation_solving.quotient_dimension(guarded)), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(equation_solving.polynomials(converted)), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(equation_solving.elimination_ideal(converted, 0)), nonzero) {
+        raise("basis projection lost its generator's domain")
+    }
+}
+
+{
+    let value = std.cas.eval_real(
         std.cas.parse("log(x, 10)"), ["x"], [100], 30)
     let delta = value - 2.0
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"), 30)
+    let tolerance = std.cas.eval_real(std.cas.parse("1/1000000000000"), 30)
     std.printf("%d|", if delta >= -tolerance and delta <= tolerance { true } else { false })
 }
 

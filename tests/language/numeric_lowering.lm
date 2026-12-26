@@ -1,9 +1,7 @@
 import std
 
-type CheckedBox = Box(int, num)
-
-func make_box(value num) -> CheckedBox {
-    CheckedBox.Box(value, {
+func make_pair(value num) -> (int, num) {
+    (value, {
         let ignored = std.printf("field>")
         4
     })
@@ -120,15 +118,16 @@ std.printf("%d,%d,%d|", if distance == 1000<m> { true } else { false },
 sym x, y
 let f = std.cas.symbolic_function("f", 2)
 let fx = f(x, 1)
+let proof = fx === f(x, 1)
+let premises = std.cas.conditions_of(proof)
+if premises.length != 1 or premises[0] != std.cas.assumptions.condition(fx, "Defined", true) {
+    raise("symbolic self-equivalence lost its domain")
+}
 std.printf("%d,%d,%d|", std.cas.same_structure(fx, f(x, 1)),
-    (fx === f(x, 1)) == std.cas.Unknown,
-    same(std.approximate(1/3, 5), std.approximate(0.33333, 5)))
-match make_box(3) {
-    CheckedBox.Box(first, second) => std.printf("%d|", same(first + second, 7))
-}
-match x === y {
-    std.cas.Equivalent => std.printf("unexpected"),
-    std.cas.Different => std.printf("unexpected"),
-    std.cas.Unknown => std.printf("unknown")
-}
+    proof == std.cas.Equivalent,
+    same(std.math.evalf(1/3, 5, mode="step"), std.math.evalf(0.33333, 5, mode="step")))
+let (first, second) = make_pair(3)
+std.printf("%d|", same(first + second, 7))
+if (x === y) != std.cas.Unknown { raise("symbol equivalence") }
+std.printf("unknown")
 std.printf("|%.1f", 1/2)

@@ -1,4 +1,3 @@
-import std.mathematics_error
 import std
 
 func identity(value num) -> num {
@@ -11,6 +10,19 @@ sym x
 let n = 3
 let sum = x + n
 let ordinary = identity(x)
+if not std.cas.same_structure(x + x, 2*x) { raise("sum of equal terms") }
+if not std.cas.same_structure(x * x, x^2) { raise("product of equal factors") }
+if not std.cas.same_structure(x - x, 0) { raise("difference of finite scalars") }
+if not std.cas.same_structure(x + (x + x), 3*x) { raise("nested sum") }
+if not std.cas.same_structure((x*x) * x, x^3) { raise("nested product") }
+if std.cas.is_unevaluated(std.cas.simplify(x + x)) { raise("collected sum still held") }
+const full_turn num = std.math.pi + std.math.pi
+if not std.cas.same_structure(full_turn, 2*std.math.pi) { raise("constant sum") }
+if not std.cas.same_structure(std.math.sqrt(72), 6*std.math.sqrt(2)) { raise("square factor") }
+if not std.cas.same_structure(std.math.pow(8, 1/2), 2*std.math.sqrt(2)) { raise("half power") }
+if not std.cas.same_structure(std.math.sqrt(-1), std.math.I) { raise("principal square root") }
+if std.cas.same_structure(std.math.sqrt(x^2), x) { raise("complex square root branch") }
+if std.cas.same_structure(0*(1/x), 0) { raise("lost divisor domain") }
 let f = std.cas.symbolic_function("f", 2)
 let g = std.cas.symbolic_function("g", 1)
 let uninterpreted = f(x, 2)
@@ -21,8 +33,8 @@ let domain = std.interval_closed(0, std.math.pi)
 let forced interval<num> = std.interval_open(0, 1)
 let imaginary = 4I
 let binding = x => (2 as num)
-let substituted = std.cas.substitute(x + 1, binding)
-let replacement = std.cas.substitute(x, binding)
+let substituted = std.cas.subs(x + 1, binding)
+let replacement = std.cas.subs(x, binding)
 let numbers = [2]
 let indexed num = numbers[0]
 
@@ -34,8 +46,8 @@ std.printf("%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d\n",
     values_ok,
     if std.math.pi in domain { true } else { false },
     if 0 not in forced { true } else { false },
-    if std.complex.real_part(imaginary) == 0 and
-        std.complex.imaginary_part(imaginary) == 4 { true } else { false },
+    if std.math.re(imaginary) == 0 and
+        std.math.im(imaginary) == 4 { true } else { false },
     if substituted == 3 { true } else { false },
     if replacement == 2 { true } else { false },
     if indexed == 2 { true } else { false })

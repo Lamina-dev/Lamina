@@ -1,18 +1,17 @@
-import std.mathematics_error
 import std
-import std.cas.conditions
 import std.cas.assumptions
 import std.cas.calculus
 import std.cas.complex_analysis
 import std.cas.geometry
 import std.cas.integral_transforms
 import std.cas.series
+import std.special
+import std.stats
 import condition_support
 
 func valid_estimate(estimate real) -> bool {
     if estimate >= 0.0 and estimate <= 1.0 { true } else { false }
 }
-
 
 let zero = 0 as num
 let one = std.cas.parse("1")
@@ -54,59 +53,181 @@ std.printf("%d|", std.cas.equivalent(condition_support.unconditional(geometry.di
         index = index + 1
     }
     std.printf("%d,%d|",
-        assumptions.query(domain, value.1 == std.cas.parse("1/s"), "Truth") == assumptions.Proven,
+        assumptions.query(domain, value.1 == std.cas.parse("1/s"), "Truth") == std.cas.Equivalent,
         (if value.2.length == 0 and value.3.length == 2 { true } else { false })
-            and condition_support.contains(value.3, conditions.Condition(std.cas.symbol("s"), "Positive", true))
-            and condition_support.contains(value.3, conditions.Condition(std.cas.symbol("s"), "Real", true)))
+            and condition_support.contains(value.3, assumptions.condition(std.cas.symbol("s"), "Positive", true))
+            and condition_support.contains(value.3, assumptions.condition(std.cas.symbol("s"), "Real", true)))
 }
 {
     let held = std.cas.parse("transform(\"laplace\", t, s, t)")
     let evaluated = integral_transforms.evaluate_transform(held)
-    if not condition_support.contains(evaluated.3, conditions.Condition(std.cas.symbol("s"), "Positive", true))
-        or std.cas.equivalent(std.cas.substitute_named(evaluated.1, "s", 2), 1/4) != std.cas.Equivalent {
+    if not condition_support.contains(evaluated.3, assumptions.condition(std.cas.symbol("s"), "Positive", true))
+        or not condition_support.contains(std.cas.conditions_of(evaluated.1),
+            assumptions.condition(std.cas.symbol("s"), "Positive", true))
+        or std.cas.equivalent(std.cas.subs(evaluated.1, "s", 2), 1/4) != std.cas.Equivalent {
         raise("held transform lost its value or spectral region")
+    }
+}
+sym t, s, a
+{
+    let plane = assumptions.with_domain(assumptions.empty(), "s", "Complex")
+    let image = integral_transforms.laplace(plane, one, t, s)
+    if not condition_support.contains(image.3, assumptions.condition(std.math.re(s), "Positive", true))
+        or std.cas.conditions_of(image.1).length != image.3.length {
+        raise("Laplace transform lost the complex half-plane")
+    }
+    if complex_analysis.circle_integral(1/(t-2), t, 0, 1) != 0 {
+        raise("pole outside the contour contributed to the integral")
+    }
+}
+{
+    let punctured = std.cas.simplify(t/t)
+    let area = std.cas.integrate_simpson(punctured, t, 1, 3, 8, 30)
+    let image = integral_transforms.laplace(std.cas.integrate(t/t, t), t, s)
+    let sample = std.cas.subs(image.1, s => 2)
+    if std.cas.conditions_of(area.1).length != 0 or std.math.abs(area.1 - 2) > 1/10^25
+        or std.cas.conditions_of(sample).length != 0 or sample != 1/4 {
+        raise("integration leaked a bound coordinate restriction")
+    }
+}
+{
+    let image = integral_transforms.laplace(std.math.exp(2*t), t, s)
+    let stored = std.cas.parse_serialized_expr(std.cas.serialize_expr(image.1))
+    let bound = assumptions.condition(s-2, "Positive", true)
+    if not condition_support.contains(image.3, bound)
+        or not condition_support.contains(std.cas.conditions_of(image.1), bound)
+        or not condition_support.contains(std.cas.conditions_of(stored), bound)
+        or std.cas.eval_real(stored, ["s"], [3], 30) != 1 {
+        raise("Laplace projection lost its convergence region")
+    }
+    let recovered = integral_transforms.inverse_laplace(stored, s, t)
+    if not condition_support.contains(std.cas.conditions_of(recovered.1), assumptions.condition(t, "Nonnegative", true))
+        or condition_support.contains(std.cas.conditions_of(recovered.1), bound)
+        or std.cas.subs(recovered.1, t => 0) != 1 {
+        raise("inverse Laplace did not bind the spectral coordinate")
+    }
+}
+{
+    let image = integral_transforms.z(a^t, "t", "s")
+    let projected = std.cas.conditions_of(image.1)
+    if not condition_support.contains(projected, assumptions.condition(a, "Nonzero", true))
+        or not condition_support.contains(projected, assumptions.condition(std.math.abs(s)-std.math.abs(a), "Positive", true))
+        or std.cas.eval_real(image.1, ["a", "s"], [2, 4], 30) != 2 {
+        raise("Z transform projection lost the sequence domain or spectral radius")
+    }
+}
+{
+    let boundary = integral_transforms.z(std.cas.parse("rising(1/2,t)/factorial(t)"), t, s)
+    let impulse = integral_transforms.z(stats.comb(0,t), t, s)
+    if std.cas.eval_real(boundary.1, ["s"], [-1], 40) != std.cas.eval_real(std.cas.parse("1/sqrt(2)"), 40)
+        or std.cas.eval_real(impulse.1, ["s"], [0], 40) != 1 {
+        raise("Z transform excluded a convergent boundary or an initial impulse")
+    }
+    let finite = integral_transforms.z(t^2*stats.comb(2,t), t, s)
+    let poisson = integral_transforms.z(t^2*2^t/stats.factorial(t), t, s)
+    if std.cas.eval_real(finite.1, ["s"], [-1], 30) != 2
+        or std.cas.eval_real(poisson.1, ["s"], [2], 30) != std.cas.eval_real(2*std.math.exp(1), 30) {
+        raise("weighted Z transform lost its terminating or exponential moments")
+    }
+}
+{
+    let sine = integral_transforms.inverse_laplace(1/(s^2+4), s, t)
+    let cosine = integral_transforms.inverse_laplace(s/(s^2+9), "s", "t")
+    if not condition_support.contains(sine.3, assumptions.condition(s, "Positive", true))
+        or not condition_support.contains(std.cas.conditions_of(sine.1), assumptions.condition(t, "Nonnegative", true))
+        or std.cas.subs(cosine.1, t => 0) != 1
+        or std.cas.equivalent(std.cas.subs(sine.1, t => 1), std.math.sin(2)/2) != std.cas.Equivalent
+        or std.cas.equivalent(std.cas.subs(cosine.1, t => 1), std.math.cos(3)) != std.cas.Equivalent {
+        raise("incorrect inverse Laplace frequency, normalization or domain")
     }
 }
 std.printf("%d|", std.cas.equivalent(complex_analysis.residue(
     std.cas.parse("1/z"), "z", zero), one) == std.cas.Equivalent)
-match std.cas.raw.complex_analysis.residue(std.cas.parse("sqrt(z)"), "z", zero) {
-    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
-        mathematics_error.raise(error)
-    },
-    Result.Ok(_) => raise("branch point was assigned a residue")
+sym x, y, b
+{
+    let domain = assumptions.with_domain(assumptions.with_domain(assumptions.empty(), "a", "Real"), "b", "Real")
+    let f = std.cas.parse("piecewise(a*x+b,relation(\"le\",x,2),x^2)")
+    let slope = std.cas.eval_real(domain, std.cas.derivative(f, x, 2, "real"))
+    let solution = std.cas.solve(std.cas.predicates(std.cas.conditions_of(slope)), [a, b], "Real")
+    let points = std.cas.set_to_array(solution)
+    if points.length != 1 or std.cas.families(solution).length != 0 or std.linalg.element_at(points[0], 0) != 4
+        or std.linalg.element_at(points[0], 1) != -4 {
+        raise("differentiability must match both values and slopes")
+    }
+}
+{
+    let (status, value) = calculus.joint_limit(x*y^2/(x^2+y^2), [x, y], [0, 0])
+    if value != null {
+        if status != "exists" or value != 0 { raise("wrong joint limit") }
+    } else { raise("lost a vanishing joint limit") }
+    let guarded = calculus.joint_limit(std.cas.simplify(a/a), [x, y], [0, 0])
+    let nonzero = assumptions.condition(a, "Nonzero", true)
+    if not condition_support.contains(std.cas.conditions_of(guarded), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(guarded.2), nonzero) {
+        raise("joint limit lost a parameter restriction")
+    }
+    let divergent = calculus.joint_limit(std.math.sin(x)*y/(x^2+y^2), [x, y], [0, 0])
+    if divergent.1 != "does not exist" or divergent.2 != null {
+        raise("incompatible path limits must not produce a value")
+    }
+}
+{
+    let field = [y+2*x, x+3*y^2]
+    let potential = calculus.scalar_potential(field, [x, y])
+    let gradient = calculus.gradient(potential, [x, y])
+    if not condition_support.equivalent(gradient[0], field[0])
+        or not condition_support.equivalent(gradient[1], field[1]) {
+        raise("potential lost a component of the field")
+    }
+}
+{
+    let J = std.cas.symbolic_function("BesselJ", 2)
+    if not std.cas.is_unevaluated(std.cas.diff(J(3, x), x)) {
+        raise("user-declared functions must not acquire the Bessel recurrence")
+    }
+    let slope = std.cas.diff(x^3*special.bessel_j(3, x), x)
+    if std.cas.conditions_of(slope).length != 0 or std.cas.is_unevaluated(slope)
+        or std.cas.to_text(slope) != std.cas.to_text(x^3*special.bessel_j(2, x)) {
+        raise("Bessel derivative lost its order shift or excluded the origin")
+    }
+    let chain = std.cas.diff(special.bessel_j(1, 3*x), x)
+    if std.cas.simplify(std.cas.subs(chain, x => 0)) != 3/2 {
+        raise("Bessel chain rule at zero")
+    }
+    if std.cas.simplify(std.cas.subs(stats.factorial(x+1), x => 5)) != 720
+        or std.cas.simplify(std.cas.subs(stats.comb(x,y), {x => 12, y => 3})) != 220 {
+        raise("symbolic combinatorial values did not specialize")
+    }
 }
 sym k
 std.printf("%d|", std.cas.equivalent(series.symbolic_sum(
     k, "k", one, std.cas.parse("3")), 6 as num) == std.cas.Equivalent)
 # 两点 (3,4)、(-3,4) 满足 x^2+y^2=25，且 2*y 非零。
 let equation = std.cas.parse("x^2 + y^2 - 25")
-let implicit_derivative = match calculus.implicit_differentiate(equation, "x", "y") {
-    conditions.Conditional(value, premises) => {
-        if (if premises.length != 2 { true } else { false })
-            or not condition_support.contains(premises, conditions.Condition(equation, "Nonzero", false))
-            or not condition_support.contains(premises, conditions.Condition(std.cas.parse("2*y"), "Nonzero", true)) {
-            raise("missing implicit derivative conditions")
-        }
-        value
-    },
-    _ => raise("expected conditional implicit derivative")
+let implicit_derivative = calculus.implicit_diff(equation, "x", "y")
+{
+    let premises = std.cas.conditions_of(implicit_derivative)
+    if std.cas.is_unevaluated(implicit_derivative) { raise("expected conditional implicit derivative") }
+    if premises.length != 2
+        or not condition_support.contains(premises, assumptions.condition(equation, "Nonzero", false))
+        or not condition_support.contains(premises, assumptions.condition(std.cas.parse("2*y"), "Nonzero", true)) {
+        raise("missing implicit derivative conditions")
+    }
 }
 {
     let equations = [std.cas.parse("x^2+y-z"), std.cas.parse("x+y*z-1")]
-    match calculus.implicit_differentiate(equations, "x", ["z", "y"]) {
-        geometry.GeometryResult(slopes, premises) => {
-            if premises.length == 0 or slopes.length != 2 { raise("missing implicit system constraints") }
-            if std.cas.evaluate_real_with(slopes[0], ["x", "y", "z"], [1, 0, 1], 30) != 1 {
-                raise("wrong derivative of z")
-            }
-            if std.cas.evaluate_real_with(slopes[1], ["x", "y", "z"], [1, 0, 1], 30) != -1 {
-                raise("wrong derivative of y")
-            }
-        },
-        _ => raise("implicit system unresolved")
+    let slopes = calculus.implicit_diff(equations, "x", ["z", "y"])
+    if std.cas.is_unevaluated(slopes) { raise("implicit system unresolved") }
+    let premises = std.cas.conditions_of(slopes)
+    if premises.length == 0 or slopes.length != 2 { raise("missing implicit system constraints") }
+    if std.cas.eval_real(slopes[0], ["x", "y", "z"], [1, 0, 1], 30) != 1 {
+        raise("wrong derivative of z")
+    }
+    if std.cas.eval_real(slopes[1], ["x", "y", "z"], [1, 0, 1], 30) != -1 {
+        raise("wrong derivative of y")
     }
 }
 std.printf("%d",
-    if std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [3, 4], 30) == -0.75
-        and std.cas.evaluate_real_with(implicit_derivative, ["x", "y"], [-3, 4], 30) == 0.75
+    if std.cas.eval_real(implicit_derivative, ["x", "y"], [3, 4], 30) == -0.75
+        and std.cas.eval_real(implicit_derivative, ["x", "y"], [-3, 4], 30) == 0.75
         { true } else { false })

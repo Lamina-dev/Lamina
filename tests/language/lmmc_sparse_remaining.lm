@@ -1,87 +1,108 @@
 import std
 import std.linalg
-import std.mathematics_error
 import std.sparse
-import std.math
+import std.cas
+import std.tensor
+use std.math.{evalf, floor, ceil}
 
-func sparse_error(value Result<sparse, mathematics_error.MathError>) -> text {
-    match value {
-        Result.Ok(_) => raise("expected sparse error"),
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => "InvalidArgument",
-            mathematics_error.NumericalRange => "NumericalRange",
-            _ => raise("unexpected sparse error")
-        }
-    }
-}
-
-func matrix_value(value Result<matrix<num>, mathematics_error.MathError>) -> matrix<num> {
-    match value {
-        Result.Ok(matrix) => matrix,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sparse_value(value Result<sparse, mathematics_error.MathError>) -> sparse {
-    match value {
-        Result.Ok(matrix) => matrix,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func vector_value(value Result<vector<num>, mathematics_error.MathError>) -> vector<num> {
-    match value {
-        Result.Ok(vector) => vector,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func real_value(value Result<num, mathematics_error.MathError>) -> real {
-    match value {
-        Result.Ok(number) => number,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-let dense = matrix_value(linalg.raw.matrix([[2.0, 0.0], [0.0, 3.0]]))
-let value = sparse_value(sparse.raw.from_dense(dense, 0.0))
-let difference = sparse_value(sparse.raw.subtract(value, value))
-let scaled = matrix_value(sparse.raw.to_dense(sparse_value(sparse.raw.scale(value, 2.0))))
-let diagonal = vector_value(sparse.raw.diagonal(value))
-let product = matrix_value(sparse.raw.matmul_dense(value, dense))
+let dense = linalg.matrix([[2.0, 0.0], [0.0, 3.0]])
+let value = sparse.from_dense(dense, 0.0)
+let difference = sparse.subtract(value, value)
+let scaled = sparse.to_dense(sparse.scale(value, 2.0))
+let diagonal = sparse.diagonal(value)
+let product = sparse.matmul_dense(value, dense)
 
 std.printf("%lld,%.1f,%.1f:%.1f,%.1f",
     if sparse.to_dense(difference) == linalg.matrix([[0, 0], [0, 0]]) { 1 } else { 0 },
-    std.approximate(real_value(linalg.raw.element_at(scaled, 0, 0)), 15),
-    std.approximate(real_value(linalg.raw.element_at(diagonal, 0)), 15),
-    std.approximate(real_value(linalg.raw.element_at(diagonal, 1)), 15),
-    std.approximate(real_value(linalg.raw.element_at(product, 1, 1)), 15))
+    evalf(linalg.element_at(scaled, 0, 0), 15, mode="step"),
+    evalf(linalg.element_at(diagonal, 0), 15, mode="step"),
+    evalf(linalg.element_at(diagonal, 1), 15, mode="step"),
+    evalf(linalg.element_at(product, 1, 1), 15, mode="step"))
 
-let rounded = sparse_value(sparse.raw.from_triplets(
-    1, 1, [std.math.floor(0)], [std.math.ceil(0)], [7]))
-let approximate = sparse_value(sparse.raw.from_triplets(
-    1, 1, [std.approximate(0, 15)], [std.approximate(0, 15)], [7]))
-if real_value(linalg.raw.element_at(matrix_value(sparse.raw.to_dense(rounded)), 0, 0)) != 7 {
+let rounded = sparse.from_triplets(1, 1, [floor(0)], [ceil(0)], [7])
+let approx = sparse.from_triplets(1, 1, [evalf(0, 15, mode="step")], [evalf(0, 15, mode="step")], [7])
+if linalg.element_at(sparse.to_dense(rounded), 0, 0) != 7 {
     raise("rounded sparse coordinate")
 }
-if real_value(linalg.raw.element_at(matrix_value(sparse.raw.to_dense(approximate)), 0, 0)) != 7 {
+if linalg.element_at(sparse.to_dense(approx), 0, 0) != 7 {
     raise("approximate sparse coordinate")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [std.math.floor(-1)], [0], [7])) != "InvalidArgument" {
-    raise("negative sparse row")
+
+let with_zeros = sparse.from_triplets(2, 3, [0, 0, 1, 1], [2, 2, 0, 2], [3, -3, 0, 7])
+if sparse.stored_count(with_zeros) != 3 or sparse.nonzero_count(with_zeros) != 1
+    or sparse.stored_count(sparse.transpose(with_zeros)) != 3 {
+    raise("structural sparse count")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [0], [std.math.ceil(-1)], [7])) != "InvalidArgument" {
-    raise("negative sparse column")
+sym x
+let guarded = sparse.from_triplets(1, 1, [0], [0], [cas.simplify(x/x)])
+let entry = linalg.element_at(sparse.to_dense(sparse.transpose(guarded)), 0, 0)
+if cas.conditions_of(entry).length != 1 or cas.subs(entry, x => 2) != 1 {
+    raise("triplet domain lost on projection")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [std.math.floor(1)], [0], [7])) != "InvalidArgument" {
-    raise("sparse row bounds")
+let pivoted = sparse.from_dense(linalg.matrix([[2, 1, 1], [4, 2, 5], [2, 3, 2]]), 0)
+let (p, l, u) = sparse.lu(pivoted)
+if sparse.to_dense(sparse.multiply(p, pivoted)) != sparse.to_dense(sparse.multiply(l, u)) {
+    raise("sparse LU pivoting")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [0], [std.math.ceil(1)], [7])) != "InvalidArgument" {
-    raise("sparse column bounds")
+if sparse.lu_solve((p, l, u), linalg.vector([4, 11, 7])) != linalg.vector([1, 1, 1]) {
+    raise("sparse LU factor solve")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [9223372036854775808], [0], [7])) != "NumericalRange" {
-    raise("sparse row overflow")
+let tall = sparse.from_dense(linalg.matrix([[3, 0], [4, 5], [0, 4]]), 0)
+let (q, r) = sparse.qr(tall)
+if sparse.to_dense(sparse.multiply(q, r)) != sparse.to_dense(tall)
+    or sparse.to_dense(sparse.multiply(sparse.transpose(q), q)) != linalg.matrix([[1, 0], [0, 1]]) {
+    raise("thin sparse QR")
 }
-if sparse_error(sparse.raw.from_triplets(1, 1, [0], [9223372036854775808], [7])) != "NumericalRange" {
-    raise("sparse column overflow")
+let right = linalg.matrix([[22, 9], [-9, 22], [11, 8]])
+let solutions = linalg.matrix([[2, 3], [-1, 2]])
+if sparse.qr_solve(tall, right) != solutions or sparse.qr_solve((q, r), right) != solutions {
+    raise("sparse least squares")
+}
+if sparse.qr_solve(sparse.transpose(tall), linalg.vector([30, -1])) != linalg.vector([6, 3, -4]) {
+    raise("sparse minimum norm")
+}
+
+let dependent = sparse.from_dense(linalg.matrix([[1, 2], [0, 0], [3, 6]]), 0)
+let least = sparse.qr_solve(dependent, linalg.vector([8, 7, 14]))
+if sparse.rank(dependent) != 1 or least != linalg.vector([1, 2])
+    or tensor.sum(tensor.from_flat(least, [1, 2])) != 3 {
+    raise("rank-deficient sparse least squares")
+}
+let squeezed = sparse.from_dense(linalg.matrix([[0, 1, 2, 1], [0, 0, 0, 1], [0, 0, 0, 0]]), 0)
+let (basis, upper) = sparse.qr(squeezed)
+if sparse.column_count(basis) != 2 or sparse.to_dense(sparse.multiply(basis, upper)) != sparse.to_dense(squeezed)
+    or sparse.qr_solve((basis, upper), linalg.vector([8, 3, 27])) != linalg.vector([0, 1, 2, 3]) {
+    raise("rank-revealing sparse QR")
+}
+if sparse.rank(difference) != 0 or sparse.qr_solve(difference, linalg.vector([3, 4])) != linalg.vector([0, 0]) {
+    raise("zero-rank sparse solve")
+}
+let coupled = sparse.from_dense(linalg.matrix([[4, 1], [1, 4], [0, 0]]), 0)
+let (left, sigma, vt) = sparse.svd(coupled)
+let singular = sparse.from_triplets(2, 2, [0, 1], [0, 1], [linalg.element_at(sigma, 0), linalg.element_at(sigma, 1)])
+let rebuilt = sparse.multiply(sparse.multiply(left, singular), vt)
+let (effective, cutoff, condition) = sparse.diagnostics(coupled)
+if sparse.norm(sparse.subtract(rebuilt, coupled)) > 1/10^25 or effective != 2 or cutoff <= 0
+    or condition < 1.66 or condition > 1.67 or sparse.diagnostics(coupled, 4, 20, 30).1 != 1 {
+    raise("sparse singular values and conditioning")
+}
+
+let symmetric = sparse.from_triplets(5, 5, [0, 0, 1, 1, 2, 2, 3, 3, 4],
+    [0, 1, 0, 1, 2, 3, 2, 3, 4], [4, 1, 1, 4, 4, 1, 1, 4, -7])
+let (eigenvalues, columns, errors) = sparse.eigsh(symmetric, 2)
+let orthogonal = linalg.multiply(linalg.transpose(columns), columns)
+if eigenvalues != linalg.vector([5, 5]) or linalg.norm(errors) > 1/10^28
+    or linalg.norm(linalg.subtract(orthogonal, linalg.matrix([[1, 0], [0, 1]]))) > 1/10^28
+    or linalg.norm(linalg.subtract(sparse.matmul_dense(symmetric, columns), linalg.multiply_scalar(columns, 5))) > 1/10^28
+    or sparse.eigsh(symmetric, 2, "SA").1 != linalg.vector([-7, 3])
+    or sparse.eigsh(symmetric, 2, "LM", 20, 24).1 != linalg.vector([-7, 5]) {
+    raise("sparse partial spectrum")
+}
+
+let (nearby, modes, residuals) = sparse.eigsh(symmetric, 3, 3)
+let gram_modes = linalg.multiply(linalg.transpose(modes), modes)
+if nearby != linalg.vector([3, 3, 5]) or linalg.norm(residuals) > 1/10^28
+    or linalg.norm(linalg.subtract(gram_modes, linalg.matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]]))) > 1/10^28
+    or sparse.eigsh(symmetric, 2, 7/2, 20, 24).1 != linalg.vector([3, 3]) {
+    raise("sparse interior spectrum")
 }

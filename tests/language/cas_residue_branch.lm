@@ -1,0 +1,3 @@
+import std
+
+std.cas.complex_analysis.residue(std.cas.parse("sqrt(z)"), "z", 0)

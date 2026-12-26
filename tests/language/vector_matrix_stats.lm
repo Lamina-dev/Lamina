@@ -1,56 +1,22 @@
-import std.mathematics_error
 import std
+import std.linalg
+import std.stats
+use std.math.{evalf}
 
-match std.linalg.raw.vector([1.0, 2.0, 3.0]) {
-    Result.Ok(v) => {
-        match std.stats.raw.mean(v) {
-            Result.Ok(mean) => std.printf("%lld|%.1f|", std.linalg.vector_size(v), std.approximate(mean, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.stats.raw.variance(v) {
-            Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.norm(v) {
-            Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],]) {
-            Result.Ok(m) => {
-                std.printf("%lldx%lld|", std.linalg.row_count(m), std.linalg.column_count(m))
-                match std.linalg.raw.transpose(m) {
-                    Result.Ok(t) => std.printf("%lldx%lld|", std.linalg.row_count(t), std.linalg.column_count(t)),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-                match std.linalg.raw.matrix_vector_product(m, v) {
-                    Result.Ok(product) => match std.linalg.raw.norm(product) {
-                        Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.stats.raw.histogram(v, 2, 30) {
-            Result.Ok(first) => match std.stats.raw.histogram(v, 2, 30) {
-                Result.Ok(second) => {
-    let counts = std.cas.table_vector(first, "counts")
-    std.printf("%d:%lld:%lld", first == second,
-                        std.cas.table_size(first), std.linalg.vector_size(counts))
-},
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let v = linalg.vector([1.0, 2.0, 3.0])
+std.printf("%lld|%.1f|", linalg.vector_size(v), evalf(stats.mean(v), 15, mode="step"))
+std.printf("%.1f|", evalf(stats.variance(v), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.norm(v), 15, mode="step"))
+let m = linalg.matrix([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0],])
+std.printf("%lldx%lld|", linalg.row_count(m), linalg.column_count(m))
+let t = linalg.transpose(m)
+std.printf("%lldx%lld|", linalg.row_count(t), linalg.column_count(t))
+let product = linalg.multiply(m, v)
+std.printf("%.1f|", evalf(linalg.norm(product), 15, mode="step"))
+let first = stats.histogram(v, 2, 30)
+let second = stats.histogram(v, 2, 30)
+let counts = std.cas.table_vector(first, "counts")
+std.printf("%d:%lld:%lld", first == second, std.cas.table_size(first), linalg.vector_size(counts))
 
-match std.linalg.raw.vector([3.0, 4.0]) {
-    Result.Ok(v) => match std.linalg.raw.norm(v) {
-        Result.Ok(value) => std.printf("|%lld:%.1f", std.linalg.vector_size(v), std.approximate(value, 15)),
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let pair = linalg.vector([3.0, 4.0])
+std.printf("|%lld:%.1f", linalg.vector_size(pair), evalf(linalg.norm(pair), 15, mode="step"))

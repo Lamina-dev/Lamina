@@ -1,74 +1,23 @@
-import std.mathematics_error
 import std
 import std.random
 
-func real_error(result Result<num, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
-}
+let first = random.create(12345)
+let second = random.create(12345)
+let a = random.normal(first, 10.0, 2.0)
+let b = random.normal(second, 10.0, 2.0)
+std.printf("%d,", if a == b { true } else { false })
+let x = random.exponential(first, 2.0)
+let y = random.exponential(second, 2.0)
+std.printf("%d,", if x == y { true } else { false })
+let lhs = random.vector(first, 4, -1.0, 1.0)
+let rhs = random.vector(second, 4, -1.0, 1.0)
+std.printf("%d:%lld,", if lhs == rhs { true } else { false }, std.linalg.vector_size(lhs))
+let m = random.randint(first, -100, 100)
+let n = random.randint(second, -100, 100)
+std.printf("%d|", if m == n { true } else { false })
 
-func int_error(result Result<int, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
-}
-
-func vector_error(result Result<vector<num>, mathematics_error.MathError>) -> int {
-    match result { Result.Ok(_) => 0, Result.Err(_) => 1 }
-}
-
-match random.raw.create(12345) {
-    Result.Ok(first) => match random.raw.create(12345) {
-        Result.Ok(second) => {
-            match random.raw.normal(first, 10.0, 2.0) {
-                Result.Ok(lhs) => match random.raw.normal(second, 10.0, 2.0) {
-                    Result.Ok(rhs) => std.printf("%d,", if lhs == rhs { true } else { false }),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match random.raw.exponential(first, 2.0) {
-                Result.Ok(lhs) => match random.raw.exponential(second, 2.0) {
-                    Result.Ok(rhs) => std.printf("%d,", if lhs == rhs { true } else { false }),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match random.raw.vector(first, 4, -1.0, 1.0) {
-                Result.Ok(lhs) => match random.raw.vector(second, 4, -1.0, 1.0) {
-                    Result.Ok(rhs) => std.printf("%d:%lld,", if lhs == rhs { true } else { false }, std.linalg.vector_size(lhs)),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match random.raw.integer(first, -100, 100) {
-                Result.Ok(lhs) => match random.raw.integer(second, -100, 100) {
-                    Result.Ok(rhs) => std.printf("%d|", if lhs == rhs { true } else { false }),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match random.raw.create(12345) {
-                Result.Ok(jumped_source) => match random.raw.create(12345) {
-                    Result.Ok(plain_source) => match random.raw.jump(jumped_source) {
-                        Result.Ok(jumped) => match random.raw.uniform(jumped, 0.0, 1.0) {
-                            Result.Ok(jumped_value) => match random.raw.uniform(plain_source, 0.0, 1.0) {
-                                Result.Ok(plain_value) => std.printf("%d|", if jumped_value != plain_value { true } else { false }),
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            },
-                            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            std.printf("%d,%d,%d,%d,%d",
-                real_error(random.raw.uniform(first, 1.0, 1.0)),
-                real_error(random.raw.normal(first, 0.0, 0.0)),
-                real_error(random.raw.exponential(first, 0.0)),
-                int_error(random.raw.integer(first, 2, 1)),
-                vector_error(random.raw.vector(first, 0, 0.0, 1.0)))
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let jumped = random.jump(random.create(12345))
+let plain = random.create(12345)
+let jumped_value = random.uniform(jumped, 0.0, 1.0)
+let plain_value = random.uniform(plain, 0.0, 1.0)
+std.printf("%d", if jumped_value != plain_value { true } else { false })

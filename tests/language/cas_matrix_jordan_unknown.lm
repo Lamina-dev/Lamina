@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.symbolic_matrix.jordan(std.cas.symbolic_matrix.from_rows([[0, 1], [x, 0]]))

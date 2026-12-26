@@ -1,230 +1,100 @@
 import std
 import std.linalg
 import std.sparse
-import std.mathematics_error
 import std.math
+import std.tensor
 
-func iterative_error(value Result<sparse.types.IterativeResult, mathematics_error.MathError>) -> text {
-    match value {
-        Result.Ok(_) => raise("expected iterative options error"),
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => "InvalidArgument",
-            mathematics_error.NumericalRange => "NumericalRange",
-            _ => raise("unexpected iterative options error")
-        }
-    }
-}
-
-func check_options(matrix sparse, rhs vector<num>, max_iter int, restart int, fill int, expected text) {
-    let options = sparse.types.IterativeOptions(0.001, 0.001, max_iter, restart, "jacobi", 0.001, fill)
-    if iterative_error(sparse.raw.conjugate_gradient(matrix, rhs, options, 30)) != expected {
-        raise("iterative options error code")
-    }
-}
-
-func check_solution(matrix sparse, rhs vector<num>, options sparse.types.IterativeOptions) {
-    match sparse.raw.conjugate_gradient(matrix, rhs, options, 30) {
-        Result.Ok(result) => {
-            if !sparse.converged(result) { raise("iterative solve did not converge") }
-            match sparse.raw.solution(result) {
-                Result.Ok(solution) => {
-                    match linalg.raw.element_at(solution, 0) {
-                        Result.Ok(first) => {
-                            if first < 0.0908 or first > 0.0910 { raise("iterative first coordinate") }
-                        },
-                        Result.Err(error) => mathematics_error.raise(error)
-                    }
-                    match linalg.raw.element_at(solution, 1) {
-                        Result.Ok(second) => {
-                            if second < 0.6362 or second > 0.6365 { raise("iterative second coordinate") }
-                        },
-                        Result.Err(error) => mathematics_error.raise(error)
-                    }
-                },
-                Result.Err(error) => mathematics_error.raise(error)
-            }
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+func check_solution(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int)) {
+    let result = sparse.cg(matrix, rhs, options, 30)
+    if !result.2 { raise("iterative solve did not converge") }
+    let first = linalg.element_at(result.1, 0)
+    let second = linalg.element_at(result.1, 1)
+    if first < 0.0908 or first > 0.0910 { raise("iterative first coordinate") }
+    if second < 0.6362 or second > 0.6365 { raise("iterative second coordinate") }
 }
 
 func apply_system(x vector<num>) -> vector<num> {
-    match linalg.raw.matrix([[4.0, 1.0], [1.0, 3.0]]) {
-        Result.Ok(matrix) => match linalg.raw.matrix_vector_product(matrix, x) {
-            Result.Ok(value) => value,
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+    linalg.multiply(linalg.matrix([[4.0, 1.0], [1.0, 3.0]]), x)
 }
 
 func apply_rectangular_system(x vector<num>) -> vector<num> {
-    match linalg.raw.matrix([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]) {
-        Result.Ok(matrix) => match linalg.raw.matrix_vector_product(matrix, x) {
-            Result.Ok(value) => value,
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+    linalg.multiply(linalg.matrix([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]), x)
 }
 
 func apply_rectangular_transpose(x vector<num>) -> vector<num> {
-    match linalg.raw.matrix([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]]) {
-        Result.Ok(matrix) => match linalg.raw.matrix_vector_product(matrix, x) {
-            Result.Ok(value) => value,
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+    linalg.multiply(linalg.matrix([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]]), x)
 }
 
 func apply_inconsistent_system(x vector<num>) -> vector<num> {
-    match linalg.raw.matrix([[1.0], [1.0]]) {
-        Result.Ok(matrix) => match linalg.raw.matrix_vector_product(matrix, x) {
-            Result.Ok(value) => value,
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+    linalg.multiply(linalg.matrix([[1.0], [1.0]]), x)
 }
 
 func apply_inconsistent_transpose(x vector<num>) -> vector<num> {
-    match linalg.raw.matrix([[1.0, 1.0]]) {
-        Result.Ok(matrix) => match linalg.raw.matrix_vector_product(matrix, x) {
-            Result.Ok(value) => value,
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+    linalg.multiply(linalg.matrix([[1.0, 1.0]]), x)
 }
 
-match linalg.raw.matrix([[4.0, 1.0], [1.0, 3.0]]) {
-    Result.Ok(dense) => match sparse.raw.from_dense(dense, 0.0) {
-        Result.Ok(matrix) => match linalg.raw.vector([1.0, 2.0]) {
-            Result.Ok(rhs) => {
-                let options = sparse.types.IterativeOptions(
-                    0.001, 0.001, std.math.floor(100), std.math.ceil(2),
-                    "jacobi", 0.001, std.math.round(10))
-                match sparse.raw.conjugate_gradient(matrix, rhs, options, 30) {
-                    Result.Ok(result) => match sparse.raw.solution(result) {
-                        Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
-                            Result.Ok(first) => match linalg.raw.element_at(solution, 1) {
-                                Result.Ok(second) => std.printf("%.3f,%.3f|", first, second),
-                                Result.Err(_) => std.printf("err|")
-                            },
-                            Result.Err(_) => std.printf("err|")
-                        },
-                        Result.Err(_) => std.printf("err|")
-                    },
-                    Result.Err(_) => std.printf("err|")
-                }
-                match sparse.raw.solve_with_lower_upper_factorization(matrix, rhs) {
-                    Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
-                        Result.Ok(first) => match linalg.raw.element_at(solution, 1) {
-                            Result.Ok(second) => std.printf("%.3f,%.3f|", first, second),
-                            Result.Err(_) => std.printf("err|")
-                        },
-                        Result.Err(_) => std.printf("err|")
-                    },
-                    Result.Err(_) => std.printf("err|")
-                }
-                match sparse.raw.default_options(2) {
-                    Result.Ok(defaults) => match sparse.raw.minres_operator(apply_system, rhs, defaults, 30) {
-                        Result.Ok(result) => match sparse.raw.solution(result) {
-                            Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
-                                Result.Ok(first) => match linalg.raw.element_at(solution, 1) {
-                                    Result.Ok(second) => std.printf("%d,%.3f,%.3f",
-                                        sparse.converged(result), first, second),
-                                    Result.Err(_) => std.printf("err")
-                                },
-                                Result.Err(_) => std.printf("err")
-                            },
-                            Result.Err(_) => std.printf("err")
-                        },
-                        Result.Err(error) => mathematics_error.raise(error)
-                    },
-                    Result.Err(_) => std.printf("err")
-                }
-                match sparse.raw.default_options(2) {
-                    Result.Ok(defaults) => check_solution(matrix, rhs, defaults),
-                    Result.Err(error) => mathematics_error.raise(error)
-                }
-                check_solution(matrix, rhs, sparse.types.IterativeOptions(
-                    0.001, 0.001, 2, 2, "jacobi", 0.001, 10))
-                check_solution(matrix, rhs, sparse.types.IterativeOptions(
-                    0.001, 0.001, 9223372036854775808, 2, "jacobi", 0.001, 10))
-                check_solution(matrix, rhs, sparse.types.IterativeOptions(
-                    0.001, 0.001, 18446744073709551615, 2, "jacobi", 0.001, 10))
-                let limited = sparse.types.IterativeOptions(0.0, 0.0, 1, 2, "jacobi", 0.001, 10)
-                match sparse.raw.conjugate_gradient(matrix, rhs, limited, 30) {
-                    Result.Ok(result) => match result {
-                        sparse.types.IterativeResult(_, did_converge, iterations, _, _) => {
-                            if did_converge { raise("iterative finite limit converged") }
-                            if iterations != 1 { raise("iterative finite limit") }
-                        }
-                    },
-                    Result.Err(error) => mathematics_error.raise(error)
-                }
-                check_options(matrix, rhs, std.math.floor(0), 2, 10, "InvalidArgument")
-                check_options(matrix, rhs, std.math.floor(-1), 2, 10, "InvalidArgument")
-                check_options(matrix, rhs, 18446744073709551616, 2, 10, "NumericalRange")
-                check_options(matrix, rhs, -9223372036854775808, 2, 10, "InvalidArgument")
-                check_options(matrix, rhs, -9223372036854775809, 2, 10, "NumericalRange")
-                check_options(matrix, rhs, 100, std.math.ceil(0), 10, "InvalidArgument")
-                check_options(matrix, rhs, 100, std.math.ceil(-1), 10, "InvalidArgument")
-                check_options(matrix, rhs, 100, 9223372036854775808, 10, "NumericalRange")
-                check_options(matrix, rhs, 100, 2, std.math.round(0), "InvalidArgument")
-                check_options(matrix, rhs, 100, 2, std.math.round(-1), "InvalidArgument")
-                check_options(matrix, rhs, 100, 2, 9223372036854775808, "NumericalRange")
-            },
-            Result.Err(_) => std.printf("err|err|err")
-        },
-        Result.Err(_) => std.printf("err|err|err")
-    },
-    Result.Err(_) => std.printf("err|err|err")
+let mixed = sparse.from_triplets(2, 4, [1, 0, 1, 0, 1, 0], [1, 0, 1, 3, 3, 2],
+    [2/7, 0, -2/7, -1/10^400, 3, math.evalf(-0.0, 9)])
+if sparse.nonzero_count(mixed) != 2 or sparse.nonzero_count(sparse.transpose(mixed)) != 2
+    or sparse.nonzero_count(sparse.from_dense(sparse.to_dense(mixed), 0)) != 2 {
+    raise("explicit and cancelled zeros changed the nonzero count")
 }
+let wide = sparse.from_triplets(1, 1000000000, [0, 0], [0, 999999999], [0, -2])
+if sparse.nonzero_count(wide) != 1 { raise("wide sparse count") }
+let signs = sparse.from_dense(linalg.matrix([[1, 1], [1, -1]]), 0)
+if sparse.nonzero_count(sparse.multiply(signs, signs)) != 2 { raise("sparse dot product cancellation") }
+let difference = sparse.subtract(signs, signs)
+if sparse.nonzero_count(difference) != 0 or sparse.nonzero_count(sparse.scale(signs, 0)) != 0
+    or sparse.nonzero_count(sparse.from_dense(sparse.to_dense(difference), 0)) != 0 {
+    raise("sparse zero matrix count")
+}
+sym z
+let known = sparse.from_triplets(1, 3, [0, 0, 0], [0, 1, 2], [z-z, 2*I, math.exp(z)])
+if sparse.nonzero_count(known) != 2 { raise("symbolic and complex sparse count") }
 
-std.printf("|")
-match linalg.raw.vector([1.0, 2.0, 3.0]) {
-    Result.Ok(rhs) => match sparse.raw.default_options(2) {
-        Result.Ok(options) => match sparse.raw.lsqr_operator(
-            apply_rectangular_system, apply_rectangular_transpose,
-            rhs, 2, options, 30) {
-            Result.Ok(result) => match sparse.raw.solution(result) {
-                Result.Ok(solution) => match linalg.raw.element_at(solution, 0) {
-                    Result.Ok(first) => match linalg.raw.element_at(solution, 1) {
-                        Result.Ok(second) => std.printf(
-                            "%d,%.3f,%.3f",
-                            sparse.converged(result), first, second),
-                        Result.Err(_) => std.printf("err")
-                    },
-                    Result.Err(_) => std.printf("err")
-                },
-                Result.Err(_) => std.printf("err")
-            },
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(_) => std.printf("err")
-    },
-    Result.Err(_) => std.printf("err")
-}
+let dense = linalg.matrix([[4.0, 1.0], [1.0, 3.0]])
+let matrix = sparse.from_dense(dense, 0.0)
+let rhs = linalg.vector([1.0, 2.0])
+let options = (0.001, 0.001, math.floor(100), math.ceil(2), "jacobi", 0.001, math.round(10))
+let cg = sparse.cg(matrix, rhs, options, 30).1
+std.printf("%.3f,%.3f|", linalg.element_at(cg, 0), linalg.element_at(cg, 1))
+let lu = sparse.lu_solve(matrix, rhs)
+std.printf("%.3f,%.3f|", linalg.element_at(lu, 0), linalg.element_at(lu, 1))
+let defaults = sparse.default_options(2)
+let minres = sparse.minres_operator(apply_system, rhs, defaults, 30)
+std.printf("%d,%.3f,%.3f|", minres.2, linalg.element_at(minres.1, 0), linalg.element_at(minres.1, 1))
 
-std.printf("|")
-match linalg.raw.vector([1.0, 0.0]) {
-    Result.Ok(rhs) => match sparse.raw.default_options(1) {
-        Result.Ok(options) => match sparse.raw.lsqr_operator(
-            apply_inconsistent_system, apply_inconsistent_transpose, rhs, 1, options, 30) {
-            Result.Ok(result) => match result {
-                sparse.types.IterativeResult(solution, did_converge, iterations, _, residual) =>
-                    match linalg.raw.element_at(solution, 0) {
-                        Result.Ok(first) => std.printf("%d,%d,%.3f,%.3f",
-                            did_converge, iterations, first, residual),
-                        Result.Err(_) => std.printf("err")
-                    }
-            },
-            Result.Err(error) => mathematics_error.raise(error)
-        },
-        Result.Err(_) => std.printf("err")
-    },
-    Result.Err(_) => std.printf("err")
+check_solution(matrix, rhs, defaults)
+check_solution(matrix, rhs, (0.001, 0.001, 2, 2, "jacobi", 0.001, 10))
+check_solution(matrix, rhs, (0.001, 0.001, 9223372036854775808, 2, "jacobi", 0.001, 10))
+check_solution(matrix, rhs, (0.001, 0.001, 18446744073709551615, 2, "jacobi", 0.001, 10))
+let limited = sparse.cg(matrix, rhs, (0.0, 0.0, 1, 2, "jacobi", 0.001, 10), 30)
+if limited.2 { raise("iterative finite limit converged") }
+if limited.3 != 1 { raise("iterative finite limit") }
+let stopped = limited.6
+if stopped.1 != "iteration_limit" or stopped.5 != null { raise("CG stop diagnostics") }
+
+let rectangular = sparse.lsqr_operator(apply_rectangular_system, apply_rectangular_transpose,
+    linalg.vector([1.0, 2.0, 3.0]), 2, defaults, 30)
+std.printf("%d,%.3f,%.3f|", rectangular.2, linalg.element_at(rectangular.1, 0),
+    linalg.element_at(rectangular.1, 1))
+let (solution, converged, iterations, initial, residual, report) = sparse.lsqr_operator(
+    apply_inconsistent_system, apply_inconsistent_transpose,
+    linalg.vector([1.0, 0.0]), 1, sparse.default_options(1), 30)
+if initial < residual { raise("LSQR residual increased") }
+if report.1 != "stationary" or report.3 == null { raise("LSQR normal residual") }
+let lsmr = sparse.lsmr_operator(apply_inconsistent_system, apply_inconsistent_transpose,
+    linalg.vector([1.0, 0.0]), 1, sparse.default_options(1), 30)
+if !lsmr.2 or math.abs(linalg.element_at(lsmr.1, 0)-1/2) > 1e-20 { raise("LSMR stationary point") }
+let samples = tensor.from_flat(linalg.vector([1,2,0,0,0,0,0,0,2,4,0,0]), [2,3,2])
+let dependent = sparse.from_dense(tensor.sum_axis(samples, 0), 0)
+let fit = sparse.lsmr(dependent, linalg.vector([3,6,1]), defaults, 40)
+let info = fit.6
+if !fit.2 or info.1 != "stationary" or info.4 == null or info.5 == null
+    or math.abs(fit.5-1) > 1e-25 or math.abs(linalg.element_at(fit.1,0)-3/5) > 1e-25
+    or math.abs(linalg.element_at(fit.1,1)-6/5) > 1e-25 { raise("LSMR rank-deficient minimum norm") }
+let projected = linalg.multiply(sparse.to_dense(dependent), fit.1)
+if math.abs(linalg.element_at(projected, 0)-3) > 1e-25 or linalg.element_at(projected, 2) != 0 {
+    raise("sparse projection after tensor reduction")
 }
+std.printf("%d,%d,%.3f,%.3f", converged, iterations, linalg.element_at(solution, 0), residual)

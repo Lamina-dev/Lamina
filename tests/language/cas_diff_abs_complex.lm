@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.diff(std.cas.assumptions.empty(), std.cas.parse("abs(x)"), x)

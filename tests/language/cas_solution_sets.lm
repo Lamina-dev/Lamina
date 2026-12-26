@@ -1,161 +1,339 @@
 import std
-import std.cas.raw
-import std.mathematics_error
 import std.cas.assumptions
-import std.cas.conditions
+import std.cas.equation_solving
 import condition_support
 
 sym x, a
 
-func two_roots(solution raw.SolutionSet) -> bool {
-    match solution {
-        raw.Finite(values, premises) => match values[0] {
-            raw.FiniteSolution(first, first_order, _) => match values[1] {
-                raw.FiniteSolution(second, second_order, _) =>
-                    (if values.length == 2 and premises.length == 0 and first_order == 1 and second_order == 1 { true } else { false })
-                    and std.cas.equivalent(first, second) == std.cas.Different
-                    and ((std.cas.equivalent(first, -1 as num) == std.cas.Equivalent
-                        and std.cas.equivalent(second, 1 as num) == std.cas.Equivalent)
-                        or (std.cas.equivalent(first, 1 as num) == std.cas.Equivalent
-                            and std.cas.equivalent(second, -1 as num) == std.cas.Equivalent))
-            }
-        },
-        _ => false
-    }
+func two_roots(solution set<num>) -> bool {
+    let values = std.cas.set_to_array(solution)
+    if values.length != 2 or std.cas.conditions_of(solution).length != 0 { return false }
+    let first = values[0]
+    let second = values[1]
+    if std.cas.multiplicity(solution, first) != 1 or std.cas.multiplicity(solution, second) != 1 { return false }
+    std.cas.equivalent(first, second) == std.cas.Different
+        and ((std.cas.equivalent(first, -1 as num) == std.cas.Equivalent
+            and std.cas.equivalent(second, 1 as num) == std.cas.Equivalent)
+            or (std.cas.equivalent(first, 1 as num) == std.cas.Equivalent
+                and std.cas.equivalent(second, -1 as num) == std.cas.Equivalent))
 }
 
-func repeated(solution raw.SolutionSet) -> bool {
-    match solution {
-        raw.Finite(values, premises) => match values[0] {
-            raw.FiniteSolution(value, multiplicity, _) =>
-                (if values.length == 1 and premises.length == 0 and multiplicity == 2 { true } else { false })
-                    and std.cas.equivalent(value, 1 as num) == std.cas.Equivalent
-        },
-        _ => false
-    }
+func repeated(solution set<num>) -> bool {
+    let values = std.cas.set_to_array(solution)
+    if values.length != 1 or std.cas.conditions_of(solution).length != 0 { return false }
+    if std.cas.multiplicity(solution, values[0]) != 2 { return false }
+    std.cas.equivalent(values[0], 1 as num) == std.cas.Equivalent
 }
 
-func universal(solution raw.SolutionSet) -> bool {
-    match solution {
-        raw.Universal(domain, premises) => (if premises.length == 0 { true } else { false })
-            and std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")")),
-        _ => false
-    }
+func empty(solution set<num>) -> bool {
+    if std.cas.set_to_array(solution).length != 0 or std.cas.conditions_of(solution).length != 0 { return false }
+    not std.cas.is_unevaluated(solution)
 }
 
-func empty(solution raw.SolutionSet) -> bool {
-    match solution {
-        raw.Empty(premises) => if premises.length == 0 { true } else { false },
-        _ => false
-    }
+func reduce_with(f func(num) -> num, value num) -> num { f(value) }
+let punctured_input = std.cas.parse("(x/x)*x")
+let reduced_input = reduce_with(std.cas.simplify, punctured_input)
+let loaded_input = std.cas.parse_serialized_expr(std.cas.serialize_expr(reduced_input))
+if not empty(std.cas.solve(punctured_input == 0, x))
+    or not empty(std.cas.solve(reduced_input == 0, "x"))
+    or not empty(std.cas.solve(loaded_input == 0, x)) {
+    raise("cancelled denominator admitted an excluded root")
+}
+let parameter_input = std.cas.simplify(std.cas.parse("(a/a)*x"))
+let parameter_roots = std.cas.solve(parameter_input == 0, x)
+if std.cas.set_to_array(parameter_roots).length != 1
+    or std.cas.subs(std.cas.set_to_array(parameter_roots)[0], a => 2) != 0
+    or not condition_support.contains(std.cas.conditions_of(parameter_roots), assumptions.condition(a, "Nonzero", true)) {
+    raise("parameter restriction lost while checking zero")
 }
 
+let complex_domain = assumptions.with_domain(assumptions.empty(), "x", "Complex")
+let complexes = std.cas.parse_set("number_domain(\"C\")")
 let zero num = 0
+let universal = std.cas.roots(complex_domain, zero*x, "x")
+if std.cas.conditions_of(universal).length != 0 { raise("unexpected universal premise") }
 std.printf("%d|%d|%d|%d|",
-    two_roots(std.cas.solve_set(x^2 - 1 == 0, "x")),
-    two_roots(std.cas.solve_set(x^2 - 1 == 0, x)),
-    two_roots(std.cas.roots_set(x^2 - 1, "x")),
-    two_roots(std.cas.roots_set(x^2 - 1, x)))
+    two_roots(std.cas.solve(x^2 - 1 == 0, "x")),
+    two_roots(std.cas.solve(x^2 - 1 == 0, x)),
+    two_roots(std.cas.roots(x^2 - 1, "x")),
+    two_roots(std.cas.roots(x^2 - 1, x)))
 std.printf("%d|%d|%d|%d|",
-    repeated(std.cas.solve_set((x - 1)^2 == 0, "x")),
-    repeated(std.cas.roots_set((x - 1)^2, x)),
-    universal(std.cas.roots_set(zero*x, "x")),
-    empty(std.cas.solve_set(zero*x == 1, x)))
-match raw.roots_set(zero*x - 1, "x") {
-    Result.Ok(solution) => std.printf("%d|", empty(solution)),
-    Result.Err(_) => std.printf("0|")
-}
-let old_roots = std.cas.set_to_array(std.cas.solve(x^2 == 1, "x"))
+    repeated(std.cas.solve((x - 1)^2 == 0, "x")),
+    repeated(std.cas.roots((x - 1)^2, x)),
+    std.cas.same_structure(universal, complexes),
+    empty(std.cas.solve(zero*x == 1, x)))
+std.printf("%d|", empty(std.cas.roots(zero*x - 1, "x")))
+let roots = std.cas.set_to_array(std.cas.solve(x^2 == 1, "x"))
 let expected = [-1 as num, 1 as num]
-std.printf("%d|", std.cas.set_subset(old_roots, expected)
-    and std.cas.set_subset(expected, old_roots))
-match raw.roots(zero*x, "x") {
-    Result.Ok(_) => std.printf("0"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.Inconclusive => std.printf("1"),
-        _ => std.printf("0")
+std.printf("%d", std.cas.set_subset(roots, expected) and std.cas.set_subset(expected, roots))
+
+let odd_turns = std.cas.solve(complex_domain, std.math.exp(x) == -1, x)
+let turns = std.cas.families(odd_turns)
+if std.cas.is_unevaluated(odd_turns) or std.cas.conditions_of(odd_turns).length != 0 or turns.length != 1 {
+    raise("missing complex exponential family")
+}
+let (turn, winding, guards) = turns[0]
+if winding.length != 1 or guards.length != 0
+    or not condition_support.contains(std.cas.conditions_of(turn), assumptions.condition(winding[0], "Integer", true))
+    or std.cas.equivalent(std.cas.subs(turn, winding[0] => -1), std.cas.parse("-I*pi")) != std.cas.Equivalent
+    or std.cas.equivalent(std.cas.subs(turn, winding[0] => 0), std.cas.parse("I*pi")) != std.cas.Equivalent
+    or std.cas.equivalent(std.cas.subs(turn, winding[0] => 1), std.cas.parse("3*I*pi")) != std.cas.Equivalent {
+    raise("incorrect complex exponential branches")
+}
+let complex_exponential = std.math.exp(x^2) == -1
+let unresolved = std.cas.solve(complex_domain, complex_exponential, x)
+let (variable, domain, predicate) = std.cas.set_predicate(unresolved)
+if not std.cas.is_unevaluated(unresolved) or not std.cas.same_structure(variable, x)
+    or not std.cas.same_structure(domain, complexes)
+    or not std.cas.same_structure(predicate, complex_exponential) {
+    raise("complex exponential request was not retained")
+}
+
+let guard = assumptions.condition(a, "Nonzero", true)
+let guarded = std.cas.roots(std.cas.parse("(a/a)*x-1"), x)
+let values = std.cas.set_to_array(guarded)
+if values.length != 1 or std.cas.subs(values[0], a => 2) != 1
+    or std.cas.multiplicity(std.cas.roots(std.cas.subs(std.cas.parse("(a/a)*x-1"), a => 2), x), 1 as num) != 1
+    or not condition_support.contains(std.cas.conditions_of(guarded), guard) { raise("lost guarded polynomial root") }
+let identity = std.cas.roots(complex_domain, std.cas.parse("(a/a-1)*x"), "x")
+if std.cas.same_structure(identity, complexes) or std.cas.to_text(identity) != std.cas.to_text(complexes)
+    or not condition_support.contains(std.cas.conditions_of(identity), guard) { raise("lost identity condition") }
+let impossible = std.cas.roots(std.cas.parse("a/a"), x)
+if std.cas.set_to_array(impossible).length != 0 or std.cas.is_unevaluated(impossible)
+    or not condition_support.contains(std.cas.conditions_of(impossible), guard) { raise("lost empty-set condition") }
+
+{
+    let image = equation_solving.rational_range((x^2+1)/(x^2+4), x)
+    if (1/4 as num) not in image or (1/2 as num) not in image
+        or (1 as num) in image or zero in image {
+        raise("rational image lost its attained or limiting endpoint")
+    }
+    let punctured_image = equation_solving.rational_range(reduced_input, x)
+    if zero in punctured_image or (-1 as num) not in punctured_image or (1 as num) not in punctured_image
+        or std.cas.conditions_of(punctured_image).length != 0 {
+        raise("excluded coordinate not projected into the range")
     }
 }
-
-let complex_exponential = std.cas.exponential(x) == -1
-match std.cas.solve_set(complex_exponential, x) {
-    raw.Conditional(preimage) => match preimage {
-        raw.ConditionSet(variable, domain, predicate, _) => {
-            if not std.cas.same_structure(variable, x)
-                or not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")"))
-                or not std.cas.same_structure(predicate, complex_exponential) {
-                raise("complex exponential request was not retained")
-            }
-        }
-    },
-    _ => raise("complex exponential solutions were lost")
+{
+    sym n
+    let cells = equation_solving.floor_partition(std.cas.parse("floor(2*x+1/2)-2*floor(x)"), x, n)
+    let integer = assumptions.condition(n, "Integer", true)
+    if cells.length != 3 or not condition_support.contains(std.cas.conditions_of(cells), integer) {
+        raise("lost the floor partition index")
+    }
+    let (height, span) = cells[1]
+    let shifted_span = std.cas.subs(span, n => -2)
+    if std.cas.subs(height, n => -2) != 1 or not condition_support.contains(std.cas.conditions_of(span), integer)
+        or (-7/4 as num) not in shifted_span or (-5/4 as num) in shifted_span {
+        raise("incorrect half-open cell across an integer shift")
+    }
 }
-let unresolved_projection = match raw.solve(complex_exponential, x) {
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.Inconclusive => true,
-        _ => false
-    },
-    _ => false
-}
-if not unresolved_projection { raise("complex exponential finite projection must remain Inconclusive") }
-
-let guard = conditions.Condition(a, "Nonzero", true)
-match std.cas.roots_set(std.cas.parse("(a/a)*x-1"), x) {
-    raw.Finite(values, premises) => match values[0] {
-        raw.FiniteSolution(root, order, _) => {
-            if values.length != 1 or order != 1 or not std.cas.same_structure(root, 1 as num)
-                or not condition_support.contains(premises, guard) { raise("lost guarded polynomial root") }
-        }
-    },
-    _ => raise("expected finite conditional roots")
-}
-match std.cas.roots_set(std.cas.parse("(a/a-1)*x"), "x") {
-    raw.Universal(domain, premises) => {
-        if not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")"))
-            or not condition_support.contains(premises, guard) { raise("lost identity condition") }
-    },
-    _ => raise("expected conditional identity")
-}
-match std.cas.roots_set(std.cas.parse("a/a"), x) {
-    raw.Empty(premises) => {
-        if not condition_support.contains(premises, guard) { raise("lost empty-set condition") }
-    },
-    _ => raise("expected conditional empty set")
+{
+    let guarded_coefficient = std.cas.simplify(a/a)
+    let allowed = equation_solving.parameter_values(guarded_coefficient*x^2+2*a*x+9, ">", x, a, "forall")
+    if (2 as num) not in allowed or (-2 as num) not in allowed or zero in allowed
+        or (3 as num) in allowed or (-3 as num) in allowed or std.cas.conditions_of(allowed).length != 0 {
+        raise("universal projection lost a strict boundary or parameter restriction")
+    }
+    let possible = equation_solving.parameter_values(x^2+a, "<=", x, a, "exists")
+    if zero not in possible or (-1 as num) not in possible or (1 as num) in possible {
+        raise("existential projection lost the singleton solution")
+    }
 }
 
 let reals = assumptions.with_domain(assumptions.empty(), "x", "Real")
-match std.cas.solve_set(reals, std.cas.parse("abs(x)") == x, x) {
-    raw.Interval(region, premises) => {
-        if premises.length != 0 or not std.cas.same_structure(region,
-            std.cas.parse_set("interval_union(interval(0,infinity(1),1,0))")) {
-            raise("expected the closed nonnegative half-line")
-        }
-    },
-    _ => raise("real interval solution was lost")
+let region = std.cas.solve(reals, std.math.abs(x) == x, x)
+if std.cas.conditions_of(region).length != 0 or not std.cas.same_structure(region,
+    std.cas.parse_set("interval_union(interval(0,infinity(1),1,0))")) {
+    raise("expected the closed nonnegative half-line")
 }
-match std.cas.solve_set(reals, std.cas.parse("sin(x)") == 0, "x") {
-    raw.Parametric(families) => match families[0] {
-        raw.ParametricSolution(value, parameters, premises) => {
-            if families.length != 1 or parameters.length != 1 or premises.length != 0 {
-                raise("expected a single integer family")
-            }
-            let k = parameters[0]
-            let sample = std.cas.substitute(value, k => 1)
-            if std.cas.equivalent(sample, std.cas.parse("acos(-1)")) != std.cas.Equivalent {
-                raise("incorrect sine period")
-            }
-        }
-    },
-    _ => raise("sine family was lost")
+if (0 as num) not in region or (2 as num) not in region or (-1 as num) in region {
+    raise("incorrect half-line membership")
 }
-match std.cas.solve_set(reals, std.cas.exponential(x) == a, x) {
-    raw.Finite(values, _) => match values[0] {
-        raw.FiniteSolution(value, _, premises) => {
-            if values.length != 1 or not condition_support.contains(premises, conditions.Condition(a, "Positive", true))
-                or not std.cas.same_structure(value, std.cas.parse("ln(a)")) {
-                raise("exponential inversion lost its domain")
-            }
-        }
-    },
-    _ => raise("expected a guarded logarithm")
+let periodic = std.cas.solve(reals, std.math.sin(x) == 0, "x")
+func restored(solution set<num>) -> set<num> {
+    std.cas.parse_serialized_set(std.cas.serialize_expr(solution))
+}
+if not repeated(restored(std.cas.solve((x-1)^2 == 0, x))) { raise("lost root multiplicity") }
+let saved_family = restored(periodic)
+let window = std.cas.parse_set("interval_union(interval(-pi,pi,0,1))")
+let clipped = saved_family & window
+if std.cas.set_to_array(clipped).length != 2 or (0 as num) not in clipped or std.math.pi not in clipped {
+    raise("bounded integer family lost an endpoint")
+}
+if std.cas.families(saved_family).length != 1 or std.cas.is_unevaluated(saved_family) {
+    raise("lost periodic solution family")
+}
+let families = std.cas.families(periodic)
+let (value, parameters, premises) = families[0]
+if families.length != 1 or parameters.length != 1 or premises.length != 0 {
+    raise("expected a single integer family")
+}
+let k = parameters[0]
+let sample = std.cas.subs(value, k => 1)
+if std.cas.equivalent(sample, std.cas.parse("acos(-1)")) != std.cas.Equivalent {
+    raise("incorrect sine period")
+}
+if (0 as num) not in periodic or sample not in saved_family or -sample not in periodic
+    or (sample/2) in periodic or (3*sample) not in periodic {
+    raise("integer-family membership")
+}
+let shifted = std.cas.solve(std.math.sin(2*x-1) == 0, x)
+if (1/2 as num) not in shifted or ((1+sample)/2) not in shifted {
+    raise("affine period membership")
+}
+let positive = assumptions.with_sign(assumptions.empty(), "x", "Positive")
+let negative = assumptions.with_sign(assumptions.empty(), "x", "Negative")
+let quotient = std.math.sin(2*x-3)/(2*x-3)
+let punctured = std.cas.solve(quotient == 0, x)
+let saved_punctured = restored(punctured)
+let negative_part = restored(std.cas.solve(negative, quotient == 0, x))
+if ((3+sample)/2) not in punctured or ((3-sample)/2) not in saved_punctured
+    or (3/2 as num) in saved_punctured or ((3+sample/2)/2) in punctured
+    or ((3-sample)/2) not in negative_part or ((3+sample)/2) in negative_part {
+    raise("shifted integer family ignored its index or domain")
+}
+let positive_line = std.cas.solve(positive, x == x, x)
+let negative_line = std.cas.solve(negative, x == x, x)
+if zero in positive_line or (1 as num) not in positive_line or positive_line subset negative_line
+    or positive_line == negative_line or std.cas.same_structure(positive_line, negative_line) {
+    raise("bound signs were treated as external premises")
+}
+let algebraic = assumptions.with_domain(assumptions.empty(), "x", "Algebraic")
+let algebraic_line = std.cas.solve(algebraic, x == x, x)
+let held = restored(algebraic_line)
+let (bound, base, predicate_with_guard) = std.cas.set_predicate(held)
+if not std.cas.same_structure(held, algebraic_line) or (1 as num) not in held
+    or not condition_support.contains(std.cas.conditions_of(predicate_with_guard),
+        assumptions.condition(bound, "Algebraic", true)) {
+    raise("unrepresented bound condition lost on restore")
+}
+let positive_sines = restored(std.cas.solve(positive, std.math.sin(x) == 0, x))
+let negative_sines = std.cas.solve(negative, std.math.sin(x) == 0, x)
+if zero in positive_sines or sample not in positive_sines or -sample in positive_sines
+    or std.cas.same_structure(positive_sines, negative_sines)
+    or positive_sines == negative_sines
+    or not std.cas.same_structure(positive_sines, restored(positive_sines)) {
+    raise("periodic branch restrictions")
+}
+let (formula, indices, restrictions) = std.cas.families(positive_sines)[0]
+let instantiated = std.cas.subs(formula, indices[0] => 1)
+if std.cas.subs(instantiated, x => -1) != sample or restrictions.length == 0
+    or not condition_support.contains(std.cas.conditions_of(formula),
+        assumptions.condition(indices[0], "Integer", true)) {
+    raise("family parameter scope")
+}
+let exponential = std.cas.solve(reals, std.math.exp(x) == a, x)
+let saved_points = std.cas.set_to_array(restored(exponential))
+if not condition_support.contains(std.cas.conditions_of(saved_points[0]), assumptions.condition(a, "Positive", true)) {
+    raise("lost local domain of restored point")
+}
+let logarithms = std.cas.set_to_array(exponential)
+if logarithms.length != 1 or not condition_support.contains(std.cas.conditions_of(logarithms[0]),
+    assumptions.condition(a, "Positive", true)) or std.cas.subs(logarithms[0], a => 2) != std.cas.parse("ln(2)") {
+    raise("exponential inversion lost its domain")
+}
+
+func check_order(expression num, point num, order int) {
+    let solutions = std.cas.solve(expression == 0, x)
+    let zeros = std.cas.roots(expression, x)
+    if std.cas.multiplicity(solutions, point) != order or std.cas.multiplicity(zeros, point) != order
+        or std.cas.multiplicity(restored(solutions), point) != order {
+        raise("root order changed")
+    }
+}
+check_order((x-1)^3/(x+2), 1 as num, 3)
+check_order((x-1)^3/(x^2+1), 1 as num, 3)
+check_order((x-1)^3*(x+2)^2/(x-1), -2 as num, 2)
+check_order((x-1)^3/(x-1), 1 as num, 0)
+check_order((std.math.exp(x)-1)^2, zero, 2)
+check_order((x-1)*std.math.log(x), 1 as num, 2)
+check_order(x*std.math.exp(x)+std.math.exp(-1 as num), -1 as num, 2)
+check_order((x+3)^4/(x+3)^2, -3 as num, 0)
+check_order((std.math.exp(-2*x-2)-1)^3, -1 as num, 3)
+check_order((x+2)*((x+1)*std.math.exp(x+1)+std.math.exp(-1 as num)), -2 as num, 3)
+let lambert = x*std.math.exp(x)+1/4
+let principal = std.cas.parse("lambert_w(-1/4)")
+let lower_branch = std.cas.parse("lambert_w_minus_one(-1/4)")
+let regular = std.cas.solve(lambert == 0, x)
+let saved_regular = restored(regular)
+let branches = std.cas.set_to_array(saved_regular)
+if branches.length != 2 or principal not in regular or lower_branch not in regular
+    or not std.cas.same_structure(regular, saved_regular) {
+    raise("lost real Lambert branches")
+}
+var index = 0
+loop branches.length {
+    let p = branches[index]
+    if std.cas.multiplicity(regular, p) != 1 or std.cas.multiplicity(saved_regular, p) != 1
+        or std.cas.conditions_of(p).length != 0 {
+        raise("uncertified regular Lambert root")
+    }
+    index = index + 1
+}
+let translated = (x+1)*std.math.exp(x+1)+1/4
+check_order(translated, principal-1, 1)
+check_order(translated, lower_branch-1, 1)
+check_order(lambert^2/(x-principal), lower_branch, 2)
+check_order(lambert^2/(x-principal), principal, 0)
+check_order(((2*x+1)*std.math.exp(2*x+1)+std.math.exp(-1 as num))^3, -1 as num, 6)
+if not empty(std.cas.solve(x*std.math.exp(x)+1/2 == 0, x)) {
+    raise("real Lambert roots below the branch point")
+}
+
+let cancelled = std.cas.simplify((x+2)/(x+2))*std.cas.simplify(a/a)*(x^2-4)
+let remaining = std.cas.solve(cancelled == 0, x)
+let saved_remaining = restored(std.cas.roots(cancelled, x))
+let survivors = std.cas.set_to_array(saved_remaining)
+if not std.cas.same_structure(remaining, saved_remaining) or survivors.length != 1
+    or std.cas.subs(survivors[0], a => 1) != 2
+    or std.cas.conditions_of(remaining).length != 1
+    or not condition_support.contains(std.cas.conditions_of(remaining), guard) {
+    raise("cancellation confused the excluded root with a free premise")
+}
+
+let above = assumptions.with_relation(assumptions.empty(), x > a)
+let guarded_orders = restored(std.cas.solve(above, lambert^2 == 0, x))
+if not condition_support.contains(std.cas.conditions_of(std.cas.multiplicity(guarded_orders, principal)),
+        assumptions.condition(principal > a, "Truth", true))
+    or std.cas.conditions_of(guarded_orders).length != 0 {
+    raise("restored Lambert order lost its point restriction")
+}
+let restricted = std.cas.solve(above, x == 1, x)
+let plain = std.cas.solve(x == 1, x)
+let equality = restricted == plain
+if std.cas.equivalent(restricted, plain) != std.cas.Unknown or std.cas.same_structure(restricted, plain) {
+    raise("different point restrictions were identified")
+}
+if not std.cas.subs(equality, a => 0) or std.cas.subs(equality, a => 2) {
+    raise("matching raw members hid different point restrictions")
+}
+let membership = (1 as num) in restricted
+if not std.cas.subs(membership, a => 0) or std.cas.subs(membership, a => 2) {
+    raise("membership lost its local condition")
+}
+let local = std.cas.set_to_array(restricted)
+let combined = std.cas.set_union(local, [2 as num])
+if combined.length != 2 or not std.cas.set_contains(combined, 2 as num)
+    or std.cas.conditions_of(combined).length != 0 {
+    raise("local membership guard leaked to unrelated points")
+}
+let kept = std.cas.set_intersection(combined, [1 as num])
+if kept.length != 1 or std.cas.conditions_of(kept[0]).length == 0 or std.cas.subs(kept[0], a => 0) != 1 {
+    raise("array intersection lost a point condition")
+}
+
+let below = assumptions.with_relation(assumptions.empty(), x < a)
+let upper = std.cas.solve(above, x == -2, x)
+let lower = std.cas.solve(below, x == -2, x)
+let either = upper | lower
+let point = -2 as num
+let before = point in either
+let after = point in restored(either)
+let both = point in restored(upper & lower)
+if not std.cas.subs(before, a => -3) or std.cas.subs(before, a => -2)
+    or not std.cas.subs(after, a => -1) or std.cas.subs(after, a => -2)
+    or std.cas.subs(both, a => -3) or std.cas.subs(both, a => -1)
+    or std.cas.conditions_of(either).length != 0 {
+    raise("coincident members lost their local alternatives")
 }

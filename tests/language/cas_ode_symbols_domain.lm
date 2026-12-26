@@ -1,0 +1,5 @@
+import std
+
+sym x, y
+std.cas.ordinary_differential_equations.classify_first_order(
+    domain = "not-a-domain", dependent = y, rhs = 1, independent = x)

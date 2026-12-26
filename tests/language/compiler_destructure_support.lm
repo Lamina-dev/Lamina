@@ -1,0 +1,9 @@
+func entry(key int, label text?) -> (int, text?, set<int>) {
+    print("entry", end=":")
+    return (key, label, {1, 2, 3})
+}
+
+func key(entry (int, text?, set<int>)) -> int {
+    let (value, label, members) = entry
+    if label == null { 0 } else if 2 in members { value } else { 0 }
+}

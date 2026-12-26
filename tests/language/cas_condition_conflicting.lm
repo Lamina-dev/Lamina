@@ -1,0 +1,10 @@
+import std
+import std.cas.assumptions
+
+sym x, p
+let f = std.cas.symbolic_function("f", 2)
+let fx num = f(x, p)
+let domain = std.cas.interval(0, 2, true, false)
+let denied = assumptions.scoped_condition(fx, "Continuous", false, x, domain)
+let outer = assumptions.with_condition(assumptions.empty(), denied)
+assumptions.with_condition(outer, assumptions.scoped_condition(fx, "Continuous", true, x, domain))

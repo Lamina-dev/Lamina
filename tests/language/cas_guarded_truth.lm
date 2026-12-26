@@ -1,0 +1,3 @@
+use std.cas.{simplify}
+sym a
+if simplify(a/a) == 1 { raise("took true branch") } else { raise("took false branch") }

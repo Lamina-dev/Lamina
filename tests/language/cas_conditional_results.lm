@@ -1,92 +1,14 @@
 import std
+import std.cas.algebra
 import std.cas.assumptions
 import std.cas.calculus
 import std.cas.complex_analysis
-import std.cas.conditions
-import std.cas.geometry
+import std.cas.equation_solving
 import std.cas.symbolic_matrix
-import std.cas.raw
-import std.mathematics_error
 import std.linalg
 import condition_support
 
-func context_from(premises array<conditions.Condition>) -> assumptions {
-    var domain = assumptions.empty()
-    var index = 0
-    loop premises.length {
-        domain = assumptions.with_condition(domain, premises[index])
-        index = index + 1
-    }
-    domain
-}
-
-sym x, a, z
-let f = std.cas.symbolic_function("f", 1)
-let formal = std.cas.differentiate(f(x), x)
-
-match calculus.jacobian([std.cas.parse("x/x"), f(x)], [x]) {
-    geometry.GeometryUnevaluated(value, premises) => {
-        if not condition_support.contains(premises, conditions.Condition(x, "Nonzero", true)) {
-            raise("Jacobian lost its excluded point")
-        }
-        if assumptions.query(context_from(premises), linalg.element_at(value, 0, 0) == 0,
-            "Truth") != assumptions.Proven {
-            raise("Jacobian changed the resolved component")
-        }
-        let retained = linalg.element_at(value, 1, 0)
-        if not std.cas.same_structure(retained, formal) {
-            raise("Jacobian changed the complete formal derivative")
-        }
-        if not std.cas.same_structure(std.cas.parse_serialized_expr(std.cas.serialize_expr(retained)), formal) {
-            raise("formal derivative encoding changed its binding")
-        }
-    },
-    _ => raise("expected a partially evaluated Jacobian")
-}
-
-match calculus.gradient(std.cas.parse("ln(x)"), [x]) {
-    geometry.GeometryResult(value, premises) => {
-        if premises.length == 0 { raise("logarithmic gradient lost its domain") }
-        let domain = context_from(premises)
-        if assumptions.query(domain, value[0] == 1/x, "Truth") != assumptions.Proven {
-            raise("logarithmic gradient changed its coefficient")
-        }
-    },
-    _ => raise("unresolved geometric result")
-}
-
-match symbolic_matrix.gram_schmidt([[x]], true) {
-    geometry.GeometryResult(basis, premises) => {
-        if premises.length == 0 { raise("normalized basis lost its domain") }
-        let component = basis[0][0]
-        if std.cas.evaluate_real_with(component, ["x"], [2], 30) != 1
-            or std.cas.evaluate_real_with(component, ["x"], [-2], 30) != -1 {
-            raise("normalized symbolic basis has the wrong orientation")
-        }
-    },
-    _ => raise("unresolved geometric result")
-}
-
-func check_polar(result conditions.ExpressionResult, radius num) {
-    match result {
-        conditions.Conditional(value, premises) => {
-            if not condition_support.contains(premises, conditions.Condition(radius, "Real", true)) {
-                raise("polar form lost the real radius condition")
-            }
-            if not std.cas.same_structure(value, radius) { raise("zero-angle polar form changed radius") }
-        },
-        _ => raise("expected conditional polar form")
-    }
-}
-check_polar(complex_analysis.polar_form(x, 0), x)
-
-let analytic = complex_analysis.is_analytic(1/a, z)
-if analytic.1 != assumptions.Proven { raise("constant function analyticity was not retained") }
-if not condition_support.contains(analytic.2, conditions.Condition(1/a, "Finite", true)) {
-    raise("analyticity lost its parameter premise")
-}
-
-func extend(domain assumptions, premises array<conditions.Condition>) -> assumptions {
+func extend(domain assumptions, premises array<condition>) -> assumptions {
     var result = domain
     var index = 0
     loop premises.length {
@@ -96,43 +18,95 @@ func extend(domain assumptions, premises array<conditions.Condition>) -> assumpt
     result
 }
 
-func check_derivative(result conditions.ExpressionResult, expected num, domain assumptions) {
-    var actual num = 0
-    var proof_domain = domain
-    match result {
-        conditions.Value(value) => { actual = value },
-        conditions.Conditional(value, premises) => {
-            actual = value
-            proof_domain = extend(domain, premises)
-        },
-        conditions.Unevaluated(_, _) => raise("real primitive derivative remains unevaluated")
+sym x, a, z
+let f = std.cas.symbolic_function("f", 1)
+let formal = std.cas.diff(f(x), x)
+
+{
+    let value = calculus.jacobian([std.cas.parse("x/x"), f(x)], [x])
+    if not std.cas.is_unevaluated(value) { raise("expected a partially evaluated Jacobian") }
+    let premises = std.cas.conditions_of(value)
+    if not condition_support.contains(premises, assumptions.condition(x, "Nonzero", true)) {
+        raise("Jacobian lost its excluded point")
     }
-    match std.cas.equivalence_proof(proof_domain, actual, expected) {
-        raw.Proof(verdict, premises) => {
-            if verdict != std.cas.Equivalent { raise("real primitive derivative differs from integrand") }
-            var index = 0
-            loop premises.length {
-                if assumptions.query(proof_domain, premises[index]) != assumptions.Proven {
-                    raise("derivative proof added an unresolved premise")
-                }
-                index = index + 1
-            }
-        }
+    if assumptions.query(extend(assumptions.empty(), premises), linalg.element_at(value, 0, 0) == 0,
+        "Truth") != std.cas.Equivalent {
+        raise("Jacobian changed the resolved component")
+    }
+    let retained = linalg.element_at(value, 1, 0)
+    if not std.cas.is_unevaluated(retained)
+        or not condition_support.contains(std.cas.conditions_of(retained), assumptions.condition(x, "Nonzero", true))
+        or not std.cas.same_structure(std.cas.subs(retained, x => 2), std.cas.subs(formal, x => 2)) {
+        raise("Jacobian changed the complete formal derivative")
+    }
+    if not std.cas.same_structure(std.cas.parse_serialized_expr(std.cas.serialize_expr(retained)), retained) {
+        raise("formal derivative encoding changed its binding")
     }
 }
 
-func check_real_primitive(result conditions.ExpressionResult, expected num, domain assumptions) {
-    match result {
-        conditions.Conditional(value, premises) => {
-            let extended = extend(domain, premises)
-            if assumptions.query(extended, 16-x^4, "Nonzero") != assumptions.Proven {
-                raise("I25 primitive lost its poles")
-            }
-            check_derivative(std.cas.differentiate(extended, value, "x"), expected, extended)
-            check_derivative(std.cas.differentiate(extended, value, x), expected, extended)
-        },
-        _ => raise("expected conditional I25 primitive")
+{
+    let value = calculus.gradient(std.cas.parse("ln(x)"), [x])
+    if std.cas.is_unevaluated(value) { raise("unresolved logarithmic gradient") }
+    let premises = std.cas.conditions_of(value)
+    if premises.length == 0 { raise("logarithmic gradient lost its domain") }
+    let domain = extend(assumptions.empty(), premises)
+    if assumptions.query(domain, value[0] == 1/x, "Truth") != std.cas.Equivalent {
+        raise("logarithmic gradient changed its coefficient")
     }
+}
+
+{
+    let basis = symbolic_matrix.gram_schmidt([[x]], true)
+    if std.cas.is_unevaluated(basis) { raise("unresolved normalized basis") }
+    let premises = std.cas.conditions_of(basis)
+    if premises.length == 0 { raise("normalized basis lost its domain") }
+    let component = basis[0][0]
+    if std.cas.eval_real(component, ["x"], [2], 30) != 1
+        or std.cas.eval_real(component, ["x"], [-2], 30) != -1 {
+        raise("normalized symbolic basis has the wrong orientation")
+    }
+}
+
+func check_polar(value num, radius num) {
+    if std.cas.is_unevaluated(value) { raise("expected conditional polar form") }
+    let premises = std.cas.conditions_of(value)
+    if not condition_support.contains(premises, assumptions.condition(radius, "Real", true)) {
+        raise("polar form lost the real radius condition")
+    }
+    if not condition_support.equivalent(value, radius) { raise("zero-angle polar form changed radius") }
+}
+check_polar(complex_analysis.polar_form(x, 0), x)
+
+let analytic = complex_analysis.is_analytic(1/a, z)
+if analytic != std.cas.Equivalent { raise("constant function analyticity was not retained") }
+if not condition_support.contains(std.cas.conditions_of(analytic), assumptions.condition(1/a, "Finite", true)) {
+    raise("analyticity lost its parameter premise")
+}
+
+func check_derivative(actual num, expected num, domain assumptions) {
+    if std.cas.is_unevaluated(actual) { raise("real primitive derivative remains unevaluated") }
+    let proof_domain = extend(domain, std.cas.conditions_of(actual))
+    let verdict = std.cas.equivalence_proof(proof_domain, actual, expected)
+    let premises = std.cas.conditions_of(verdict)
+    if verdict != std.cas.Equivalent { raise("real primitive derivative differs from integrand") }
+    var index = 0
+    loop premises.length {
+        if assumptions.query(proof_domain, premises[index]) != std.cas.Equivalent {
+            raise("derivative proof added an unresolved premise")
+        }
+        index = index + 1
+    }
+}
+
+func check_real_primitive(value num, expected num, domain assumptions) {
+    let premises = std.cas.conditions_of(value)
+    if std.cas.is_unevaluated(value) or premises.length == 0 { raise("expected conditional I25 primitive") }
+    let extended = extend(domain, premises)
+    if assumptions.query(extended, 16-x^4, "Nonzero") != std.cas.Equivalent {
+        raise("I25 primitive lost its poles")
+    }
+    check_derivative(std.cas.diff(extended, value, "x"), expected, extended)
+    check_derivative(std.cas.diff(extended, value, x), expected, extended)
 }
 
 let real_domain = assumptions.with_domain(assumptions.empty(), "x", "Real")
@@ -142,24 +116,139 @@ check_real_primitive(std.cas.integrate(real_domain, integrand, "x"), integrand, 
 check_real_primitive(std.cas.integrate(real_domain, integrand, x), integrand, real_domain)
 if assumptions.serialize(real_domain) != snapshot { raise("calculus changed caller assumptions") }
 
-let empty = assumptions.empty()
-match raw.differentiate(empty, std.cas.parse("abs(x)"), x) {
-    Result.Err(error) => {
-        if mathematics_error.code(error) != mathematics_error.DomainError {
-            raise("empty-context absolute derivative changed its domain error")
-        }
-    },
-    Result.Ok(_) => raise("empty context changed complex differentiation")
+{
+    let value = std.cas.integrate(real_domain, std.cas.parse("1/x+sin(x^3)"), x)
+    if not std.cas.is_unevaluated(value) { raise("expected retained primitive") }
+    let premises = std.cas.conditions_of(value)
+    if not condition_support.contains(premises,
+        assumptions.condition(x, "Nonzero", true)) {
+        raise("retained primitive lost its denominator premise")
+    }
+    if not std.cas.same_structure(value, std.cas.parse_serialized_expr(std.cas.serialize_expr(value))) {
+        raise("retained primitive changed during transport")
+    }
+    if not std.cas.is_unevaluated(value + 1) { raise("arithmetic lost the retained primitive") }
 }
-match std.cas.integrate(real_domain, std.cas.parse("1/x+sin(x^3)"), x) {
-    conditions.Unevaluated(value, premises) => {
-        if not condition_support.contains(premises,
-            conditions.Condition(x, "Nonzero", true)) {
-            raise("retained primitive lost its denominator premise")
-        }
-        if not std.cas.same_structure(value, std.cas.parse_serialized_expr(std.cas.serialize_expr(value))) {
-            raise("retained primitive changed during transport")
-        }
-    },
-    _ => raise("expected retained primitive")
+
+{
+    let fixed = std.cas.simplify(std.math.sin(a))
+    if std.cas.is_unevaluated(fixed) or std.cas.is_unevaluated(std.cas.simplify(fixed)) {
+        raise("a stable symbolic value was mistaken for a pending operation")
+    }
 }
+let ratio = std.cas.simplify(a/a)
+let shifted = ratio + 2
+sym b
+let other = std.cas.simplify(b/b)
+if (a/a === 1) == std.cas.Equivalent or std.cas.equivalent(a/a, 1) == std.cas.Equivalent
+    or std.cas.equivalence_proof(a/a, 1) == std.cas.Equivalent
+    or (ratio === other) == std.cas.Equivalent or (ratio === 1) == std.cas.Equivalent {
+    raise("different domains were reported equivalent")
+}
+if std.cas.same_structure(ratio, other) or std.cas.same_structure(ratio, 1)
+    or (ratio, 2) in {(other, 2), (1, 2)} or not ((ratio, 2) in {(other, 2), (ratio, 2)}) {
+    raise("tuple identity lost a premise")
+}
+if not std.cas.is_unevaluated(std.math.evalf(std.math.sin(a), 30))
+    or not std.cas.is_unevaluated(std.math.evalf(std.math.sin(a), 30, mode="step"))
+    or std.cas.is_unevaluated(std.cas.expand(std.cas.simplify(a+a))) {
+    raise("unevaluated state does not describe the returned operation")
+}
+let guard = assumptions.condition(a, "Nonzero", true)
+{
+    let result = algebra.factor_multivariate(ratio*(x*z + x), [x, z])
+    let (_, _, _, complete) = result
+    if not condition_support.contains(std.cas.conditions_of(complete), guard)
+        or not condition_support.contains(std.cas.conditions_of(not result.4), guard)
+        or not condition_support.contains(std.cas.conditions_of(complete == true), guard) {
+        raise("factorization flag lost its denominator premise")
+    }
+}
+{
+    let miss = std.cas.subs(0, x => ratio)
+    let saved = std.cas.parse_serialized_expr(std.cas.serialize_expr(miss))
+    let bound = std.cas.integral(x, x, 0, 1)
+    if std.cas.conditions_of(miss).length != 0
+        or std.cas.multiplicity(std.cas.solve(saved == a, a), 0 as num) != 1
+        or std.cas.conditions_of(std.cas.subs(bound, x => ratio)).length != 0
+        or std.cas.conditions_of(std.cas.subs(x, {x => z, z => ratio})).length != 0 {
+        raise("unused replacement restricted the result")
+    }
+    let hit = std.cas.subs(x, {x => ratio, z => other})
+    if not std.cas.same_structure(hit, ratio)
+        or not std.cas.same_structure(std.cas.subs(ratio, a => other), other) {
+        raise("substitution lost the inserted value's domain")
+    }
+}
+{
+    let domain = assumptions.with_domain(real_domain, "a", "Real")
+    let roots = std.cas.solve(domain, x^2 == a, x)
+    let saved = std.cas.parse_serialized_set(std.cas.serialize_expr(roots))
+    let renamed = std.cas.subs(saved, {a => b, b => ratio})
+    let empty = std.cas.subs(renamed, b => -2)
+    let repeated = std.cas.subs(renamed, "b", 0)
+    let distinct = std.cas.subs(saved, ["a"], [9 as num])
+    if std.cas.conditions_of(renamed).length != 0 or std.cas.set_to_array(empty).length != 0
+        or std.cas.set_to_array(repeated).length != 1 or (0 as num) not in repeated
+        or distinct != {-3 as num, 3 as num} or std.cas.conditions_of(std.cas.set_to_array(distinct)[0]).length != 0 {
+        raise("specializing guarded roots changed the solution set")
+    }
+    let logs = std.cas.solve(domain, std.math.exp(x) == a, x)
+    if std.cas.set_to_array(std.cas.subs(logs, a, 0)).length != 0 {
+        raise("excluded logarithmic root survived specialization")
+    }
+}
+{
+    let members = std.cas.finite_set([ratio, b])
+    let merged = std.cas.subs(members, b => 1)
+    if not std.cas.same_structure(merged, {1 as num}) {
+        raise("an unconditional set member acquired an alternative's guard")
+    }
+    let guarded = std.cas.solve(real_domain, ratio*x^2 == 0, x)
+    let specialized = std.cas.subs(guarded, a => 3)
+    if std.cas.conditions_of(specialized).length != 0 or std.cas.multiplicity(specialized, 0 as num) != 2 {
+        raise("discharging an outer premise changed a repeated root")
+    }
+    let region = equation_solving.parametric_inequality(a*x^2, ">", x, [a])
+    let cases = std.cas.branches(std.cas.subs(region, a => 0))
+    if cases.length != 1 or std.cas.conditions_of(cases[0]).length != 0
+        or std.cas.set_to_array(cases[0]).length != 0 {
+        raise("specialization lost the active empty interval case")
+    }
+}
+{
+    let periodic = std.cas.solve(real_domain, std.math.sin(x) == 0, x)
+    let (_, parameters, _) = std.cas.families(periodic)[0]
+    if not std.cas.same_structure(std.cas.subs(periodic, parameters[0] => ratio), periodic) {
+        raise("substitution replaced a bound integer parameter")
+    }
+    let complex_domain = assumptions.with_domain(assumptions.empty(), "x", "Complex")
+    let logarithms = std.cas.solve(complex_domain, std.math.exp(x) == a, x)
+    let branches = std.cas.families(logarithms)
+    if std.cas.is_unevaluated(logarithms) or branches.length != 1 {
+        raise("missing guarded complex logarithms")
+    }
+    let (_, indices, guards) = branches[0]
+    if indices.length != 1 or not condition_support.contains(guards, assumptions.condition(a, "Nonzero", true)) {
+        raise("complex exponential admitted a zero target")
+    }
+    let held = std.cas.solve(complex_domain, f(x) == a, x)
+    let specialized = std.cas.subs(held, a => x)
+    let (bound, _, predicate) = std.cas.set_predicate(specialized)
+    if not std.cas.is_unevaluated(specialized) or std.cas.same_structure(bound, x)
+        or not std.cas.same_structure(predicate, f(bound) == x) {
+        raise("substitution captured a free coordinate in a retained predicate")
+    }
+}
+if not condition_support.contains(std.cas.conditions_of(ratio), guard)
+    or not condition_support.contains(std.cas.conditions_of(shifted), guard) {
+    raise("arithmetic lost the excluded denominator")
+}
+let substituted = std.cas.simplify(std.cas.subs(shifted, a => 2))
+if substituted != 3 or std.cas.conditions_of(substituted).length != 0 {
+    raise("substitution did not discharge a valid denominator")
+}
+if assumptions.query(assumptions.empty(), guard) != std.cas.Unknown { raise("condition escaped into assumptions") }
+print(ratio)
+print(shifted)
+print(substituted)

@@ -1,0 +1,7 @@
+use std.math.{log}
+use std.cas.{eval_real, derivative, integrate}
+import std.cas.assumptions
+sym x, p
+let domain = assumptions.empty()
+let slope = eval_real(domain, derivative(log(x), x, p, "real"))
+print(integrate(domain, slope, "p", -4, -2))

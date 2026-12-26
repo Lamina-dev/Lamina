@@ -1,13 +1,8 @@
-import std
-import std.mathematics_error
+use std.cas.{parse}
 
-func invoke(f func(mathematics_error.MathError) -> int,
-            error mathematics_error.MathError) -> int {
-    f(error)
+func invoke(f func(text) -> num, input text) -> num {
+    f(input)
 }
 
-sym x
-match std.cas.raw.solve(x < 1, "x") {
-    Result.Ok(_) => 0,
-    Result.Err(error) => invoke(mathematics_error.raise, error)
-}
+invoke(parse, "(")
+raise("parse failure did not stop the request")

@@ -1,0 +1,4 @@
+import std
+
+sym q
+std.cas.limit(1/q, q, 0, "both")

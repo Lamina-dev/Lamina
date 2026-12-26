@@ -1,8 +1,6 @@
 import std
-import std.mathematics_error
 import std.cas.assumptions
 import std.cas.equation_solving
-import std.cas.conditions
 import condition_support
 
 func p(source text) -> num {
@@ -11,43 +9,22 @@ func p(source text) -> num {
 
 let x = std.cas.symbol("x")
 let base = assumptions.empty()
-{
-    let value = assumptions.query(base, x, "positive")
-    match value {
-        assumptions.Undetermined => std.printf("U|"),
-        _ => std.printf("bad|")
-    }
-}
-{
-    let derived = assumptions.with_sign(base, "x", "positive")
-{
-    let value = assumptions.query(derived, x, "positive")
-    match value {
-                assumptions.Proven => std.printf("P|"),
-                _ => std.printf("bad|")
-            }
-}
-        {
-    let value = assumptions.query(base, x, "positive")
-    match value {
-                assumptions.Undetermined => std.printf("U|"),
-                _ => std.printf("bad|")
-            }
-}
-}
+if assumptions.query(base, x, "positive") != std.cas.Unknown { raise("unconstrained x") }
+let derived = assumptions.with_sign(base, "x", "positive")
+if assumptions.query(derived, x, "positive") != std.cas.Equivalent { raise("sign assumption") }
+if assumptions.query(base, x, "positive") != std.cas.Unknown { raise("sign escaped derived context") }
+std.printf("U|P|U|")
 
 {
     let context = assumptions.with_domain(base, "x", "positive_int")
-let values = equation_solving.with_assumptions(context, p("x^2-1") == 0, "x")
+    let values = std.cas.set_to_array(std.cas.solve(context, p("x^2-1") == 0, "x"))
     std.printf("%s|", std.cas.to_text(values[0]))
 }
 
 {
-    let solutions = equation_solving.system(
-    [p("x+y-3"), p("x-y-1")], ["x", "y"]
-)
-let x_value = std.cas.table_expr(solutions[0], "x")
-let y_value = std.cas.table_expr(solutions[0], "y")
+    let solutions = equation_solving.system([p("x+y-3"), p("x-y-1")], ["x", "y"])
+    let x_value = std.cas.table_expr(solutions[0], "x")
+    let y_value = std.cas.table_expr(solutions[0], "y")
     std.printf("%s,%s|", std.cas.to_text(x_value), std.cas.to_text(y_value))
 }
 
@@ -57,135 +34,375 @@ let y_value = std.cas.table_expr(solutions[0], "y")
         std.cas.parse_set("interval_union(interval(-1,1,0,0))")))
 }
 
-sym a, y
-let nonzero = conditions.Condition(a, "Nonzero", true)
-let guarded = p("(a/a)*x-1")
-match equation_solving.inequalities_result([guarded, p("(a/a)*(x-2)/(x-2)")], [">", ">"], x) {
-    std.cas.raw.equation_solving.Intervals(cases) => match cases[0] {
-        std.cas.raw.equation_solving.IntervalCase(region, premises) => {
-            if cases.length != 1 or premises.length != 1 or not condition_support.contains(premises, nonzero)
-                or not std.cas.same_structure(region, std.cas.parse_set(
-                    "interval_union(interval(1,2,0,0),interval(2,infinity(1),0,0))")) {
-                raise("lost coefficient guard or pole in conjunction")
-            }
-        }
-    },
-    _ => raise("expected guarded conjunction")
-}
-match equation_solving.rational_inequality_result(guarded, x - 1, ">", "x") {
-    std.cas.raw.equation_solving.Intervals(cases) => match cases[0] {
-        std.cas.raw.equation_solving.IntervalCase(region, premises) => {
-            if cases.length != 1 or not condition_support.contains(premises, nonzero)
-                or not std.cas.same_structure(region, std.cas.parse_set(
-                    "interval_union(interval(infinity(-1),1,0,0),interval(1,infinity(1),0,0))")) {
-                raise("cancelled divisor must still exclude one")
-            }
-        }
-    },
-    _ => raise("expected guarded rational inequality")
-}
-match std.cas.raw.equation_solving.inequality(guarded, ">", x) {
-    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.Inconclusive {
-        raise("conditional inequality is not a domain failure")
-    },
-    _ => raise("projected away unresolved guard")
-}
-match equation_solving.inequality_result(p("sin(x)"), ">", "x") {
-    std.cas.raw.equation_solving.InequalityUnsolved => 0,
-    _ => raise("unsupported inequality is not empty")
-}
-match equation_solving.parametric_inequality(a*x^2, ">", x, [a]) {
-    std.cas.raw.equation_solving.Intervals(cases) => {
-        var index = 0
-        var positive = false
-        var zero = false
-        var negative = false
-        loop cases.length {
-            match cases[index] {
-                std.cas.raw.equation_solving.IntervalCase(region, premises) => {
-                    if condition_support.contains(premises, conditions.Condition(a, "Positive", true)) {
-                        positive = std.cas.same_structure(region, std.cas.parse_set(
-                            "interval_union(interval(infinity(-1),0,0,0),interval(0,infinity(1),0,0))"))
-                    } else {
-                        if not std.cas.same_structure(region, std.cas.parse_set("interval_union()")) {
-                            raise("nonpositive coefficient permits no strict positive values")
-                        }
-                        if condition_support.contains(premises, conditions.Condition(a, "Nonzero", false)) { zero = true }
-                        if condition_support.contains(premises, conditions.Condition(a, "Nonnegative", false)) { negative = true }
-                    }
-                }
-            }
-            index = index + 1
-        }
-        if cases.length != 3 or not positive or not zero or not negative { raise("missing parameter sign branch") }
-    },
-    _ => raise("expected parametric quadratic inequality")
+func matches_region(region set<num>, expected text) -> bool {
+    let target = std.cas.parse_set(expected)
+    std.cas.same_structure(region, region & target) and std.cas.same_structure(region, region | target)
 }
 
-match equation_solving.polynomial_system_result([x^2 == 1, x > 0], [x], "Real") {
-    std.cas.raw.equation_solving.PolynomialSystemSolutions(domain, points, premises, components) => {
-        if not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"R\")"))
-            or points.length != 1 or premises.length != 0 or components.length != 0
-            or not std.cas.same_structure(std.cas.table_expr(points[0], "x"), 1 as num) {
-            raise("real system constraint was not applied")
-        }
-    },
-    _ => raise("expected a constrained real point")
+sym a, y
+{
+    let feasible = equation_solving.parameter_values(x^2 < a and x >= a, x, a, "exists")
+    if (0 as num) in feasible or (1 as num) in feasible or (1/2 as num) not in feasible {
+        raise("moving bounds lost a strict intersection")
+    }
+    let cover = equation_solving.parameter_values(x^2 >= a or x < a, x, a, "forall")
+    if (0 as num) not in cover or (1 as num) not in cover or (1/2 as num) in cover {
+        raise("universal coverage at coincident roots")
+    }
+    let family = equation_solving.parameter_values(y*x^2+2*x+a, ">", x, a, "forall")
+    let upward = std.cas.subs(family, y => 2)
+    let linear = std.cas.subs(family, y => 0)
+    if (1/2 as num) in upward or (3/4 as num) not in upward or (3/4 as num) in linear {
+        raise("quadratic parameter projection lost a degree drop")
+    }
+    let fibers = equation_solving.inequalities([x^2-a, x-a], ["<", ">="], x, [a])
+    let selected = std.cas.branches(std.cas.subs(fibers, a => 1/4))
+    if selected.length != 1 or (1/4 as num) not in selected[0] or (1/2 as num) in selected[0] {
+        raise("moving endpoint closure")
+    }
 }
-match equation_solving.polynomial_system_result([x*y - 1], ["x", "y"], "Real") {
-    std.cas.raw.equation_solving.PolynomialSystemSolutions(_, points, premises, components) => match components[0] {
-        std.cas.raw.equation_solving.ParametricCase(guards, rows) => {
-            if points.length != 0 or premises.length != 0 or components.length != 1 or rows.length != 1 {
-                raise("expected one hyperbola component")
+{
+    sym k
+    let steps = equation_solving.floor_partition(std.math.floor(3*x)-3*std.math.floor(x), x, k)
+    let (height, cell) = steps[1]
+    let shifted = std.cas.subs(cell, k => -1)
+    if steps.length != 3 or not condition_support.equivalent(height, 1)
+        or (-2/3 as num) not in shifted or (-1/3 as num) in shifted {
+        raise("symbolic floor cell")
+    }
+    let jumps = equation_solving.floor_partition(std.math.floor(x/2)+std.math.floor(-x/2), x, k)
+    let (at, points) = jumps[0]
+    let (between, gaps) = jumps[1]
+    let point = std.cas.subs(points, k => 2)
+    let gap = std.cas.subs(gaps, k => 2)
+    if jumps.length != 2 or not condition_support.equivalent(at, 0) or not condition_support.equivalent(between, -1)
+        or (4 as num) not in point or (5 as num) in point
+        or (4 as num) in gap or (5 as num) not in gap or (6 as num) in gap {
+        raise("decreasing floor lost a singleton or period")
+    }
+}
+let nonzero = assumptions.condition(a, "Nonzero", true)
+let guarded = p("(a/a)*x-1")
+{
+    let region = equation_solving.inequalities([guarded, p("(a/a)*(x-2)/(x-2)")], [">", ">"], x)
+    let premises = std.cas.conditions_of(region)
+    if std.cas.branches(region).length != 1 or premises.length != 1
+        or not condition_support.contains(premises, nonzero)
+        or not matches_region(region, "interval_union(interval(1,2,0,0),interval(2,infinity(1),0,0))") {
+        raise("lost coefficient guard or pole in conjunction")
+    }
+}
+{
+    let region = equation_solving.rational_inequality(guarded, x - 1, ">", "x")
+    if std.cas.branches(region).length != 1
+        or not condition_support.contains(std.cas.conditions_of(region), nonzero)
+        or not matches_region(region, "interval_union(interval(infinity(-1),1,0,0),interval(1,infinity(1),0,0))") {
+        raise("cancelled divisor must still exclude one")
+    }
+}
+let restricted = equation_solving.inequality(guarded, ">", x)
+if not condition_support.contains(std.cas.conditions_of(restricted), nonzero) { raise("projected away unresolved guard") }
+if not std.cas.is_unevaluated(equation_solving.inequality(p("sin(x)"), ">", "x")) {
+    raise("unsupported inequality is not empty")
+}
+{
+    let solution = equation_solving.parametric_inequality(a*x^2, ">", x, [a])
+    let cases = std.cas.branches(solution)
+    let saved = std.cas.parse_serialized_set(std.cas.serialize_expr(solution))
+    if std.cas.branches(saved).length != cases.length or std.cas.is_unevaluated(saved) {
+        raise("lost parameter branches after serialization")
+    }
+    var index = 0
+    var positive = false
+    var zero = false
+    var negative = false
+    loop cases.length {
+        let region = cases[index]
+        let premises = std.cas.conditions_of(region)
+        if condition_support.contains(premises, assumptions.condition(a, "Positive", true)) {
+            positive = matches_region(region, "interval_union(interval(infinity(-1),0,0,0),interval(0,infinity(1),0,0))")
+        } else {
+            if not matches_region(region, "interval_union()") {
+                raise("nonpositive coefficient permits no strict positive values")
             }
-            let u = std.cas.table_expr(rows[0], "x")
-            let v = std.cas.table_expr(rows[0], "y")
-            let parameter = if std.cas.same_structure(u, x) { x } else { y }
-            if not std.cas.same_structure(u, x) and not std.cas.same_structure(v, y) { raise("free coordinate lost") }
-            if not condition_support.contains(guards, conditions.Condition(parameter, "Nonzero", true))
-                or std.cas.equivalent(std.cas.substitute(u*v, parameter => 2), 1 as num) != std.cas.Equivalent {
-                raise("incorrect hyperbola parametrization")
-            }
+            if condition_support.contains(premises, assumptions.condition(a, "Nonzero", false)) { zero = true }
+            if condition_support.contains(premises, assumptions.condition(a, "Nonnegative", false)) { negative = true }
         }
-    },
-    _ => raise("missing hyperbola")
+        index = index + 1
+    }
+    if cases.length != 3 or not positive or not zero or not negative { raise("missing parameter sign branch") }
 }
-match equation_solving.polynomial_system_result([a*x + 1], [x], "Complex") {
-    std.cas.raw.equation_solving.PolynomialSystemSolutions(_, points, premises, _) => {
-        if points.length != 1 or not condition_support.contains(premises, nonzero) {
-            raise("missing global polynomial system guard")
+
+{
+    let solution = std.cas.solve([x^2 == 1, x > 0], [x], "Real")
+    let points = std.cas.set_to_array(solution)
+    let premises = std.cas.conditions_of(solution)
+    if points.length != 1 or premises.length != 0 or std.cas.families(solution).length != 0
+        or not std.cas.same_structure(std.linalg.element_at(points[0], 0), 1 as num)
+        or std.linalg.vector([-1]) in solution or std.linalg.vector([1]) not in solution {
+        raise("real system constraint was not applied")
+    }
+}
+{
+    let solution = std.cas.solve([x*y - 1], ["x", "y"], "Real")
+    let saved = std.cas.parse_serialized_vector_set(std.cas.serialize_expr(solution))
+    let (coordinates, domain, predicate, coefficients) = std.cas.set_predicate(saved)
+    let components = std.cas.families(saved)
+    let (row, free, guards) = components[0]
+    if std.cas.conditions_of(saved).length != 0 or components.length != 1 or free.length != 1
+        or not std.cas.same_structure(saved, solution) or std.cas.is_unevaluated(saved)
+        or not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"R\")"))
+        or std.linalg.vector([2, 1/2]) not in saved or std.linalg.vector([2, 1]) in saved {
+        raise("expected one hyperbola component")
+    }
+    let u = std.linalg.element_at(row, 0)
+    let v = std.linalg.element_at(row, 1)
+    let first = condition_support.contains(guards, assumptions.condition(x, "Nonzero", true))
+    let parameter = if first { x } else { y }
+    let coordinate = if first { u } else { v }
+    if not std.cas.same_structure(free[0], parameter)
+        or not std.cas.same_structure(std.cas.subs(coordinate, parameter => 2), 2 as num) {
+        raise("free coordinate lost")
+    }
+    if not condition_support.contains(guards, assumptions.condition(parameter, "Nonzero", true))
+        or std.cas.equivalent(std.cas.subs(u*v, parameter => 2), 1 as num) != std.cas.Equivalent {
+        raise("incorrect hyperbola parametrization")
+    }
+}
+{
+    let solution = std.cas.solve([a*x + 1], [x], "Complex")
+    let points = std.cas.set_to_array(solution)
+    let premises = std.cas.conditions_of(solution)
+    if points.length != 1 or not condition_support.contains(premises, nonzero) {
+        raise("missing global polynomial system guard")
+    }
+}
+{
+    let points = equation_solving.polynomial_system([x*(x-1)/(x-a)], [x])
+    if points.length != 2 or std.cas.conditions_of(points).length != 0 {
+        raise("a pole of one root restricted the entire solution set")
+    }
+    var index = 0
+    var zero = false
+    var one = false
+    loop points.length {
+        let root = std.cas.table_expr(points[index], "x")
+        let guards = std.cas.conditions_of(points[index])
+        if guards.length != 1 { raise("expected one pole restriction per root") }
+        if condition_support.contains(guards, assumptions.condition(0-a, "Nonzero", true)) {
+            zero = condition_support.equivalent(root, 0)
+        } else if condition_support.contains(guards, assumptions.condition(1-a, "Nonzero", true)) {
+            one = condition_support.equivalent(root, 1)
         }
-    },
-    _ => raise("expected guarded linear system")
+        index = index + 1
+    }
+    if not zero or not one { raise("missing root or incorrect denominator restriction") }
 }
-match equation_solving.parametric_piecewise([a*x + 1], [x], [a]) {
-    std.cas.raw.equation_solving.ParametricPiecewise(cases) => {
-        var index = 0
-        var impossible = false
-        var solved = false
-        loop cases.length {
-            match cases[index] {
-                std.cas.raw.equation_solving.ParametricCase(guards, rows) => {
-                    if guards.length == 0 { raise("parameter case must have a guard") }
-                    if rows.length == 0 {
-                        impossible = true
-                    } else {
-                        let root = std.cas.table_expr(rows[0], "x")
-                        solved = std.cas.equivalent(std.cas.substitute(root, a => 2), p("-1/2")) == std.cas.Equivalent
-                    }
-                }
-            }
-            index = index + 1
+{
+    let guarded = equation_solving.system([x^2-1, x>a], [x])
+    if guarded.length != 2 or std.cas.conditions_of(guarded).length != 0
+        or std.cas.conditions_of(guarded[0]).length != 1 or std.cas.conditions_of(guarded[1]).length != 1 {
+        raise("conditional points are finite")
+    }
+}
+{
+    let polynomial = a*x + 1
+    let cases = equation_solving.parametric_piecewise([polynomial], [x], [a])
+    if std.cas.is_unevaluated(cases) or cases.length != 2 { raise("expected both linear parameter cases") }
+    var index = 0
+    var impossible = false
+    var solved = false
+    loop cases.length {
+        let (guards, solutions) = cases[index]
+        let rows = std.cas.set_to_array(solutions)
+        if guards.length != 1 { raise("expected a single coefficient guard") }
+        if condition_support.contains(guards, assumptions.condition(a, "Nonzero", false)) {
+            impossible = rows.length == 0
+                and std.cas.equivalent(std.cas.subs(polynomial, a => 0), 1 as num) == std.cas.Equivalent
+        } else if condition_support.contains(guards, nonzero) and rows.length == 1 {
+            let root = std.linalg.element_at(rows[0], 0)
+            solved = condition_support.equivalent(std.cas.subs(polynomial, x => root), 0 as num)
+                and std.cas.equivalent(std.cas.subs(root, a => 2), p("-1/2")) == std.cas.Equivalent
         }
-        if not impossible or not solved { raise("lost degenerate or regular linear case") }
-    },
-    _ => raise("expected both parameter cases")
+        index = index + 1
+    }
+    if not impossible or not solved { raise("lost degenerate or regular linear case") }
 }
-let selected = equation_solving.parametric_system(assumptions.with_sign(base, "a", "Nonzero"),
-    [a*x + 1], ["x"], ["a"])
-if selected.length != 1 or std.cas.equivalent(std.cas.substitute(std.cas.table_expr(selected[0], "x"),
+{
+    let rows = std.cas.set_to_array(equation_solving.parametric_system(base, [a*x + 1], [x], [a]))
+    if rows.length != 1 or not condition_support.contains(
+        std.cas.conditions_of(std.linalg.element_at(rows[0], 0)), nonzero) {
+        raise("undecided parameter selection lost its guarded row")
+    }
+    let excluded = assumptions.with_condition(base, assumptions.condition(a, "Nonzero", false))
+    let empty = equation_solving.parametric_system(excluded, [a*x + 1], [x], [a])
+    if std.cas.is_unevaluated(empty) or std.cas.set_to_array(empty).length != 0 { raise("excluded parameter case was not empty") }
+}
+let selected = std.cas.set_to_array(equation_solving.parametric_system(assumptions.with_sign(base, "a", "Nonzero"),
+    [a*x + 1], ["x"], ["a"]))
+if selected.length != 1 or std.cas.equivalent(std.cas.subs(std.linalg.element_at(selected[0], 0),
     a => 2), p("-1/2")) != std.cas.Equivalent { raise("nonzero parameter case was not selected") }
-match equation_solving.parametric_piecewise([x^4 + x + a], [x], [a]) {
-    std.cas.raw.equation_solving.ParametricUnsolved => 0,
-    _ => raise("unsupported parametric quartic is not an empty solution")
+{
+    let quartic = x^4 + x + a
+    let cases = equation_solving.parametric_piecewise([quartic], [x], [a])
+    if not std.cas.is_unevaluated(cases) or cases.length != 1 {
+        raise("unsupported parametric quartic is not an empty solution")
+    }
+    let (guards, held) = cases[0]
+    let saved = std.cas.parse_serialized_vector_set(std.cas.serialize_expr(held))
+    let (variables, domain, predicate, parameters) = std.cas.set_predicate(saved)
+    if not std.cas.is_unevaluated(held) or std.cas.is_unevaluated(guards)
+        or not std.cas.is_unevaluated(saved) or not std.cas.same_structure(saved, held)
+        or variables.length != 1 or not std.cas.same_structure(variables[0], x)
+        or parameters.length != 1 or not std.cas.same_structure(parameters[0], a)
+        or not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"C\")"))
+        or not std.cas.same_structure(predicate, quartic == 0)
+        or std.linalg.vector([1]) not in std.cas.subs(saved, a => -2) {
+        raise("parametric predicate lost on extraction")
+    }
+}
+{
+    let residual = std.cas.solve([std.math.sin(x) == a, y > 0], [y, x], "Real")
+    let saved = std.cas.parse_serialized_vector_set(std.cas.serialize_expr(residual))
+    let (variables, domain, predicate, parameters) = std.cas.set_predicate(saved)
+    if not std.cas.is_unevaluated(saved) or not std.cas.same_structure(saved, residual)
+        or variables.length != 2 or not std.cas.same_structure(variables[0], y)
+        or not std.cas.same_structure(variables[1], x) or parameters.length != 0
+        or not std.cas.same_structure(domain, std.cas.parse_set("number_domain(\"R\")")) {
+        raise("real system lost a coordinate or domain")
+    }
+    if not std.cas.subs(predicate, ["x", "y", "a"], [0, 1, 0])
+        or std.cas.subs(predicate, ["x", "y", "a"], [0, -1, 0]) {
+        raise("real system lost a residual constraint")
+    }
+    let renamed = std.cas.subs(saved, a => x)
+    let (bound, _, body, _) = std.cas.set_predicate(renamed)
+    if std.cas.same_structure(bound[1], x) { raise("specialization did not rename the bound coordinate") }
+    if not std.cas.subs(body, {bound[1] => 0, x => 0, y => 1})
+        or std.cas.subs(body, {bound[1] => 0, x => 1, y => 1}) {
+        raise("specializing the residual captured a coefficient")
+    }
+    let restricted = std.cas.subs(saved, a => 0)
+    let candidates = {std.linalg.vector([1, 0]), std.linalg.vector([-1, 0])}
+    let accepted = restricted & candidates
+    let member num = std.linalg.vector([1, a]) in restricted
+    let equal num = accepted == {std.linalg.vector([1, 0])}
+    if not equal or not std.cas.subs(member, a => 0) { raise("vector set relation was not preserved") }
+    if std.cas.set_to_array(accepted).length != 1 or std.linalg.vector([1, 0]) not in accepted
+        or std.linalg.vector([-1, 0]) in accepted or std.cas.is_unevaluated(accepted) {
+        raise("finite intersection did not evaluate the residual system")
+    }
+    let empty = std.cas.solve([x == 0, y^2 + 1 == 0], [x, y], "Real")
+    if std.cas.is_unevaluated(empty) or std.cas.set_to_array(empty).length != 0 {
+        raise("proved empty real system is not a residual")
+    }
+}
+{
+    let repeated = std.cas.solve([(x-2)^3 == 0], [x], "Real")
+    let saved = std.cas.parse_serialized_vector_set(std.cas.serialize_expr(repeated))
+    let root = std.linalg.vector([2])
+    if std.cas.multiplicity(saved & {root}, root) != 3 { raise("system lost root order") }
+}
+{
+    sym z
+    let plane = std.cas.solve([x + 2*y + 3*z == 1], [x, y, z], "Integer")
+    let saved = std.cas.parse_serialized_vector_set(std.cas.serialize_expr(plane))
+    let (row, free, guards) = std.cas.families(saved)[0]
+    if free.length != 2 or std.cas.is_unevaluated(saved) or std.linalg.vector([0, -1, 1]) not in saved
+        or std.linalg.vector([0, 1/2, 0]) in saved or std.linalg.vector([0, 1, 0]) in saved {
+        raise("integer system lost a generator or its domain")
+    }
+    let point = std.cas.subs(row, {free[0] => 2, free[1] => -1})
+    if point not in saved { raise("integer family did not generate a solution") }
+}
+
+{
+    let root = std.cas.set_to_array(std.cas.solve((a/a)*x == 1, x))[0]
+    let system = std.cas.solve([y == root], ["y"], "Real")
+    let points = std.cas.set_to_array(system)
+    if points.length != 1 or std.cas.families(system).length != 0
+        or not condition_support.contains(std.cas.conditions_of(system), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(points), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(points[0]), nonzero)
+        or not condition_support.contains(std.cas.conditions_of(std.linalg.element_at(points[0], 0)), nonzero) {
+        raise("system projection dropped a coefficient premise")
+    }
+    let rows = equation_solving.system([y == root], [y])
+    if rows.length != 1 or not condition_support.contains(
+        std.cas.conditions_of(std.cas.table_expr(rows[0], "y")), nonzero) {
+        raise("finite system lost a guarded coordinate")
+    }
+    let removed = std.cas.solve([a == root-1], [a], "Real")
+    if std.cas.set_to_array(removed).length != 0 or std.cas.families(removed).length != 0 {
+        raise("system retained an excluded point")
+    }
+    let region = equation_solving.inequality(a-root+1, ">=", a)
+    if std.cas.conditions_of(region).length != 0 or not std.cas.same_structure(region,
+        std.cas.parse_set("interval_union(interval(0,infinity(1),0,0))")) {
+        raise("inequality did not open the excluded endpoint")
+    }
+    let middle = equation_solving.inequalities([a+root, a-2], [">=", "<"], "a")
+    if (0 as num) in middle or (-1 as num) not in middle or (1 as num) not in middle
+        or (2 as num) in middle { raise("conjunction filled an interior pole") }
+    let rational = equation_solving.rational_inequality(a, root, ">=", "a")
+    if (0 as num) in rational or (2 as num) not in rational or (-1 as num) in rational {
+        raise("rational inequality ignored the denominator's premise")
+    }
+    let branches = std.cas.branches(equation_solving.parametric_inequality(root*x*a^2, ">=", a, [x]))
+    var index = 0
+    var full = 0
+    var empty = 0
+    loop branches.length {
+        let branch = branches[index]
+        if matches_region(branch, "interval_union(interval(infinity(-1),0,0,0),interval(0,infinity(1),0,0))") {
+            full = full + 1
+        } else if matches_region(branch, "interval_union()") {
+            empty = empty + 1
+        }
+        index = index + 1
+    }
+    if full != 2 or empty != 1 { raise("parameter branches did not exclude the hole") }
+}
+{
+    let guard = std.cas.simplify((x-y)/(x-y))
+    let discrete = std.cas.solve([x^2 == guard, y == 1], [x, y], "Real")
+    let points = std.cas.set_to_array(discrete)
+    if points.length != 1 or std.cas.families(discrete).length != 0
+        or std.linalg.element_at(points[0], 0) != -1 or std.linalg.element_at(points[0], 1) != 1 {
+        raise("joint coordinate restriction was not applied at each point")
+    }
+    let line = std.cas.solve([guard*(x+y) == 0], [x, y], "Real")
+    let components = std.cas.families(line)
+    let (row, free, guards) = components[0]
+    let u = std.linalg.element_at(row, 0)
+    let v = std.linalg.element_at(row, 1)
+    let first = assumptions.condition(2*x, "Nonzero", true)
+    let hole = if condition_support.contains(guards, first) { first } else { assumptions.condition(-2*y, "Nonzero", true) }
+    let left = std.cas.subs(u, ["x", "y"], [1 as num, 1 as num])
+    let right = std.cas.subs(v, ["x", "y"], [1 as num, 1 as num])
+    if components.length != 1 or free.length != 1 or std.linalg.vector([0, 0]) in line
+        or not condition_support.contains(guards, hole)
+        or not condition_support.contains(std.cas.conditions_of(v), hole)
+        or left + right != 0 or left*right != -1 {
+        raise("free coordinate restriction was not rebound on the component")
+    }
+}
+{
+    let punctured = std.cas.simplify(x/x)*a*x
+    let cases = equation_solving.parametric_piecewise([punctured], [x], [a])
+    var index = 0
+    var free = false
+    var excluded = false
+    loop cases.length {
+        let (guards, solutions) = cases[index]
+        if condition_support.contains(guards, nonzero) {
+            if std.cas.set_to_array(solutions).length != 0 { raise("nonzero coefficient admitted an excluded zero") }
+            excluded = true
+        } else if condition_support.contains(guards, assumptions.condition(a, "Nonzero", false)) {
+            free = std.cas.families(solutions).length == 1 and condition_support.contains(guards,
+                assumptions.condition(x, "Nonzero", true))
+        }
+        index = index + 1
+    }
+    if not excluded or not free { raise("a hole was lost on a parametric branch") }
 }

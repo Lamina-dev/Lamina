@@ -1,10 +1,9 @@
 import std
 import std.cas.geometry
 import std.cas.calculus
-import std.cas.ordinary_differential_equations
+import std.cas.ordinary_differential_equations as ode
 import std.cas.symbolic_matrix
 import std.cas.assumptions
-import std.cas.conditions
 import condition_support
 
 func same(value num, expected text) -> bool {
@@ -12,53 +11,37 @@ func same(value num, expected text) -> bool {
 }
 
 func near(value num, expected frac) -> bool {
-    let delta = std.cas.evaluate_real(value, 30) - expected
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000000"), 30)
+    let delta = std.cas.eval_real(value, 30) - expected
+    let tolerance = std.cas.eval_real(std.cas.parse("1/1000000000000"), 30)
     if delta >= -tolerance and delta <= tolerance { true } else { false }
 }
 
-func implicit_value(solution ordinary_differential_equations.ODESolution) -> num {
-    match solution {
-        ordinary_differential_equations.ImplicitSolution(value, parameter, premises, _) => {
-            if not condition_support.contains(premises, conditions.Condition(parameter, "Finite", true)) {
-                raise("missing integration parameter condition")
-            }
-            value
-        },
-        _ => raise("expected implicit solution")
+func implicit_value(value num, dependent num) -> num {
+    let curves = ode.curves(value, dependent)
+    let (relation, parameters, premises, vertical) = curves[0]
+    if curves.length != 1 or parameters.length != 1 or vertical
+        or not condition_support.contains(premises, assumptions.condition(parameters[0], "Finite", true))
+        or not std.cas.same_structure(relation, value == parameters[0]) {
+        raise("missing integration parameter condition")
     }
+    value
 }
 
-func linear_value(solution ordinary_differential_equations.ODESolution, order int) -> num {
-    match solution {
-        ordinary_differential_equations.LinearSolution(basis, particular, parameters, premises) => {
-            var value = particular
-            var index = 0
-            loop order {
-                if not condition_support.contains(premises, conditions.Condition(parameters[index], "Finite", true)) {
-                    raise("missing integration parameter condition")
-                }
-                value = value + parameters[index] * basis[index]
-                index = index + 1
-            }
-            value
-        },
-        _ => raise("expected linear solution")
+func linear_value(solution num, order int) -> num {
+    let (basis, particular, parameters) = ode.linear_parts(solution)
+    if parameters.length != order or basis.length != order { raise("wrong linear family dimension") }
+    let premises = std.cas.conditions_of(solution)
+    var value = particular
+    var index = 0
+    loop order {
+        if not condition_support.contains(premises, assumptions.condition(parameters[index], "Finite", true)) {
+            raise("missing integration parameter condition")
+        }
+        value = value + parameters[index] * basis[index]
+        index = index + 1
     }
-}
-
-func classification(value ordinary_differential_equations.ODEClassification) -> text {
-    match value {
-        ordinary_differential_equations.ODEClassification(name, _, _) => name
-    }
-}
-
-func same(result geometry.GeometryResult<num>, expected text) -> bool {
-    same(condition_support.unconditional(result), expected)
-}
-
-func components(result geometry.GeometryResult<array<num>>) -> array<num> {
-    condition_support.unconditional(result)
+    if not condition_support.equivalent(solution, value) { raise("incorrect linear family") }
+    solution
 }
 
 sym x, y, z
@@ -68,86 +51,83 @@ let two = std.cas.parse("2")
 let three = std.cas.parse("3")
 
 # 可分离方程的解采用隐式第一积分形式，此例为 y-x。
-std.printf("%d|", same(
-    implicit_value(ordinary_differential_equations.solve_separable(one, "x", "y")), "y-x"))
-std.printf("%d|", same(
-    implicit_value(ordinary_differential_equations.solve_separable(one, x, y)), "y-x"))
-std.printf("%d|", same(linear_value(ordinary_differential_equations.solve_first_order_linear(
-    zero, one, "x", "y"), 1), "C+x"))
-std.printf("%d|", same(linear_value(ordinary_differential_equations.solve_first_order_linear(
-    zero, one, x, y), 1), "C+x"))
-std.printf("%d|", std.cas.equivalent(
-    linear_value(ordinary_differential_equations.solve_second_order_linear(
+std.printf("%d|", condition_support.equivalent(
+    implicit_value(ode.solve_separable(one, "x", "y"), y), y-x))
+std.printf("%d|", condition_support.equivalent(
+    implicit_value(ode.solve_separable(one, x, y), y), y-x))
+std.printf("%d|", condition_support.equivalent(linear_value(ode.solve_first_order_linear(
+    zero, one, "x", "y"), 1), std.cas.parse("C+x")))
+std.printf("%d|", condition_support.equivalent(linear_value(ode.solve_first_order_linear(
+    zero, one, x, y), 1), std.cas.parse("C+x")))
+std.printf("%d|", condition_support.equivalent(
+    linear_value(ode.solve_second_order_linear(
         std.int_to_frac(1), std.int_to_frac(0), std.int_to_frac(0),
-        zero, "x", "y"), 2), std.cas.parse("C1 + C2*x")) == std.cas.Equivalent)
-std.printf("%d|", std.cas.equivalent(
-    linear_value(ordinary_differential_equations.solve_second_order_linear(
+        zero, "x", "y"), 2), std.cas.parse("C1 + C2*x")))
+std.printf("%d|", condition_support.equivalent(
+    linear_value(ode.solve_second_order_linear(
         std.int_to_frac(1), std.int_to_frac(0), std.int_to_frac(0),
-        zero, x, y), 2), std.cas.parse("C1 + C2*x")) == std.cas.Equivalent)
-std.printf("%s|", classification(ordinary_differential_equations.classify_first_order(
-    std.cas.parse("x*y"), "x", "y")))
-std.printf("%s|", classification(ordinary_differential_equations.classify_first_order(
-    std.cas.parse("x*y"), x, y)))
-std.printf("%s|", classification(ordinary_differential_equations.classify_higher_order(
-    [one, zero, one], zero, "x", "y")))
-std.printf("%s|", classification(ordinary_differential_equations.classify_higher_order(
-    [one, zero, one], zero, x, y)))
+        zero, x, y), 2), std.cas.parse("C1 + C2*x")))
+std.printf("%s|", ode.classify_first_order(
+    std.cas.parse("x*y"), "x", "y").1)
+std.printf("%s|", ode.classify_first_order(
+    std.cas.parse("x*y"), x, y).1)
+std.printf("%s|", ode.classify_higher_order(
+    [one, zero, one], zero, "x", "y").1)
+std.printf("%s|", ode.classify_higher_order(
+    [one, zero, one], zero, x, y).1)
 
 {
     let context = assumptions.with_domain(assumptions.empty(), "x", "Real")
-    match ordinary_differential_equations.linear_initial_value(
-        context, [one, zero, one], zero, x, zero, [one, zero]) {
-        ordinary_differential_equations.LinearSolution(basis, value, parameters, premises) => {
-            if basis.length != 0 or parameters.length != 0 { raise("oscillator IVP") }
-            var index = 0
-            loop premises.length {
-                if assumptions.query(context, premises[index]) != assumptions.Proven { raise("oscillator domain") }
-                index = index + 1
-            }
-            let d1 = std.cas.differentiate(value, x)
-            let d2 = std.cas.differentiate(d1, x)
-            let d3 = std.cas.differentiate(d2, x)
-            let d4 = std.cas.differentiate(d3, x)
-            let d5 = std.cas.differentiate(d4, x)
-            let d6 = std.cas.differentiate(d5, x)
-            std.printf("%d|",
-                near(std.cas.substitute(value, x => zero), 1.0)
-                and near(std.cas.substitute(d1, x => zero), 0.0)
-                and near(std.cas.substitute(d2, x => zero), -1.0)
-                and near(std.cas.substitute(d3, x => zero), 0.0)
-                and near(std.cas.substitute(d4, x => zero), 1.0)
-                and near(std.cas.substitute(d5, x => zero), 0.0)
-                and near(std.cas.substitute(d6, x => zero), -1.0)
-                and same(d2 + value, "0"))
-        },
-        _ => raise("expected an oscillator solution")
+    let value = ode.linear_initial_value(context, [one, zero, one], zero, x, zero, [one, zero])
+    let (basis, particular, parameters) = ode.linear_parts(value)
+    let premises = std.cas.conditions_of(value)
+    if basis.length != 0 or parameters.length != 0 { raise("oscillator IVP") }
+    var index = 0
+    loop premises.length {
+        if assumptions.query(context, premises[index]) != std.cas.Equivalent { raise("oscillator domain") }
+        index = index + 1
     }
+    let d1 = std.cas.diff(value, x)
+    let d2 = std.cas.diff(d1, x)
+    let d3 = std.cas.diff(d2, x)
+    let d4 = std.cas.diff(d3, x)
+    let d5 = std.cas.diff(d4, x)
+    let d6 = std.cas.diff(d5, x)
+    std.printf("%d|",
+        near(std.cas.subs(value, x => zero), 1.0)
+        and near(std.cas.subs(d1, x => zero), 0.0)
+        and near(std.cas.subs(d2, x => zero), -1.0)
+        and near(std.cas.subs(d3, x => zero), 0.0)
+        and near(std.cas.subs(d4, x => zero), 1.0)
+        and near(std.cas.subs(d5, x => zero), 0.0)
+        and near(std.cas.subs(d6, x => zero), -1.0)
+        and same(d2 + value, "0"))
 }
 
 {
     let values = condition_support.unconditional(calculus.gradient(std.cas.parse("x^2 + y^2"), ["x", "y"]))
     std.printf("%d|%d|", same(values[0], "2*x"), same(values[1], "2*y"))
 }
-std.printf("%d|", same(geometry.divergence([x, y, z], ["x", "y", "z"]), "3"))
+std.printf("%d|", same(condition_support.unconditional(geometry.divergence([x, y, z], ["x", "y", "z"])), "3"))
 {
     let values = condition_support.unconditional(geometry.curl([y, z, x], ["x", "y", "z"]))
     std.printf("%d|%d|%d|", same(values[0], "-1"), same(values[1], "-1"), same(values[2], "-1"))
 }
-std.printf("%d|", same(calculus.laplacian(std.cas.parse("x^2 + y^2"), ["x", "y"]), "4"))
-std.printf("%d|", same(geometry.vector_dot([one, two, three], [three, two, one]), "10"))
+std.printf("%d|", same(condition_support.unconditional(calculus.laplacian(std.cas.parse("x^2 + y^2"), ["x", "y"])), "4"))
+std.printf("%d|", same(condition_support.unconditional(geometry.dot([one, two, three], [three, two, one])), "10"))
 {
-    let values = components(geometry.vector_cross([one, zero, zero], [zero, one, zero]))
+    let values = condition_support.unconditional(geometry.cross([one, zero, zero], [zero, one, zero]))
     std.printf("%d|%d|%d|", same(values[0], "0"), same(values[1], "0"), same(values[2], "1"))
 }
 {
-    let values = components(geometry.line_plane_intersection(
+    let values = condition_support.unconditional(geometry.line_plane_intersection(
         geometry.line_from_two_points([zero, zero, zero], [zero, zero, one]),
         geometry.plane_from_three_points([zero, zero, two], [one, zero, two], [zero, one, two])))
     std.printf("%d|%d|%d|", same(values[0], "0"), same(values[1], "0"), same(values[2], "2"))
 }
 {
     let metric = symbolic_matrix.from_rows([[two, zero], [zero, one]])
-    let inverse = symbolic_matrix.inverse(metric)
+    let inverse = symbolic_matrix.inv(metric)
     let e11 = symbolic_matrix.from_rows([[one, zero], [zero, zero]])
     let e22 = symbolic_matrix.from_rows([[zero, zero], [zero, one]])
     let e12 = symbolic_matrix.from_rows([[zero, one], [zero, zero]])
@@ -158,21 +138,16 @@ std.printf("%d|", same(geometry.vector_dot([one, two, three], [three, two, one])
         and same(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e12)), "0")
         and same(symbolic_matrix.trace(symbolic_matrix.multiply(inverse, e21)), "0"))
 }
-std.printf("%d|", same(match calculus.arc_length_x(zero, zero, one) {
-    conditions.Value(value) => value,
-    _ => raise("expected unconditional straight-line arc length")
-}, "1"))
-std.printf("%.4f|", std.approximate(match geometry.vector_angle([one, zero], [zero, one]) {
-    geometry.GeometryResult(value, _) => value,
-    _ => raise("angle unresolved")
-}, 15))
-std.printf("%d|", same(geometry.point_plane_distance(
+std.printf("%d|", same(condition_support.unconditional(calculus.arc_length_x(zero, zero, one)), "1"))
+let angle = condition_support.unconditional(geometry.vector_angle([one, zero], [zero, one]))
+std.printf("%.4f|", std.math.evalf(angle, 15, mode="step"))
+std.printf("%d|", same(condition_support.unconditional(geometry.point_plane_distance(
     [zero, zero, two], geometry.plane_from_three_points(
-        [zero, zero, zero], [one, zero, zero], [zero, one, zero])), "2"))
+        [zero, zero, zero], [one, zero, zero], [zero, one, zero]))), "2"))
 {
-    let values = components(geometry.surface_normal(
+    let values = condition_support.unconditional(geometry.surface_normal(
         std.cas.parse("x^2 + y^2 + z^2 - 1"), [x, y, z], [one, zero, zero]))
     std.printf("%d,%d,%d|", near(values[0], 1.0), near(values[1], 0.0), near(values[2], 0.0))
 }
-std.printf("%d", same(geometry.directional_derivative(
-    std.cas.parse("x^2 + y^2"), [x, y], [one, zero], 1), "2*x"))
+std.printf("%d", same(condition_support.unconditional(geometry.directional_derivative(
+    std.cas.parse("x^2 + y^2"), [x, y], [one, zero], 1)), "2*x"))

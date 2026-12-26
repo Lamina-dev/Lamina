@@ -1,0 +1,29 @@
+import std
+use std.math.{evalf}
+
+func mark(label text, value text) -> text {
+    print(label, end="")
+    value
+}
+
+func join(first text, second text) -> (text, text) {
+    (first, second)
+}
+
+print("开始 %s {answer}")
+print()
+print(true, null, 18446744073709551617, 1/3)
+let half = evalf(1/2, 35)
+let saved = std.cas.parse_serialized_expr(std.cas.serialize_expr(half))
+print(1, evalf(1, 6), (0.5, half), saved)
+if not std.cas.same_structure(half, saved) or std.cas.same_structure(saved, 0.5)
+    or std.cas.same_structure(saved, evalf(1/2, 6)) {
+    raise("printing or restoring changed the stored precision")
+}
+std.io.print((["a\n", "x\"y", "a\\b"], false), null)
+print(mark("A", "left"), mark("B", "right"), end=mark("C", "!"), sep=mark("D", " / "))
+print("done")
+let (x, y) = join(second=mark("2", "two"), first=mark("1", "one"))
+print(x, y, sep=", ")
+let result = print("no newline", end="")
+print("|", result, sep="")

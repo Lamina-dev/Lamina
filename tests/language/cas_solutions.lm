@@ -1,8 +1,8 @@
 import std
 import std.cas
-import std.mathematics_error
 import std.cas.assumptions
-import std.cas.equation_solving
+import std.cas.algebra
+import condition_support
 
 sym x
 
@@ -22,37 +22,27 @@ func show_exact(label text, count int, values set<num>, expected array<num>) {
 
 func show_complex_pair(label text, values set<num>) {
     let items = std.cas.set_to_array(values)
-    let imaginary = [std.cas.simplify(std.cas.imaginary_part(items[0])),
-        std.cas.simplify(std.cas.imaginary_part(items[1]))]
+    let imaginary = [std.cas.simplify(std.math.im(items[0])),
+        std.cas.simplify(std.math.im(items[1]))]
     let negative = std.cas.set_contains(imaginary, -1 as num)
     let positive = std.cas.set_contains(imaginary, 1 as num)
     let complete = std.cas.set_subset(items, [items[0], items[1]])
         and std.cas.set_subset(imaginary, [-1 as num, 1 as num])
-        and std.cas.equivalent(std.cas.real_part(items[0]), 0 as num) == std.cas.Equivalent
-        and std.cas.equivalent(std.cas.real_part(items[1]), 0 as num) == std.cas.Equivalent
+        and std.cas.equivalent(std.math.re(items[0]), 0 as num) == std.cas.Equivalent
+        and std.cas.equivalent(std.math.re(items[1]), 0 as num) == std.cas.Equivalent
     std.printf("%s%d|%d|complete=%d\n", label, negative, positive,
         negative and positive and complete)
 }
 
-func show_error(label text, result Result<set<num>, mathematics_error.MathError>) {
-    match result {
-        Result.Ok(_) => std.printf("%sunexpected\n", label),
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.InvalidArgument => std.printf("%s!InvalidArgument\n", label),
-            _ => std.printf("%sunexpected error\n", label)
-        }
-    }
-}
-
 func show_quadratic(label text, values set<num>, expected array<num>) {
     let items = std.cas.set_to_array(values)
-    let first = std.cas.evaluate_real(items[0], 30)
-    let second = std.cas.evaluate_real(items[1], 30)
+    let first = std.cas.eval_real(items[0], 30)
+    let second = std.cas.eval_real(items[1], 30)
     let first_residual = first*first + 2.0*first - 6.0
     let second_residual = second*second + 2.0*second - 6.0
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/1000000000"), 30)
-    let expected_first = std.cas.evaluate_real(expected[0], 30)
-    let expected_second = std.cas.evaluate_real(expected[1], 30)
+    let tolerance = std.cas.eval_real(std.cas.parse("1/1000000000"), 30)
+    let expected_first = std.cas.eval_real(expected[0], 30)
+    let expected_second = std.cas.eval_real(expected[1], 30)
     let direct_first = first - expected_first
     let direct_second = second - expected_second
     let swapped_first = first - expected_second
@@ -72,6 +62,7 @@ func show_quadratic(label text, values set<num>, expected array<num>) {
     std.printf("%sresiduals=%d|complete=%d\n", label, residuals, complete)
 }
 
+let complexes = assumptions.with_domain(assumptions.empty(), "x", "Complex")
 let unit_roots = [std.cas.parse("-1"), std.cas.parse("1")]
 show_exact("solve-x2m1:", 2, std.cas.solve(x^2 == 1, "x"), unit_roots)
 show_exact("roots-x2m1:", 2, std.cas.roots(x^2 - 1, "x"), unit_roots)
@@ -83,7 +74,6 @@ show_quadratic("solve-q:", std.cas.solve(x^2 + 2*x - 6 == 0, "x"),
     quadratic_roots)
 show_quadratic("roots-q:", std.cas.roots(x^2 + 2*x - 6, "x"),
     quadratic_roots)
-show_error("solve-neq:", std.cas.raw.solve(x^2 + 1 < 3, "x"))
 let quintic_roots = [
     std.cas.parse("algebraic_root(x, 0, x^5-x-1)"),
     std.cas.parse("algebraic_root(x, 1, x^5-x-1)"),
@@ -91,29 +81,29 @@ let quintic_roots = [
     std.cas.parse("algebraic_root(x, 3, x^5-x-1)"),
     std.cas.parse("algebraic_root(x, 4, x^5-x-1)")
 ]
-show_exact("solve-deg5:", 5, std.cas.solve(x^5 - x - 1 == 0, "x"), quintic_roots)
-show_complex_pair("solve-complex:", std.cas.solve(x^2 + 1 == 0, "x"))
+show_exact("solve-deg5:", 5, std.cas.solve(complexes, x^5 - x - 1 == 0, "x"), quintic_roots)
+show_complex_pair("solve-complex:", std.cas.solve(complexes, x^2 + 1 == 0, "x"))
 # roots 采用集合语义，重根 1 对应唯一的精确值。
 show_exact("roots-repeated:", 1, std.cas.roots((x - 1)^2, "x"),
     [std.cas.parse("1")])
 
-match std.cas.raw.roots(std.cas.parse("(a/a)*x-1"), x) {
-    Result.Err(error) => {
-        if mathematics_error.code(error) != mathematics_error.Inconclusive { raise("unexpected projection error") }
-    },
-    _ => raise("coefficient condition was dropped by finite projection")
+{
+    sym a
+    let roots = std.cas.roots(std.cas.parse("(a/a)*x-1"), x)
+    let values = std.cas.set_to_array(roots)
+    if values.length != 1 or not condition_support.contains(std.cas.conditions_of(roots),
+        assumptions.condition(a, "Nonzero", true)) { raise("coefficient condition was dropped") }
 }
 
 {
     let context = assumptions.with_domain(assumptions.empty(), "x", "Real")
-    let items = equation_solving.with_assumptions(context,
-        x + std.cas.exponential(x) == 0, "x")
-    let root = std.cas.evaluate_real(items[0], 30)
+    let items = std.cas.set_to_array(std.cas.solve(context, x + std.math.exp(x) == 0, "x"))
+    let root = std.cas.eval_real(items[0], 30)
     let residual = root
-        + std.cas.evaluate_real(std.cas.exponential(items[0]), 30)
-    let expected = std.cas.evaluate_real(
+        + std.cas.eval_real(std.math.exp(items[0]), 30)
+    let expected = std.cas.eval_real(
         std.cas.parse("-0.5671432904097838"), 30)
-    let tolerance = std.cas.evaluate_real(std.cas.parse("1/10000000000"), 30)
+    let tolerance = std.cas.eval_real(std.cas.parse("1/10000000000"), 30)
     let value_delta = root - expected
     let value_matches = if value_delta >= -tolerance
         and value_delta <= tolerance { true } else { false }
@@ -129,35 +119,96 @@ match std.cas.raw.roots(std.cas.parse("(a/a)*x-1"), x) {
 {
     let base = assumptions.empty()
     let real_context = assumptions.with_domain(base, "x", "Real")
-    let real_roots = equation_solving.with_assumptions(real_context, x^2 + 1 == 0, "x")
+    let default_real = std.cas.solve(x^2 + 1 == 0, x)
+    if std.cas.is_unevaluated(default_real) or std.cas.set_to_array(default_real).length != 0 {
+        raise("default real solution is not the empty set")
+    }
+    let real_roots = std.cas.set_to_array(std.cas.solve(real_context, x^2 + 1 == 0, "x"))
     if real_roots.length != 0 { raise("nonreal roots in real domain") }
     let positive_context = assumptions.with_sign(base, "x", "Positive")
-    let positive_roots = equation_solving.with_assumptions(positive_context, x^2 - 1 == 0, "x")
+    let positive_roots = std.cas.set_to_array(std.cas.solve(positive_context, x^2 - 1 == 0, "x"))
     if positive_roots.length != 1 { raise("incorrect positive root count") }
     if std.cas.equivalent(positive_roots[0], 1 as num) != std.cas.Equivalent {
         raise("incorrect positive root")
     }
-    let real_exponential = equation_solving.with_assumptions(real_context,
-        std.cas.exponential(x) == -1, "x")
+    let real_exponential = std.cas.set_to_array(std.cas.solve(real_context, std.math.exp(x) == -1, "x"))
     if real_exponential.length != 0 { raise("real exponential has negative value") }
     sym a
     let restricted = assumptions.with_relation(real_context, x > a)
-    let unresolved = match std.cas.raw.equation_solving.with_assumptions(restricted, x == 1, "x") {
-        Result.Err(error) => match mathematics_error.code(error) {
-            mathematics_error.Inconclusive => true,
-            _ => false
-        },
-        _ => false
+    let restricted_roots = std.cas.solve(restricted, x == 1, x)
+    let rows = std.cas.set_to_array(restricted_roots)
+    if rows.length != 1 or not condition_support.contains(std.cas.conditions_of(rows[0]),
+        assumptions.condition((1 as num) > a, "Truth", true))
+        or not std.cas.same_structure(std.cas.subs(rows[0], a => 0), 1 as num) {
+        raise("lost conditional real root")
     }
-    if not unresolved { raise("unresolved restriction must remain Inconclusive") }
-    match std.cas.solve_set(restricted, x == 1, x) {
-        std.cas.raw.Finite(rows, _) => match rows[0] {
-            std.cas.raw.FiniteSolution(root, order, premises) => {
-                if rows.length != 1 or order != 1 or premises.length == 0
-                    or not std.cas.same_structure(root, 1 as num) { raise("lost conditional real root") }
-            }
-        },
-        _ => raise("expected a restricted finite root")
+    let accepted = assumptions.with_relation(real_context, std.cas.subs(x > a, a => 0))
+    let rejected = assumptions.with_relation(real_context, std.cas.subs(x > a, a => 2))
+    if std.cas.multiplicity(std.cas.solve(accepted, x == 1, x), 1 as num) != 1
+        or std.cas.multiplicity(std.cas.solve(rejected, x == 1, x), 1 as num) != 0 {
+        raise("conditional root multiplicity disagrees with the specialized guard")
     }
-    0
+    let integers = assumptions.with_domain(base, "x", "Integer")
+    let all_integers = std.cas.solve(integers, x == x, "x")
+    if std.cas.conditions_of(all_integers).length != 0 or (2 as num) not in all_integers
+        or std.cas.parse("1/2") in all_integers { raise("identity dropped the integer domain") }
+}
+
+{
+    sym z
+    let punctured = std.cas.simplify(x/x)
+    let empty = std.cas.solve(punctured*x == 0, x)
+    let restored = std.cas.parse_serialized_set(std.cas.serialize_expr(empty))
+    if std.cas.set_to_array(restored).length != 0 or std.cas.conditions_of(restored).length != 0
+        or (0 as num) in restored { raise("simplification filled a hole at zero") }
+    let real = assumptions.with_domain(assumptions.empty(), "x", "Real")
+    let roots = std.cas.roots(real, punctured*x*(x-2)^2, "x")
+    let values = std.cas.set_to_array(roots)
+    if values.length != 1 or std.cas.conditions_of(values[0]).length != 0
+        or (2 as num) not in roots or std.cas.multiplicity(roots, 2 as num) != 2 {
+        raise("domain filtering changed the surviving root")
+    }
+    let cancelled = algebra.cancel((x^2-1)/(x-1))
+    if std.cas.set_to_array(std.cas.solve(cancelled == 2, "x")).length != 0 {
+        raise("cancelled divisor admitted its zero")
+    }
+    let free = std.cas.solve(std.cas.simplify(z/z)*punctured*x == 2, "x")
+    let premises = std.cas.conditions_of(free)
+    if premises.length != 1 or not condition_support.contains(premises,
+        assumptions.condition(z, "Nonzero", true)) { raise("free and bound conditions were confused") }
+    let rebound = std.cas.set_to_array(free)[0]
+    if std.cas.set_to_array(std.cas.solve(z == rebound-2, z)).length != 0 {
+        raise("a transported condition was not rebound")
+    }
+    let identity = std.cas.solve(punctured == 1, x)
+    if std.cas.conditions_of(identity).length != 0 or (0 as num) in identity
+        or (-2 as num) not in identity or (1 as num) not in identity {
+        raise("punctured identity has the wrong domain")
+    }
+}
+
+{
+    let positive = assumptions.with_sign(assumptions.empty(), "x", "Positive")
+    let sine = std.math.sin(x)
+    let (_, indices, _) = std.cas.families(std.cas.solve(sine == 0, x))[0]
+    let outer = indices[0]
+    let zero = std.cas.set_to_array(std.cas.solve((outer/outer)*x == 0, x))[0]
+    let family = std.cas.solve(positive, sine == zero, x)
+    let saved = std.cas.parse_serialized_set(std.cas.serialize_expr(family))
+    let (value, parameters, guards) = std.cas.families(saved)[0]
+    if parameters.length != 1 or guards.length == 0 { raise("missing periodic branch restriction") }
+    let local = std.cas.subs(parameters[0], outer => 2)
+    if std.cas.same_structure(local, 2 as num) or not condition_support.contains(
+        std.cas.conditions_of(value), assumptions.condition(local, "Integer", true)) {
+        raise("a periodic parameter captured an outer premise")
+    }
+    let sample = std.cas.subs(value, local => 1)
+    if std.cas.conditions_of(sample).length != 1 or not condition_support.contains(
+        std.cas.conditions_of(sample), assumptions.condition(outer, "Nonzero", true)) {
+        raise("a periodic sample has the wrong free variables")
+    }
+    let point = std.cas.subs(std.cas.subs(sample, x => -1), outer => 2)
+    if std.cas.equivalent(point, std.math.pi) != std.cas.Equivalent {
+        raise("a bound variable escaped into a periodic sample")
+    }
 }

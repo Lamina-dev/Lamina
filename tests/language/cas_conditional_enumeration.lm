@@ -1,0 +1,6 @@
+import std
+import std.cas.assumptions
+
+sym x
+let context = assumptions.with_domain(assumptions.empty(), "x", "Complex")
+std.cas.set_to_array(std.cas.solve(context, std.math.exp(x) == -1, x))

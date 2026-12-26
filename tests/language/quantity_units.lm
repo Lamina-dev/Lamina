@@ -1,70 +1,21 @@
-import std.mathematics_error
 import std
+import std.units
+use std.math.{evalf}
 
-match std.units.raw.quantity(1.0, "km") {
-    Result.Ok(kilometre) => match std.units.raw.convert(kilometre, "m") {
-        Result.Ok(metres) => {
-            match std.units.raw.value(metres) {
-                Result.Ok(value) => std.printf("%.1f|%d|", std.approximate(value, 15), if kilometre == metres { true } else { false }),
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match std.units.raw.quantity(500.0, "m") {
-                Result.Ok(extra) => match std.units.raw.add(kilometre, extra) {
-                    Result.Ok(total) => match std.units.raw.value(total) {
-                        Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match std.units.raw.quantity(2.0, "s") {
-                Result.Ok(seconds) => {
-                    match std.units.raw.divide(kilometre, seconds) {
-                        Result.Ok(speed) => {
-                            match std.units.raw.value(speed) {
-                                Result.Ok(value) => std.printf("%.1f %s|%.1f|", std.approximate(value, 15),
-                                    std.units.unit_text(speed), std.approximate(std.units.strip(speed), 15)),
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            }
-                            match std.units.raw.multiply(speed, seconds) {
-                                Result.Ok(distance) => match std.units.raw.value(distance) {
-                                    Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                                },
-                                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                            }
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    }
-                    match std.units.raw.divide(kilometre, metres) {
-                        Result.Ok(ratio) => match std.units.raw.is_dimensionless(ratio) {
-                            Result.Ok(flag) => std.printf("%d|%.1f|", flag, std.approximate(std.units.strip(ratio), 15)),
-                            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    }
-                    match std.units.raw.power(seconds, 2) {
-                        Result.Ok(area_time) => match std.units.raw.value(area_time) {
-                            Result.Ok(value) => std.printf("%.1f %s|", std.approximate(value, 15),
-                                std.units.unit_text(area_time)),
-                            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                        },
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    }
-                    match std.units.raw.add(kilometre, seconds) {
-                        Result.Ok(_) => std.printf("ok"),
-                        Result.Err(_) => std.printf("err")
-                    }
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
-match std.units.raw.quantity(1.0, "not_a_unit") {
-    Result.Ok(_) => std.printf("|ok"),
-    Result.Err(_) => std.printf("|invalid")
-}
+let kilometre = units.quantity(1.0, "km")
+let metres = units.convert(kilometre, "m")
+std.printf("%.1f|%d|", evalf(units.value(metres), 15, mode="step"),
+    if kilometre == metres { true } else { false })
+let extra = units.quantity(500.0, "m")
+let total = units.add(kilometre, extra)
+std.printf("%.1f|", evalf(units.value(total), 15, mode="step"))
+let seconds = units.quantity(2.0, "s")
+let speed = units.divide(kilometre, seconds)
+std.printf("%.1f %s|%.1f|", evalf(units.value(speed), 15, mode="step"),
+    units.unit_text(speed), evalf(units.strip(speed), 15, mode="step"))
+let distance = units.multiply(speed, seconds)
+std.printf("%.1f|", evalf(units.value(distance), 15, mode="step"))
+let ratio = units.divide(kilometre, metres)
+std.printf("%d|%.1f|", units.is_dimensionless(ratio), evalf(units.strip(ratio), 15, mode="step"))
+let area_time = units.pow(seconds, 2)
+std.printf("%.1f %s", evalf(units.value(area_time), 15, mode="step"), units.unit_text(area_time))

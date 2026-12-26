@@ -1,0 +1,8 @@
+import std
+import std.cas.assumptions
+
+sym x, p
+let f = std.cas.symbolic_function("f", 2)
+let fx num = f(x, p)
+assumptions.with_condition(assumptions.empty(),
+    assumptions.scoped_condition(fx, "Even", true, x, std.cas.interval(0, 2, true, false)))

@@ -1,79 +1,59 @@
-import std.mathematics_error
 import std
 import std.linalg
 import std.stats
 import std.random
+use std.math.{evalf, isfinite}
 
-func valid_real(result Result<num, mathematics_error.MathError>) -> bool {
-    match result {
-        Result.Ok(value) => if value == value { true } else { false },
-        Result.Err(_) => false
-    }
-}
-
-func valid_matrix(result Result<matrix<num>, mathematics_error.MathError>) -> bool {
-    match result {
-        Result.Ok(value) => if linalg.row_count(value) > 0 { true } else { false },
-        Result.Err(_) => false
-    }
+func constant_matrix(value matrix<num>, expected num) -> bool {
+    if linalg.row_count(value) == 2 and linalg.column_count(value) == 2
+        and linalg.element_at(value, 0, 0) == expected and linalg.element_at(value, 0, 1) == expected
+        and linalg.element_at(value, 1, 0) == expected and linalg.element_at(value, 1, 1) == expected {
+        true
+    } else { false }
 }
 
-match stats.raw.factorial(5) {
-    Result.Ok(value) => std.printf("%.0f|", std.approximate(value, 15)),
-    Result.Err(_) => std.printf("err|")
+std.printf("%.0f|", evalf(stats.factorial(5), 15, mode="step"))
+std.printf("%.0f|", evalf(stats.comb(10, 3), 15, mode="step"))
+std.printf("%.0f|", evalf(stats.perm(5, 2), 15, mode="step"))
+let value = linalg.matrix([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+let means = stats.column_mean(value)
+let mean_ok = if linalg.vector_size(means) == 2 and linalg.element_at(means, 0) == 3
+    and linalg.element_at(means, 1) == 4 { true } else { false }
+std.printf("%d,%d,%d,%d,%d|", mean_ok,
+    constant_matrix(stats.cov(value), 4), constant_matrix(stats.cov_population(value), 8/3),
+    constant_matrix(stats.corr(value), 1), constant_matrix(stats.corr_population(value), 1))
+
+let left = stats.normal_quantile(1/10^40, 0, 1, 15, 1000)
+let right = stats.normal_quantile(1-1/10^40, 0, 1, 15, 1000)
+if right != -left or right < 13.310921371425 or right > 13.310921371426 {
+    raise("normal tail quantiles")
 }
-match stats.raw.combinations(10, 3) {
-    Result.Ok(value) => std.printf("%.0f|", std.approximate(value, 15)),
-    Result.Err(_) => std.printf("err|")
+let upper = stats.normal_quantile(1-1e-40, 0, 1, 100, 1000)
+let lower = stats.normal_quantile(1e-40, 0, 1, 100, 1000)
+if upper != 13.31092137142517089002950095670122497774634001460023213993556985279169638685268914025172033050140032
+    or lower != -upper {
+    raise("high precision normal tails")
 }
-match stats.raw.permutations(5, 2) {
-    Result.Ok(value) => std.printf("%.0f|", std.approximate(value, 15)),
-    Result.Err(_) => std.printf("err|")
+let centered = stats.normal_quantile(1/2+1/10^120, 0, 1, 100, 1000)
+if centered != 2.506628274631000502415765284811045253006986740609938316629923576342293654607841974946595838378057266e-120 {
+    raise("normal quantile near the median")
 }
 
-match linalg.raw.matrix([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]) {
-    Result.Ok(value) => {
-        let mean_ok = match stats.raw.column_mean(value) {
-            Result.Ok(means) => if linalg.vector_size(means) == 2 { true } else { false },
-            Result.Err(_) => false
-        }
-        std.printf("%d,%d,%d,%d,%d|", mean_ok,
-            valid_matrix(stats.raw.covariance_matrix_sample(value)),
-            valid_matrix(stats.raw.covariance_matrix_population(value)),
-            valid_matrix(stats.raw.correlation_matrix_sample(value)),
-            valid_matrix(stats.raw.correlation_matrix_population(value)))
-    },
-    Result.Err(_) => std.printf("0,0,0,0,0|")
-}
-
-match random.raw.create(42) {
-    Result.Ok(rng) => {
-        let distribution_ok =
-            valid_real(random.raw.gamma(rng, 2.0, 1.0)) and
-            valid_real(random.raw.beta(rng, 2.0, 3.0)) and
-            valid_real(random.raw.chi_squared(rng, 2.0)) and
-            valid_real(random.raw.fisher_f(rng, 2.0, 3.0)) and
-            valid_real(random.raw.student_t(rng, 4.0))
-        let count_ok = match random.raw.poisson(rng, 2.0) {
-            Result.Ok(value) => if value >= 0 { true } else { false },
-            Result.Err(_) => false
-        }
-        let binomial_ok = match random.raw.binomial(rng, 10, 0.5) {
-            Result.Ok(value) => if value >= 0 and value <= 10 { true } else { false },
-            Result.Err(_) => false
-        }
-        let jump_ok = match random.raw.long_jump(rng) {
-            Result.Ok(_) => true,
-            Result.Err(_) => false
-        }
-        let shuffle_ok = match linalg.raw.vector([1.0, 2.0, 3.0]) {
-            Result.Ok(values) => match random.raw.shuffle(rng, values) {
-                Result.Ok(shuffled) => if linalg.vector_size(shuffled) == 3 { true } else { false },
-                Result.Err(_) => false
-            },
-            Result.Err(_) => false
-        }
-        std.printf("%d,%d,%d,%d,%d", distribution_ok, count_ok, binomial_ok, jump_ok, shuffle_ok)
-    },
-    Result.Err(_) => std.printf("0,0,0,0,0")
-}
+let rng = random.create(42)
+let distribution_ok = isfinite(random.gamma(rng, 2.0, 1.0)) and
+    isfinite(random.beta(rng, 2.0, 3.0)) and isfinite(random.chi_squared(rng, 2.0)) and
+    isfinite(random.fisher_f(rng, 2.0, 3.0)) and isfinite(random.student_t(rng, 4.0))
+let count = random.poisson(rng, 2.0)
+let count_ok = if count >= 0 { true } else { false }
+let binomial = random.binomial(rng, 10, 0.5)
+let binomial_ok = if binomial >= 0 and binomial <= 10 { true } else { false }
+let jumped = random.long_jump(rng)
+let jumped_value = random.uniform(jumped, 0.0, 1.0)
+let jump_ok = if jumped_value >= 0 and jumped_value < 1 { true } else { false }
+let shuffled = random.shuffle(rng, linalg.vector([1.0, 2.0, 3.0]))
+let u = linalg.element_at(shuffled, 0)
+let v = linalg.element_at(shuffled, 1)
+let w = linalg.element_at(shuffled, 2)
+let shuffle_ok = if linalg.vector_size(shuffled) == 3 and u+v+w == 6
+    and u*v*w == 6 and u*v+u*w+v*w == 11 { true } else { false }
+std.printf("%d,%d,%d,%d,%d", distribution_ok, count_ok, binomial_ok, jump_ok, shuffle_ok)

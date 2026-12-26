@@ -1,0 +1,4 @@
+import std
+
+sym x
+std.cas.symbolic_matrix.rank(std.cas.symbolic_matrix.from_rows([[x]]))

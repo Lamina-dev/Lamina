@@ -1,0 +1,4 @@
+import std
+
+std.cas.ordinary_differential_equations.solve_separable(
+    domain = "not-a-domain", dependent = "y", independent = "x", rhs = 1)

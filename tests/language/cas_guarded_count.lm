@@ -1,0 +1,3 @@
+use std.cas.{simplify}
+sym p
+loop simplify(p/p) { raise("entered loop") }

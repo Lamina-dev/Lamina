@@ -1,0 +1,4 @@
+use std.cas.{simplify}
+sym x
+let entries = [7, 9]
+print(entries[simplify(x/x)])

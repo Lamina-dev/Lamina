@@ -1,14 +1,49 @@
 import std
-import std.cas.raw
-import std.mathematics_error
 
 sym x
 
 let expression = x^2 + 2*x + 1
 let encoded = std.cas.serialize_expr(expression)
 let restored = std.cas.parse_serialized_expr(encoded)
+{
+    # x^3 - 3*x + 2 = (x+2)*(x-1)^2
+    let polynomial = std.cas.parse("x^3 - 3*x + 2")
+    let roots = std.cas.solve(polynomial == 0, x)
+    let saved = std.cas.parse_serialized_set(std.cas.serialize_expr(roots))
+    if std.cas.is_unevaluated(saved) or std.cas.conditions_of(saved).length != 0
+        or saved != {-2 as num, 1 as num} or std.cas.multiplicity(saved, -2 as num) != 1
+        or std.cas.multiplicity(saved, 1 as num) != 2 {
+        raise("restored polynomial roots lost a value or multiplicity")
+    }
+    let points = std.cas.set_to_array(saved)
+    var index = 0
+    loop points.length {
+        let residual = std.cas.subs(polynomial, x => points[index])
+        if std.cas.conditions_of(residual).length != 0 or std.cas.simplify(residual) != 0 {
+            raise("restored root does not satisfy the original polynomial")
+        }
+        index = index + 1
+    }
+}
 let symbol_pi = std.cas.parse_serialized_expr(std.cas.serialize_expr(std.cas.symbol("pi")))
-let constant_pi = std.cas.pi()
+let constant_pi = std.math.pi
+if not std.cas.same_structure(std.cas.parse("pi"), constant_pi)
+    or not std.cas.same_structure(std.cas.parse("e"), std.math.e)
+    or not std.cas.same_structure(std.cas.parse("phi"), std.math.phi)
+    or not std.cas.same_structure(std.cas.parse("I"), I)
+    or not std.cas.same_structure(std.cas.parse("i"), std.cas.symbol("i"))
+    or not std.cas.same_structure(std.cas.parse(std.cas.to_text(symbol_pi)), symbol_pi)
+    or std.cas.same_structure(symbol_pi, constant_pi) {
+    raise("math constants and explicit symbols must be distinct")
+}
+let angle = std.cas.parse_serialized_expr(std.cas.serialize_expr(std.cas.parse("pi/6")))
+if std.math.sin(angle) != 1/2 or std.cas.parse("sin(pi/6)") != 1/2
+    or not std.cas.same_structure(std.cas.parse("log(2)"), std.math.log(2))
+    or not std.cas.same_structure(std.cas.parse("log(x,2)"), std.math.log(x, 2))
+    or not std.cas.same_structure(std.cas.parse("log2(x)"), std.math.log2(x))
+    or not std.cas.same_structure(std.cas.parse("log(2,-2)"), std.math.log(2, -2)) {
+    raise("math text and source expressions disagree")
+}
 let set_value = std.cas.finite_set([x, 1 as num, 2 as num])
 let interval_value = std.cas.interval(0 as num, 1 as num, true, false)
 let unusual = std.cas.symbol("a\tb")
@@ -25,21 +60,6 @@ std.printf("%d|%d|%d|%d|%d|%d|",
 
 let binary_name = std.cas.serialize_expr(std.cas.symbol("a\0b"))
 let binary_symbol = std.cas.parse_serialized_expr(binary_name)
-std.printf("%d|%d|",
+std.printf("%d|%d",
     std.cas.serialize_expr(binary_symbol) == binary_name,
     std.cas.serialize_expr(binary_symbol) != std.cas.serialize_expr(std.cas.symbol("a")))
-
-match raw.parse_serialized_expr("LMCAS_EXPR/2") {
-    Result.Ok(_) => std.printf("0|"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.ParseError => std.printf("1|"),
-        _ => std.printf("0|")
-    }
-}
-match raw.parse_serialized_expr("LMCAS_EXPR/1\0") {
-    Result.Ok(_) => std.printf("0"),
-    Result.Err(error) => match mathematics_error.code(error) {
-        mathematics_error.ParseError => std.printf("1"),
-        _ => std.printf("0")
-    }
-}

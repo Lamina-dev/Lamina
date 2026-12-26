@@ -1,56 +1,124 @@
-import std.mathematics_error
 import std
-import std.complex
-import std.cas.conditions
+import std.cas.assumptions
+import std.cas.calculus
 import condition_support
 
-func real_integral(result conditions.ExpressionResult, variable num) -> num {
-    match result {
-        conditions.Conditional(value, premises) => {
-            if (if premises.length != 1 { true } else { false })
-                or not condition_support.contains(premises, conditions.Condition(variable, "Real", true)) {
-                raise("missing primitive coordinate domain")
-            }
-            value
-        },
-        _ => raise("expected conditional primitive")
+func real_integral(value num, variable num) -> num {
+    let premises = std.cas.conditions_of(value)
+    if std.cas.is_unevaluated(value) or premises.length != 1
+        or not condition_support.contains(premises, assumptions.condition(variable, "Real", true)) {
+        raise("missing primitive coordinate domain")
+    }
+    value
+}
+
+sym x, y, p
+
+{
+    let (kind, data) = std.cas.elementary_integral(std.math.exp(x^2), x)
+    if kind != "exponential" or not condition_support.equivalent(data[5], 1 as num) {
+        raise("missing exponential obstruction")
+    }
+    let (nested, mode) = std.cas.elementary_integral(std.math.exp(std.math.exp(x)), x)
+    if nested != "exponential" or mode.length != 7
+        or not condition_support.equivalent(mode[2], x)
+        or not condition_support.equivalent(mode[6], std.math.exp(x)) {
+        raise("missing exponential change of variable")
+    }
+    let (status, primitive) = std.cas.elementary_integral((2*x^2+2*x-1)*std.math.exp(x^2)/(x+1)^2, x)
+    if status != "elementary" or not condition_support.equivalent(primitive[0], std.math.exp(x^2)/(x+1)) {
+        raise("wrong elementary integral")
     }
 }
 
-sym x
+{
+    let pv = condition_support.unconditional(std.cas.principal_value(std.cas.integral(1/x^3, x, 1, -2)))
+    if pv != 3/8 { raise("wrong oriented principal value") }
+}
+{
+    let f = x^(2*p-3) * std.math.log(x)
+    let region = std.cas.integral_convergence(std.cas.integral(f, x, 0, 1), p)
+    if std.cas.is_unevaluated(region) or std.cas.conditions_of(region).length != 0
+        or (0 as num) in region or (1 as num) in region or (3/2 as num) not in region {
+        raise("incorrect power-log convergence threshold")
+    }
+    let ctx = assumptions.with_domain(assumptions.empty(), "p", "Real")
+    let moment = std.cas.integrate(ctx, f, x, 0, 1)
+    if std.cas.is_unevaluated(moment) or std.cas.conditions_of(moment).length != 2
+        or not condition_support.contains(std.cas.conditions_of(moment), assumptions.condition(p, "Real", true))
+        or not condition_support.contains(std.cas.conditions_of(moment), assumptions.condition(2*p-2, "Positive", true))
+        or not condition_support.equivalent(std.cas.subs(moment, p => 2), -1/4) {
+        raise("incorrect conditional logarithmic moment")
+    }
+}
+{
+    let lens = std.cas.parse("piecewise(1,logical_and(relation(\"le\",x^2+y^2,1),relation(\"le\",(x-1)^2+y^2,1)),0)")
+    let area = condition_support.unconditional(calculus.integrate_multiple(lens, [x,y], [-1,-1], [1,1]))
+    if not condition_support.equivalent(area, std.cas.parse("2*acos(1/2)-sqrt(3)/2")) {
+        raise("incorrect area of intersecting disks")
+    }
+    let ctx = assumptions.with_domain(assumptions.empty(), "y", "Real")
+    let density = std.cas.parse("piecewise(1/2,relation(\"le\",x^2,y),0)")
+    let cdf = std.cas.integrate(ctx, density, x, -1, 1)
+    if std.cas.is_unevaluated(cdf) or std.cas.conditions_of(cdf).length != 1
+        or not condition_support.contains(std.cas.conditions_of(cdf), assumptions.condition(y, "Real", true)) {
+        raise("lost the distribution parameter domain")
+    }
+    if std.cas.simplify(std.cas.subs(cdf, y => -1)) != 0 or std.cas.simplify(std.cas.subs(cdf, y => 0)) != 0
+        or std.cas.simplify(std.cas.subs(cdf, y => 1/4)) != 1/2
+        or std.cas.simplify(std.cas.subs(cdf, y => 1)) != 1 or std.cas.simplify(std.cas.subs(cdf, y => 2)) != 1 {
+        raise("incorrect distribution at a support boundary or tail")
+    }
+}
 
 let parsed = std.cas.parse("x^2 + 2*x + 1")
 let integral = real_integral(std.cas.integrate(x, "x"), x)
-let limit = match std.cas.limit((x^2 - 1) / (x - 1), "x", 1 as num, "") {
-    std.cas.raw.Limit(conditions.Value(value)) => value,
-    _ => raise("expected a finite unconditional limit")
+{
+    let primitive = std.cas.integrate(1/x, x)
+    let slope = std.cas.diff(primitive, x)
+    let values = [primitive, slope]
+    var index = 0
+    loop values.length {
+        let premises = std.cas.conditions_of(values[index])
+        if std.cas.is_unevaluated(values[index]) or premises.length != 2
+            or not condition_support.contains(premises, assumptions.condition(x, "Real", true))
+            or not condition_support.contains(premises, assumptions.condition(x, "Nonzero", true)) {
+            raise("expected both real intervals separated by the pole at zero")
+        }
+        index = index + 1
+    }
+    if not condition_support.equivalent(slope, 1/x)
+        or std.cas.subs(slope, x => -2) != -1/2 or std.cas.subs(slope, x => 3) != 1/3 {
+        raise("incorrect derivative on the punctured real line")
+    }
 }
-let series = std.cas.series(std.cas.cosine(x), "x", 0 as num, 6)
-let trig = std.cas.sine(std.cas.pi() / 2)
-let complex_value = std.cas.evaluate_complex(1 + 2 * I, 30)
-let decimal = std.approximate(1/10, 15)
+let limit = condition_support.unconditional(std.cas.limit((x^2 - 1) / (x - 1), "x", 1 as num, ""))
+let series = std.cas.series(std.math.cos(x), "x", 0 as num, 6)
+let trig = std.math.sin(std.math.pi / 2)
+let complex_value = std.cas.eval_complex(1 + 2 * I, 30)
+let decimal = std.math.evalf(1/10, 15, mode="step")
 let decimal_integral = real_integral(std.cas.integrate(decimal * x, "x"), x)
-let decimal_cancelled = decimal + std.approximate(1/5, 15) - std.approximate(3/10, 15)
+let decimal_cancelled = decimal + std.math.evalf(1/5, 15, mode="step") - std.math.evalf(3/10, 15, mode="step")
 
 std.printf("%d|%d|%d|%d|",
     std.cas.equivalent(parsed, x^2 + 2*x + 1) == std.cas.Equivalent
         and std.cas.equivalent(decimal_cancelled, 0 as num) == std.cas.Equivalent
         and not std.cas.same_structure(decimal_cancelled, 0)
         and std.cas.equivalent(decimal, std.cas.parse("1/10")) == std.cas.Equivalent,
-    std.cas.equivalent(std.cas.differentiate(integral, "x"), x) == std.cas.Equivalent
+    condition_support.equivalent(std.cas.diff(integral, "x"), x)
         and not std.cas.same_structure(decimal_integral, x^2/20)
-        and (if std.cas.evaluate_real(std.cas.substitute(decimal_integral, x => (2 as num)), 30)
-            == std.cas.evaluate_real(std.cas.parse("1/5"), 30) { true } else { false }),
+        and (if std.cas.eval_real(std.cas.subs(decimal_integral, x => (2 as num)), 30)
+            == std.cas.eval_real(std.cas.parse("1/5"), 30) { true } else { false }),
     std.cas.equivalent(limit, 2 as num) == std.cas.Equivalent,
     std.cas.equivalent(series, 1 - x^2/2 + x^4/24 - x^6/720) == std.cas.Equivalent)
 
 {
-    let value = std.cas.evaluate_real(trig, 30)
+    let value = std.cas.eval_real(trig, 30)
     std.printf("%.1f|", value)
 }
 
-std.printf("%.1f,%.1f|", std.approximate(std.complex.real_part(complex_value), 15),
-    std.approximate(std.complex.imaginary_part(complex_value), 15))
+std.printf("%.1f,%.1f|", std.math.evalf(std.math.re(complex_value), 15, mode="step"),
+    std.math.evalf(std.math.im(complex_value), 15, mode="step"))
 
 {
     let value = std.cas.equivalent(parsed, (x + 1)^2) == std.cas.Equivalent

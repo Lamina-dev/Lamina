@@ -1,33 +1,17 @@
-import std.mathematics_error
 import std
-import std.complex
 import std.linalg
+use std.math.{evalf, re, im}
 
-std.printf("%.5f|", std.approximate(std.math.constant("EARTH_GRAVITY"), 15))
+std.printf("%.5f|", evalf(std.math.constant("EARTH_GRAVITY"), 15, mode="step"))
 std.printf("%s|", std.math.constant_unit("EARTH_GRAVITY"))
 std.printf("%s,%s|", std.math.constants()[0], std.math.constants()[19])
 
-let imaginary = complex.from_cartesian(0.0, 1.0)
-std.printf("%.1f,%.1f|", std.approximate(complex.real_part(imaginary), 15),
-    std.approximate(complex.imaginary_part(imaginary), 15))
+let imaginary = std.math.complex(0.0, 1.0)
+std.printf("%.1f,%.1f|", evalf(re(imaginary), 15, mode="step"), evalf(im(imaginary), 15, mode="step"))
 
-match linalg.raw.matrix([[2.0, 0.0], [0.0, 3.0]]) {
-    Result.Ok(matrix) => {
-        match linalg.raw.numeric_eigendecomposition(matrix, true, false, 100, 30) {
-            Result.Ok(eig) => match eig {
-                linalg.types.Eigenvalues(values, _, _) => std.printf("%lld,%.1f|",
-                    linalg.vector_size(values), std.approximate(linalg.element_at(values, 0), 15)),
-                _ => raise("unexpected eigenvectors")
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match linalg.raw.numeric_singular_value_decomposition(matrix, 100, 30) {
-            Result.Ok(svd) => match svd {
-                linalg.types.SvdResult(_, values, _, _, _) => std.printf("%lld,%.1f",
-                    linalg.vector_size(values), std.approximate(linalg.element_at(values, 0), 15))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let matrix = linalg.matrix([[2.0, 0.0], [0.0, 3.0]])
+let (values, vectors) = linalg.eig(matrix, true, false, 100, 30)
+if vectors != null { raise("unexpected eigenvectors") }
+std.printf("%lld,%.1f|", linalg.vector_size(values), evalf(linalg.element_at(values, 0), 15, mode="step"))
+let singular = linalg.svd(matrix, 100, 30).2
+std.printf("%lld,%.1f", linalg.vector_size(singular), evalf(linalg.element_at(singular, 0), 15, mode="step"))

@@ -1,4 +1,4 @@
-import std
+use std.cas.{subs}
 
 func add(left num, right num) -> num {
     left + right
@@ -10,9 +10,14 @@ func invert(value bool) -> bool {
 
 let pair = ((2, 3), (4, 5))
 let binding = 2 |> add(3) => 7
-let bound = if std.cas.substitute(5 as num, binding) == 7 { "ok" } else { "bad" }
+let bound = if subs(5 as num, binding) == 7 { "ok" } else { "bad" }
 
-std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+sym x
+const positive = +2^3
+if positive != 8 or +(-2)^2 != 4 or 2^+3 != 8 { raise("unary plus precedence") }
+if subs(+x, x => -3) != -3 or +I^2 != -1 { raise("unary plus changed a number") }
+
+print(
     if -2^2 == -4 { "ok" } else { "bad" },
     if 2^-3 == 1/8 { "ok" } else { "bad" },
     if 2^3^2 == 512 { "ok" } else { "bad" },
@@ -26,4 +31,4 @@ std.printf("%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
     if true == (false == false) { "ok" } else { "bad" },
     if pair.1.2^2 == 9 { "ok" } else { "bad" },
     if true or false |> invert { "bad" } else { "ok" },
-    bound)
+    bound, sep=",")

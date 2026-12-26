@@ -1,0 +1,6 @@
+import std
+import std.linalg
+
+let singular = linalg.matrix([[std.math.evalf(3, 15, mode="step"), 1], [6, 2]])
+let identity = linalg.matrix([[1, 0], [0, 1]])
+linalg.solve_left(singular, identity)

@@ -1,0 +1,4 @@
+import std
+
+sym x, m, s
+std.cas.calculus.implicit_diff([x+m-s, 2*x+2*m-2*s], x, [m, s])

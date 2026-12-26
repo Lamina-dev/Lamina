@@ -1,0 +1,3 @@
+import std
+
+std.cas.eval_real(std.cas.assumptions.empty(), std.cas.parse("sqrt(-1)"))

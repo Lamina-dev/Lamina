@@ -1,122 +1,52 @@
-import std.mathematics_error
 import std
 import std.linalg
+use std.math.{evalf, im}
 
-match std.linalg.raw.vector([1.0, 2.0, 3.0]) {
-    Result.Ok(a) => match std.linalg.raw.vector([4.0, 5.0, 6.0]) {
-        Result.Ok(b) => {
-            match std.linalg.raw.cross(a, b) {
-                Result.Ok(cross) => match std.linalg.raw.element_at(cross, 1) {
-                    Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match std.linalg.raw.add(a, b) {
-                Result.Ok(sum) => match std.linalg.raw.element_at(sum, 2) {
-                    Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-            match std.linalg.raw.vector([2.0, 2.0, 2.0]) {
-                Result.Ok(exponent) => match std.linalg.raw.power(a, exponent) {
-                    Result.Ok(square) => match std.linalg.raw.element_at(square, 2) {
-                        Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                    },
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                }
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            }
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let a = linalg.vector([1.0, 2.0, 3.0])
+let b = linalg.vector([4.0, 5.0, 6.0])
+let exponent = linalg.vector([2.0, 2.0, 2.0])
+std.printf("%.1f|", evalf(linalg.element_at(linalg.cross(a, b), 1), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.element_at(linalg.add(a, b), 2), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.element_at(linalg.pow(a, exponent), 2), 15, mode="step"))
 
-match std.linalg.raw.matrix([[4.0, 7.0], [2.0, 6.0]]) {
-    Result.Ok(a) => {
-        match std.linalg.raw.determinant(a) {
-            Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.trace(a) {
-            Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.rank(a) {
-            Result.Ok(value) => std.printf("%lld|", value),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.inverse(a) {
-            Result.Ok(inverse) => match std.linalg.raw.element_at(inverse, 0, 0) {
-                Result.Ok(first) => match std.linalg.raw.element_at(inverse, 1, 1) {
-                    Result.Ok(last) => std.printf("%.1f,%.1f|", std.approximate(first, 15), std.approximate(last, 15)),
-                    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-                },
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-        match std.linalg.raw.integer_power(a, 2) {
-            Result.Ok(square) => match std.linalg.raw.element_at(square, 0, 0) {
-                Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-                Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-            },
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        }
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
-
-match std.linalg.raw.identity_matrix(3) {
-    Result.Ok(identity) => match std.linalg.raw.element_at(identity, 2, 2) {
-        Result.Ok(value) => std.printf("%.1f|", std.approximate(value, 15)),
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
-
-match std.linalg.raw.vector([2.0, 3.0]) {
-    Result.Ok(diagonal) => match std.linalg.raw.diagonal_matrix(diagonal) {
-        Result.Ok(matrix) => match std.linalg.raw.element_at(matrix, 1, 1) {
-            Result.Ok(value) => std.printf("%.1f", std.approximate(value, 15)),
-            Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-        },
-        Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-    },
-    Result.Err(error) => std.printf("%s", mathematics_error.message(error))
-}
+let m = linalg.matrix([[4.0, 7.0], [2.0, 6.0]])
+std.printf("%.1f|", evalf(linalg.det(m), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.trace(m), 15, mode="step"))
+std.printf("%lld|", linalg.rank(m))
+let inverse = linalg.inv(m)
+std.printf("%.1f,%.1f|", evalf(linalg.element_at(inverse, 0, 0), 15, mode="step"),
+    evalf(linalg.element_at(inverse, 1, 1), 15, mode="step"))
+let square = linalg.matrix_power(m, 2)
+std.printf("%.1f|", evalf(linalg.element_at(square, 0, 0), 15, mode="step"))
+std.printf("%.1f|", evalf(linalg.element_at(linalg.eye(3), 2, 2), 15, mode="step"))
+let matrix = linalg.diag(linalg.vector([2.0, 3.0]))
+std.printf("%.1f", evalf(linalg.element_at(matrix, 1, 1), 15, mode="step"))
 
 let diagonal = linalg.matrix([[4, 0], [0, 9]])
-let rhs = linalg.identity_matrix(2)
+let rhs = linalg.eye(2)
 let expected = linalg.matrix([[1/4, 0], [0, 1/9]])
-let lu = linalg.lower_upper_factorization(diagonal)
-let qr = linalg.orthogonal_triangular_factorization(diagonal)
-let lower = linalg.cholesky_factor(diagonal)
-if linalg.solve_with_lower_upper_factorization(lu, rhs) != expected
-    or linalg.solve_with_orthogonal_triangular_factorization(qr, rhs) != expected
-    or linalg.cholesky_solve(lower, rhs) != expected
+let lu = linalg.lu(diagonal)
+let qr = linalg.qr(diagonal)
+let lower = linalg.chol(diagonal)
+if linalg.lu_solve(lu, rhs) != expected
+    or linalg.qr_solve(qr, rhs) != expected
+    or linalg.chol_solve(lower, rhs) != expected
     or linalg.solve_triangular(diagonal, rhs, true, false) != expected
     or linalg.least_squares(diagonal, rhs) != expected {
     raise("matrix right-hand side changed shape or precision")
 }
 
+let wide = linalg.matrix([[1, 0, 1], [0, 1, 1]])
+if linalg.least_squares(wide, linalg.vector([1, 1])) != linalg.vector([1/3, 1/3, 2/3])
+    or linalg.least_squares(linalg.matrix([[1, 1], [0, 0]]), rhs) != linalg.matrix([[1/2, 0], [1/2, 0]]) {
+    raise("minimum-norm least squares")
+}
+
 let rotation = linalg.matrix([[0, -1], [1, 0]])
-match linalg.numeric_eigendecomposition(rotation, false, true, 100, 60) {
-    linalg.types.EigenResult(values, vectors, _, _) => {
-        if std.complex.imaginary_part(linalg.element_at(values, 0)) != 1
-            or std.complex.imaginary_part(linalg.element_at(values, 1)) != -1
-            or linalg.multiply(rotation, vectors) != linalg.multiply(vectors, linalg.diagonal_matrix(values)) {
-            raise("complex eigenpair association")
-        }
-    },
-    _ => raise("missing complex eigenvectors")
-}
-match linalg.raw.numeric_eigendecomposition(rotation, true, true, 100, 60) {
-    Result.Err(error) => if mathematics_error.code(error) != mathematics_error.DomainError {
-        raise("nonsymmetric matrix error")
-    },
-    Result.Ok(_) => raise("symmetric eigensolver accepted rotation")
-}
+let (values, vectors) = linalg.eig(rotation, false, true, 100, 60)
+if vectors != null {
+    if im(linalg.element_at(values, 0)) != 1 or im(linalg.element_at(values, 1)) != -1
+        or linalg.multiply(rotation, vectors) != linalg.multiply(vectors, linalg.diag(values)) {
+        raise("complex eigenpair association")
+    }
+} else { raise("missing complex eigenvectors") }
