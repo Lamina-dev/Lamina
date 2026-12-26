@@ -131,22 +131,20 @@ jobs:
           cmake -S examples -B build/plugin -G Ninja "${flags[@]}" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_PREFIX_PATH="$PWD/build/sdl-install"
           cmake --build build/plugin --target snake_sdl
           python3 scripts/check_snake_plugin.py --lamina "$exe" --plugin-dir build/plugin "${args[@]}"
-      - name: Test installed math libraries
+      - name: Test installed LMMC libraries
         run: |
           set -eo pipefail
           configs=(Release)
-          flags=(-G Ninja -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release)
+          flags=(-G Ninja -DBUILD_TESTING=OFF -DLMMC_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release)
           if [[ $RUNNER_OS == Windows ]]; then
             configs=(Debug Release)
-            flags=(-G 'Ninja Multi-Config' -DBUILD_TESTING=ON)
+            flags=(-G 'Ninja Multi-Config' -DBUILD_TESTING=ON -DLMMC_BUILD_TESTS=ON)
           fi
           if [[ -n $ARCH ]]; then flags+=(-DCMAKE_OSX_ARCHITECTURES="$ARCH"); fi
-          for project in kernel numeric decimal; do
-            src="$LMMC/src/$project"
-            if [[ $project == kernel ]]; then src=external/LMCAS; fi
-            cmake -S "$src" -B "build/$project" "${flags[@]}" -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=${{ matrix.asm }} \
-              -DLMCAS_KERNEL_BUILD_SHARED="$SHARED" -DLMMC_NUMERIC_BUILD_SHARED="$SHARED" -DLMMC_DECIMAL_BUILD_SHARED="$SHARED" \
-              -DLMCAS_KERNEL_WARNINGS_AS_ERRORS=ON -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON
+          for project in numeric decimal; do
+            cmake -S "$LMMC/src/$project" -B "build/$project" "${flags[@]}" -DCMAKE_INSTALL_LIBDIR=lib -DLMMP_ASM=${{ matrix.asm }} \
+              -DLMMC_NUMERIC_BUILD_SHARED="$SHARED" -DLMMC_DECIMAL_BUILD_SHARED="$SHARED" \
+              -DLMMC_NUMERIC_WARNINGS_AS_ERRORS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON
             for config in "${configs[@]}"; do
               if [[ $RUNNER_OS == Windows ]]; then
                 cmake --build "build/$project" --config "$config"
@@ -160,7 +158,9 @@ jobs:
         if: matrix.archive
         run: |
           set -eo pipefail
-          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DLMX_FAST_BUILD=OFF -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF
+          cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release -DLMX_FAST_BUILD=OFF \
+            -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF -DLMCAS_BUILD_TESTS=OFF -DLMMC_BUILD_TESTS=OFF \
+            -DLMCAS_BUILD_CLI=OFF -DLMCAS_BUILD_MIGRATION_TOOLS=OFF
           cmake --build build/ci --target lamina laminac_s lamina_runtime_s
           cmake --install build/ci --prefix build/install --component LaminaPackage
           mv build/install build/relocated
@@ -238,7 +238,7 @@ jobs:
           "${run[@]}" <<'BUILD'
           cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DLMX_BUILD_STATIC=ON -DLMX_ENABLE_LTO=OFF -DLMMP_ASM=AUTO \
-            -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+            -DBUILD_TESTING=OFF -DLMX_BUILD_TESTS=OFF -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build build/ci --target lamina laminac_s lamina_runtime_s
           cmake --install build/ci --prefix build/install --component LaminaPackage
           mv build/install build/relocated
@@ -337,7 +337,7 @@ jobs:
           flags=()
           if [[ -f build/dectest.zip ]]; then flags+=(-DLMMC_DECIMAL_DECTEST_ARCHIVE="$PWD/build/dectest.zip"); fi
           cmake -S "$LMMC/src/decimal" -B build/decimal -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-            -DBUILD_TESTING=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=GENERIC "${flags[@]}"
+            -DBUILD_TESTING=ON -DLMMC_BUILD_TESTS=ON -DLMMC_DECIMAL_WARNINGS_AS_ERRORS=ON -DLMMP_ASM=GENERIC "${flags[@]}"
       - name: Build
         run: cmake --build build/decimal
       - name: Test

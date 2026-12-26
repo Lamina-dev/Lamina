@@ -20,60 +20,51 @@ sdk = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sdk)
 
 PROGRAM = r'''import std
-import std.cas.assumptions
-import std.cas.conditions
-import std.cas.raw
-import std.cas.ordinary_differential_equations
+import std.cas
+import std.cas.assumptions as asm
+import std.cas.ordinary_differential_equations as ode
+use std.math.{abs, evalf, pi, sin, sqrt}
 
-func check_conditions(domain assumptions, premises array<conditions.Condition>) -> null {
+func check_conditions(domain assumptions, premises array<condition>) -> null {
     var index = 0
     loop premises.length {
-        if assumptions.query(domain, premises[index]) != assumptions.Proven {
+        if asm.query(domain, premises[index]) != cas.Equivalent {
             raise("installed calculus has unresolved premises")
         }
         index = index + 1
     }
 }
 
-func check_calculus(domain assumptions, result conditions.ExpressionResult, expected num) -> null {
-    var actual = 0
-    match result {
-        conditions.Value(value) => { actual = value },
-        conditions.Conditional(value, premises) => {
-            check_conditions(domain, premises)
-            actual = value
-        },
-        conditions.Unevaluated(_, _) => raise("installed calculus remains unevaluated")
-    }
-    match std.cas.equivalence_proof(domain, actual, expected) {
-        std.cas.raw.Proof(verdict, premises) => {
-            check_conditions(domain, premises)
-            if verdict != std.cas.Equivalent { raise("installed calculus proof failed") }
-        }
-    }
+func check_calculus(domain assumptions, actual num, expected num) -> null {
+    if cas.is_unevaluated(actual) { raise("installed calculus remains unevaluated") }
+    check_conditions(domain, cas.conditions_of(actual))
+    let proof = cas.equivalence_proof(domain, actual, expected)
+    check_conditions(domain, cas.conditions_of(proof))
+    if proof != cas.Equivalent { raise("installed calculus proof failed") }
 }
 
 sym x
-let domain = assumptions.with_sign(assumptions.with_domain(assumptions.empty(), "x", "Real"), "x", "Positive")
-check_calculus(domain, std.cas.differentiate(domain, std.cas.absolute_value(x), "x"), 1)
-check_calculus(domain, std.cas.differentiate(domain, std.cas.absolute_value(x), x), 1)
-check_calculus(domain, std.cas.integrate(domain, 2*x, "x"), x^2)
-check_calculus(domain, std.cas.integrate(domain, 2*x, x), x^2)
-let empty = assumptions.empty()
-check_calculus(empty, std.cas.evaluate_real(empty,
-    std.cas.parse("limit(\"real\",\"both\",x,0,integral(t,0,1,1+x*t))")), 1)
+let empty = asm.empty()
+let domain = asm.with_sign(asm.with_domain(empty, "x", "Real"), "x", "Positive")
+check_calculus(domain, cas.diff(domain, abs(x), "x"), 1)
+check_calculus(domain, cas.diff(domain, abs(x), x), 1)
+check_calculus(domain, cas.integrate(domain, 2*x, "x"), x^2)
+check_calculus(domain, cas.integrate(domain, 2*x, x), x^2)
+check_calculus(empty, cas.integrate(x^2, x, 0, 1), 1/3)
+check_calculus(empty, cas.integrate(cas.simplify(x/x), "x", -1, 1), 2)
+check_calculus(empty, cas.eval_real(empty,
+    cas.parse("limit(\"real\",\"both\",x,0,integral(t,0,1,1+x*t))")), 1)
 
 sym t
-let ode_domain = assumptions.with_domain(empty, "t", "Real")
-match ordinary_differential_equations.linear_initial_value(ode_domain, [1, 0], 3*t^2, t, 0, [2]) {
-    ordinary_differential_equations.LinearSolution(basis, value, parameters, premises) => {
-        if parameters.length != 0 or basis.length != 0 { raise("installed ODE initial value retains a parameter") }
-        check_conditions(ode_domain, premises)
-        if std.cas.substitute(value, t => 2) != 10 { raise("installed ODE initial value is incorrect") }
-    },
-    _ => raise("installed ODE initial value remains unresolved")
-}
-std.printf("%.1f", std.approximate(std.math.square_root(9), 15))
+let ode_domain = asm.with_domain(empty, "t", "Real")
+let y = ode.linear_initial_value(ode_domain, [1, 0], 3*t^2, t, 0, [2])
+if cas.is_unevaluated(y) { raise("installed ODE initial value remains unresolved") }
+let (basis, value, parameters) = ode.linear_parts(y)
+if parameters.length != 0 or basis.length != 0 { raise("installed ODE initial value retains a parameter") }
+check_conditions(ode_domain, cas.conditions_of(y))
+if cas.subs(value, t => 2) != 10 { raise("installed ODE initial value is incorrect") }
+if sin(pi) != 0 { raise("installed exact constant is incorrect") }
+std.printf("%.1f", evalf(sqrt(9), 15, mode="step"))
 '''
 
 
@@ -100,20 +91,17 @@ def check_prefix(prefix, build, cache, work, config, arch):
         raise ValueError("Installed CLI std math output: " + repr(cli_output))
 
     c_program = r'''#include <lmx.h>
-LM_API LmValue* lmx_kernel_cas_pi(void);
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
     LmValue* value = NULL;
     int64_t integer = 0;
     if (lmx_valueParseNum("9007199254740993", &value) != LM_STATUS_OK) return 4;
     if (lmx_valueToInt64(value, &integer) != LM_STATUS_OK || integer != INT64_C(9007199254740993)) return 5;
-    lmx_valueRelease(value);
-    value = lmx_kernel_cas_pi();
-    if (!value) return 6;
     LmValue* copy = NULL;
-    if (lmx_valueCopy(value, &copy) != LM_STATUS_OK) return 7;
-    lmx_valueRelease(copy);
+    if (lmx_valueCopy(value, &copy) != LM_STATUS_OK) return 6;
     lmx_valueRelease(value);
+    if (lmx_valueToInt64(copy, &integer) != LM_STATUS_OK || integer != INT64_C(9007199254740993)) return 7;
+    lmx_valueRelease(copy);
     LmState* state = lmx_newState();
     if (!state || state != &global_state) return 8;
     LmModule* module = lmx_doFile(state, argv[1], true);

@@ -14,6 +14,10 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "LMX_BUILD_TESTS": "ON",
+        "LMCAS_BUILD_TESTS": "ON",
+        "LMMC_BUILD_TESTS": "ON",
+        "LMCAS_BUILD_CLI": "ON",
+        "LMCAS_BUILD_MIGRATION_TOOLS": "ON",
         "BUILD_TESTING": "ON",
         "LMX_ENABLE_LTO": "OFF",
         "LMX_FAST_BUILD": "ON",
