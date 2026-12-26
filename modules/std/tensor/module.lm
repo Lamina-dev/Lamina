@@ -1,128 +1,34 @@
-import std.mathematics_error
-import std.tensor.raw
+static "liblamina"
 
-func from_flat(values vector<num>, shape array<int>) -> tensor<num> {
-    match raw.from_flat(values, shape) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func shape(value tensor<num>) -> array<int> {
-    match raw.shape(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func element_at(value tensor<num>, indices array<int>) -> num {
-    match raw.element_at(value, indices) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reshape(value tensor<num>, shape array<int>) -> tensor<num> {
-    match raw.reshape(value, shape) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func permute(value tensor<num>, permutation array<int>) -> tensor<num> {
-    match raw.permute(value, permutation) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func contract(lhs tensor<num>, rhs tensor<num>, lhs_axes array<int>, rhs_axes array<int>) -> tensor<num> {
-    match raw.contract(lhs, rhs, lhs_axes, rhs_axes) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func mode_n_product(value tensor<num>, matrix matrix<num>, mode int) -> tensor<num> {
-    match raw.mode_n_product(value, matrix, mode) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func add(lhs tensor<num>, rhs tensor<num>) -> tensor<num> {
-    match raw.add(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func subtract(lhs tensor<num>, rhs tensor<num>) -> tensor<num> {
-    match raw.subtract(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func multiply(lhs tensor<num>, rhs tensor<num>) -> tensor<num> {
-    match raw.multiply(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func divide(lhs tensor<num>, rhs tensor<num>) -> tensor<num> {
-    match raw.divide(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func scale(value tensor<num>, scalar num) -> tensor<num> {
-    match raw.scale(value, scalar) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func norm(value tensor<num>) -> num {
-    match raw.norm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sum(value tensor<num>) -> num {
-    match raw.sum(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func minimum(value tensor<num>) -> num {
-    match raw.minimum(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func maximum(value tensor<num>) -> num {
-    match raw.maximum(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sum_axis(value tensor<num>, axis int) -> matrix<num> {
-    match raw.sum_axis(value, axis) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func slice(value tensor<num>, begin0 int, end0 int, begin1 int, end1 int, begin2 int, end2 int) -> tensor<num> {
-    match raw.slice(value, begin0, end0, begin1, end1, begin2, end2) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func from_flat(values vector<num>, shape array<int>) -> tensor<num> = "@tensor.tensor_from_flat" # Inherit
+func shape(value tensor<num>) -> array<int> = "@tensor.tensor_shape" # Inherit
+func element_at(value tensor<num>, indices array<int>) -> num = "@tensor.tensor_element_at" # Inherit
+func reshape(value tensor<num>, shape array<int>) -> tensor<num> = "@tensor.tensor_reshape" # Inherit
+func permute(value tensor<num>, permutation array<int>) -> tensor<num> = "@tensor.tensor_permute" # Inherit
+func contract(lhs tensor<num>, rhs tensor<num>, lhs_axes array<int>, rhs_axes array<int>) -> tensor<num> = "@tensor.tensor_contract" # Inherit
+func mode_n_product(value tensor<num>, matrix matrix<num>, mode int) -> tensor<num> = "@tensor.tensor_mode_n_product" # Inherit
+func add(lhs tensor<num>, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_add" # Inherit
+func add(lhs tensor<num>, rhs num) -> tensor<num> = "@tensor.tensor_add_2" # Inherit tensor_tensor_add
+func add(lhs num, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_add_3" # Inherit tensor_tensor_add
+func subtract(lhs tensor<num>, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_subtract" # Inherit
+func subtract(lhs tensor<num>, rhs num) -> tensor<num> = "@tensor.tensor_subtract_2" # Inherit tensor_tensor_subtract
+func subtract(lhs num, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_subtract_3" # Inherit tensor_tensor_subtract
+func multiply(lhs tensor<num>, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_multiply" # Inherit
+func multiply(lhs tensor<num>, rhs num) -> tensor<num> = "@tensor.tensor_multiply_2" # Inherit tensor_tensor_multiply
+func multiply(lhs num, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_multiply_3" # Inherit tensor_tensor_multiply
+func divide(lhs tensor<num>, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_divide" # Inherit
+func divide(lhs tensor<num>, rhs num) -> tensor<num> = "@tensor.tensor_divide_2" # Inherit tensor_tensor_divide
+func divide(lhs num, rhs tensor<num>) -> tensor<num> = "@tensor.tensor_divide_3" # Inherit tensor_tensor_divide
+func scale(value tensor<num>, scalar num) -> tensor<num> = "@tensor.tensor_scale" # Inherit
+func norm(value tensor<num>) -> num = "@tensor.tensor_norm" # Inherit
+func sum(value tensor<num>) -> num = "@tensor.tensor_sum" # Inherit
+func minimum(value tensor<num>) -> num = "@tensor.tensor_minimum" # Inherit
+func maximum(value tensor<num>) -> num = "@tensor.tensor_maximum" # Inherit
+func sum_axis(value tensor<num>, axis int) -> tensor<num> = "@tensor.tensor_sum_axis" # Inherit
+func sum_axis(value tensor<num>, axis int, keepdims bool) -> tensor<num> = "@tensor.tensor_sum_axis_keepdims" # Inherit
+func sum_axis(value tensor<num>, axes array<int>) -> tensor<num> = "@tensor.tensor_sum_axes" # Inherit
+func sum_axis(value tensor<num>, axes array<int>, keepdims bool) -> tensor<num> = "@tensor.tensor_sum_axes_keepdims" # Inherit
+func minimum(value tensor<num>, axes array<int>, keepdims bool) -> tensor<num> = "@tensor.tensor_minimum_axes" # Inherit
+func maximum(value tensor<num>, axes array<int>, keepdims bool) -> tensor<num> = "@tensor.tensor_maximum_axes" # Inherit
+func norm(value tensor<num>, axes array<int>, keepdims bool) -> tensor<num> = "@tensor.tensor_norm_axes" # Inherit
+func slice(value tensor<num>, begin0 int, end0 int, begin1 int, end1 int, begin2 int, end2 int) -> tensor<num> = "@tensor.tensor_slice" # Inherit

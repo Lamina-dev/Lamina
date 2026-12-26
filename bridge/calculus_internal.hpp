@@ -8,6 +8,10 @@
 
 namespace lmx::bridge::calculus_internal {
 
+std::vector<lmcas::semantics::Condition> interval_conditions(
+    const Value& input, const lmcas::Expression& variable, const lmcas::Expression& lower,
+    const lmcas::Expression& upper, const char* operation);
+
 inline lmcas::BindingDomain coordinate_domain(const StringObj* name, const char* operation,
     const char* error = "unknown calculus coordinate domain") {
     const std::string_view token = name->value();
@@ -22,7 +26,7 @@ inline lmcas::Expression named_symbol(std::string_view name, const char* operati
     return kernel_take(lmcas::symbol(name, runtime::math_context()), operation);
 }
 
-inline std::vector<lmcas::Expression> symbols(const LmValue* values, bool names, const char* operation) {
+inline std::vector<lmcas::Expression> symbols(const lmx::runtime::Value* values, bool names, const char* operation) {
     if (!names) {
         auto output = array_expressions(checked_object<ArrayObj>(values), operation);
         for (auto& value : output) value = checked_symbol(std::move(value), operation);
@@ -35,7 +39,7 @@ inline std::vector<lmcas::Expression> symbols(const LmValue* values, bool names,
     return output;
 }
 
-inline lmcas::Expression vector_argument(const LmValue* values, const char* operation) {
+inline lmcas::Expression vector_argument(const lmx::runtime::Value* values, const char* operation) {
     return kernel_take(lmcas::vector(array_expressions(checked_object<ArrayObj>(values), operation),
                                     runtime::math_context()), operation);
 }

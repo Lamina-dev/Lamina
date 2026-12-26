@@ -1,4 +1,5 @@
 #include "ast_printer.hpp"
+#include "../../bridge/adt_types.hpp"
 
 #include <iostream>
 #include <ranges>
@@ -27,6 +28,7 @@ void AstPrinter::print_type(std::ostringstream &ss, const Type &type) {
             case runtime::ValueKind::Math: ss << "Math"; break;
             case runtime::ValueKind::MathError: ss << "MathError"; break;
             case runtime::ValueKind::Rule: ss << "rule"; break;
+            case runtime::ValueKind::Basis: ss << "basis"; break;
             case runtime::ValueKind::Bool:   ss << "Bool"; break;
             case runtime::ValueKind::C_VaList: ss << "..."; break;
             case runtime::ValueKind::C_ValueRef: ss << "ValueRef"; break;
@@ -84,7 +86,8 @@ void AstPrinter::print_type(std::ostringstream &ss, const Type &type) {
     }
     case TypeKind::Named: {
         auto &nt = static_cast<const NamedType &>(type);
-        ss << nt.name;
+        if (nt.name == bridge::adt_type::Condition) ss << "condition";
+        else ss << nt.name;
         if (!nt.args.empty()) {
             ss << "<";
             for (size_t i = 0; i < nt.args.size(); ++i) {
@@ -137,11 +140,6 @@ void AstPrinter::print_type(std::ostringstream &ss, const Type &type) {
         ss << "?";
         break;
     }
-    case TypeKind::AdtConstructor: {
-        auto &constructor = static_cast<const AdtConstructorType &>(type);
-        ss << constructor.type_name << "." << constructor.constructor;
-        break;
-    }
     }
 }
 
@@ -169,6 +167,7 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
             auto &un = static_cast<const UnaryNode &>(node);
             ss << line_prefix << "Unary ";
             switch (un.op) {
+                case UnaryNode::Op::Pos: ss << "+"; break;
                 case UnaryNode::Op::Neg: ss << "-"; break;
                 case UnaryNode::Op::Not: ss << "not"; break;
             }
@@ -181,31 +180,7 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
         }
         case ASTKind::Binary: {
             auto &bn = static_cast<const BinaryNode &>(node);
-            ss << line_prefix;
-            switch (bn.op) {
-                case BinaryNode::Op::Add: ss << "+"; break;
-                case BinaryNode::Op::Sub: ss << "-"; break;
-                case BinaryNode::Op::Mul: ss << "*"; break;
-                case BinaryNode::Op::Div: ss << "/"; break;
-                case BinaryNode::Op::Mod: ss << "%"; break;
-                case BinaryNode::Op::Pow: ss << "^"; break;
-                case BinaryNode::Op::Gt: ss << ">"; break;
-                case BinaryNode::Op::Ge: ss << ">="; break;
-                case BinaryNode::Op::Lt: ss << "<"; break;
-                case BinaryNode::Op::Le: ss << "<="; break;
-                case BinaryNode::Op::Eq: ss << "=="; break;
-                case BinaryNode::Op::Ne: ss << "!="; break;
-                case BinaryNode::Op::And: ss << "and"; break;
-                case BinaryNode::Op::Or: ss << "or"; break;
-                case BinaryNode::Op::In: ss << "in"; break;
-                case BinaryNode::Op::NotIn: ss << "not in"; break;
-                case BinaryNode::Op::Bind: ss << "=>"; break;
-                case BinaryNode::Op::SetUnion: ss << "|"; break;
-                case BinaryNode::Op::SetIntersection: ss << "&"; break;
-                case BinaryNode::Op::SetSymmetricDifference: ss << "xor"; break;
-                case BinaryNode::Op::Subset: ss << "subset"; break;
-                case BinaryNode::Op::Equivalent: ss << "==="; break;
-            }
+            ss << line_prefix << BinaryNode::op_to_string(bn.op);
             if (node.type) { ss << " : "; print_type(ss, *node.type); }
             ss << "\n";
             if (bn.lhs) print_expr(ss, *bn.lhs, child_prefix + "├── ", child_prefix + "│   ");
@@ -304,14 +279,6 @@ void AstPrinter::print_expr(std::ostringstream &ss, const ExprNode &node,
                 const bool last = i + 1 == payload.elements.size();
                 print_expr(ss, *payload.elements[i], child_prefix + (last ? "└── " : "├── "), child_prefix + (last ? "    " : "│   "));
             }
-            break;
-        }
-        case ASTKind::MatchExpr: {
-            auto &match = static_cast<const MatchExprNode &>(node);
-            ss << line_prefix << "Match";
-            if (node.type) { ss << " : "; print_type(ss, *node.type); }
-            ss << "\n";
-            if (match.target) print_expr(ss, *match.target, child_prefix + "└── ", child_prefix + "    ");
             break;
         }
         case ASTKind::DotExpr: {
@@ -423,7 +390,7 @@ void AstPrinter::print_stmt(std::ostringstream &ss, const StmtNode &node,
         }
         case ASTKind::LoopStmt: {
             auto &ls = static_cast<const LoopStmtNode &>(node);
-            ss << line_prefix << "Loop\n";
+            ss << line_prefix << (ls.conditional ? "While\n" : "Loop\n");
             if (ls.expr) print_expr(ss, *ls.expr, child_prefix + "├── ", child_prefix + "│   ");
             for (size_t i = 0; i < ls.body.size(); i++) {
                 const bool last = i + 1 == ls.body.size();
@@ -474,6 +441,17 @@ void AstPrinter::print_stmt(std::ostringstream &ss, const StmtNode &node,
             }
             break;
         }
+        case ASTKind::TupleDecl: {
+            const auto& decl = static_cast<const TupleDeclNode&>(node);
+            ss << line_prefix << "let (";
+            for (size_t i = 0; i < decl.bindings.size(); ++i) {
+                if (i) ss << ", ";
+                ss << decl.bindings[i]->id;
+            }
+            ss << ")\n";
+            print_expr(ss, *decl.init_value, child_prefix + "└── ", child_prefix + "    ");
+            break;
+        }
         case ASTKind::AssignStmt: {
             auto &as = static_cast<const AssignStmtNode &>(node);
             ss << line_prefix << "Assign\n";
@@ -494,7 +472,20 @@ void AstPrinter::print_stmt(std::ostringstream &ss, const StmtNode &node,
         }
         case ASTKind::ImportStmt: {
             auto &imp = static_cast<const ImportStmtNode &>(node);
-            ss << line_prefix << "Import " << imp.name << "\n";
+            if (imp.members.empty()) {
+                ss << line_prefix << "Import " << imp.name;
+                if (!imp.alias.empty()) ss << " as " << imp.alias;
+            } else {
+                ss << line_prefix << "Use " << imp.name << ".{";
+                for (size_t i = 0; i < imp.members.size(); ++i) {
+                    const auto& [name, alias] = imp.members[i];
+                    if (i) ss << ", ";
+                    ss << name;
+                    if (!alias.empty()) ss << " as " << alias;
+                }
+                ss << "}";
+            }
+            ss << "\n";
             break;
         }
         case ASTKind::SymDecl: {
@@ -505,11 +496,6 @@ void AstPrinter::print_stmt(std::ostringstream &ss, const StmtNode &node,
                 ss << sym.ids[i];
             }
             ss << "\n";
-            break;
-        }
-        case ASTKind::TypeDecl: {
-            auto &declaration = static_cast<const TypeDeclNode &>(node);
-            ss << line_prefix << "Type " << declaration.name << "\n";
             break;
         }
         case ASTKind::UnitDecl: {
@@ -540,7 +526,9 @@ static bool is_expr_kind(ASTKind kind) {
         case ASTKind::DotExpr:
         case ASTKind::NativeFuncCall:
         case ASTKind::LiteralPayload:
-        case ASTKind::MatchExpr:
+        case ASTKind::ArrayLiteral:
+        case ASTKind::TupleLiteral:
+        case ASTKind::TupleGetExpr:
         case ASTKind::UnitAnnotated:
         case ASTKind::Converted:
         case ASTKind::Checked:

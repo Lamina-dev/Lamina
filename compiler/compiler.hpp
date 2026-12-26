@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -33,7 +32,8 @@ class Compiler final : public hir::ModuleResolver {
     std::optional<std::string> initial_source;
     std::filesystem::path source_root;
     std::filesystem::path cache_root;
-    std::array<std::filesystem::path, 3> standard_roots;
+    std::filesystem::path standard_root;
+    std::shared_ptr<Module> main_module;
     std::unordered_map<std::string, hir::ResolvedModule> resolved_modules;
     std::unordered_set<std::string> modules_in_progress;
 

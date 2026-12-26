@@ -1,95 +1,16 @@
-import std.mathematics_error
-import std.cas.conditions
-import std.cas.raw.integral_transforms
+static "liblamina"
 
-func evaluate_transform(value num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.evaluate_transform(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func laplace(value num, time_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.laplace(value, time_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func laplace(value num, time_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.laplace(value, time_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_laplace(value num, frequency_variable text, time_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.inverse_laplace(value, frequency_variable, time_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_laplace(value num, frequency_variable num, time_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.inverse_laplace(value, frequency_variable, time_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func fourier(value num, time_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.fourier(value, time_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func fourier(value num, time_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.fourier(value, time_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_fourier(value num, frequency_variable text, time_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.inverse_fourier(value, frequency_variable, time_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_fourier(value num, frequency_variable num, time_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.inverse_fourier(value, frequency_variable, time_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func z(value num, index_variable text, frequency_variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.z(value, index_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func z(value num, index_variable num, frequency_variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.z(value, index_variable, frequency_variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func convolve(lhs num, rhs num, variable text) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.convolve(lhs, rhs, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func convolve(lhs num, rhs num, variable num) -> (num, array<conditions.Condition>, array<conditions.Condition>) {
-    match integral_transforms.convolve(lhs, rhs, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
+func evaluate_transform(value num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_evaluate" # Substitute
+func laplace(value num, time_variable text, frequency_variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_laplace_by_names" # Substitute
+func laplace(value num, time_variable num, frequency_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_laplace_by_symbols" # Substitute
+func laplace(context assumptions, value num, time_variable num, frequency_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.laplace_assuming" # BindSecond
+func inverse_laplace(value num, frequency_variable text, time_variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_inverse_laplace_by_names" # Substitute
+func inverse_laplace(value num, frequency_variable num, time_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_inverse_laplace_by_symbols" # Substitute
+func fourier(value num, time_variable text, frequency_variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_fourier_by_names" # Substitute
+func fourier(value num, time_variable num, frequency_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_fourier_by_symbols" # Substitute
+func inverse_fourier(value num, frequency_variable text, time_variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_inverse_fourier_by_names" # Substitute
+func inverse_fourier(value num, frequency_variable num, time_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_inverse_fourier_by_symbols" # Substitute
+func z(value num, index_variable text, frequency_variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_z_transform_by_names" # Substitute
+func z(value num, index_variable num, frequency_variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_z_transform_by_symbols" # Substitute
+func convolve(lhs num, rhs num, variable text) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_convolve_by_name" # BindBoth
+func convolve(lhs num, rhs num, variable num) -> (num, array<condition>, array<condition>) = "@cas.integral_transforms.computer_algebra_integral_transforms_convolve_by_symbol" # BindBoth

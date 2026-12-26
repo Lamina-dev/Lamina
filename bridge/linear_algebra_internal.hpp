@@ -24,7 +24,7 @@ inline LmInt count(std::size_t value, const char* operation) {
     return static_cast<LmInt>(value);
 }
 
-inline std::vector<std::size_t> indices(const LmValue* values, const char* operation,
+inline std::vector<std::size_t> indices(const lmx::runtime::Value* values, const char* operation,
                                       bool positive = false) {
     const auto* array = checked_object<ArrayObj>(values);
     std::vector<std::size_t> result;
@@ -69,23 +69,17 @@ inline lmcas::Expression vector(lmcas::Expression value, const char* operation) 
     return kernel_take(lmcas::vector(entries(value, operation), runtime::math_context()), operation);
 }
 
-inline AdtObj* result(lmcas::Outcome<std::optional<lmcas::Expression>> value,
+inline Value result(lmcas::Outcome<std::optional<lmcas::Expression>> value,
                       const char* operation) {
-    return result_ok(Value(require_value(kernel_take(std::move(value), operation), operation)));
+    return Value(require_value(kernel_take(std::move(value), operation), operation));
 }
 
-inline const Value& field(const LmValue* value, const char* type, std::size_t index,
-                          const char* operation) {
-    const auto* object = checked_object<AdtObj>(value);
-    const auto& name = object->type_name();
-    if (name != type)
+inline const Value& field(const Value* value, std::size_t index, const char* operation) {
+    const auto* tuple = checked_object<TupleObj>(value);
+    if (index >= tuple->size())
         throw runtime::VmFault(MathError{
-            MathErrorCode::InvalidArgument, operation, "unexpected result type"});
-    const auto* result = object->field(index);
-    if (!result)
-        throw runtime::VmFault(MathError{
-            MathErrorCode::InvalidArgument, operation, "missing result field"});
-    return *result;
+            MathErrorCode::InvalidArgument, operation, "missing factor or option"});
+    return tuple->get(index);
 }
 
 } // namespace lmx::bridge::linear_algebra

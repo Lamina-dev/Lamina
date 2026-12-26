@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.26)
 project(Lamina LANGUAGES C CXX ASM)
 
-option(LMX_BUILD_TESTS "Build Lamina tests" OFF)
+option(BUILD_TESTING "Build tests" OFF)
+option(LMX_BUILD_TESTS "Build Lamina tests" ${PROJECT_IS_TOP_LEVEL})
 option(LMX_ENABLE_LTO "Enable link-time optimization" ON)
 option(LMX_FAST_BUILD "Prefer faster compilation over maximum runtime optimization" OFF)
 option(LMX_WARNINGS_AS_ERRORS "Treat warnings in Lamina-owned targets as errors" OFF)
@@ -61,7 +62,7 @@ function(lmx_apply_quality_gates target)
     endif()
 endfunction()
 
-if(LMX_BUILD_TESTS OR BUILD_TESTING)
+if(BUILD_TESTING)
     enable_testing()
 endif()
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
@@ -169,11 +170,11 @@ elseif(UNIX)
 endif()
 
 message(STATUS "Your System is '${CMAKE_SYSTEM_NAME}'")
-add_library(lamina_shared SHARED
-        lmx.cpp
+include(cmake/Builtins.cmake)
+add_library(lamina_bridge OBJECT
+        bridge/builtins.cpp
         bridge/value.cpp
         bridge/conversions.cpp
-        bridge/mathematics_error.cpp
         bridge/cas/expr.cpp
         bridge/computer_algebra_evaluation.cpp
         bridge/cas/sets.cpp
@@ -210,6 +211,12 @@ add_library(lamina_shared SHARED
         bridge/cas/assumptions.cpp
         bridge/quadrature.cpp
         bridge/fft.cpp
+)
+target_include_directories(lamina_bridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(lamina_bridge PRIVATE LMX_DLL LMX_BUILD)
+add_library(lamina_shared SHARED
+        lmx.cpp
+    $<TARGET_OBJECTS:lamina_bridge>
     $<TARGET_OBJECTS:laminac>
     $<TARGET_OBJECTS:lamina_runtime>
         utils/utils.cpp
@@ -229,6 +236,8 @@ add_subdirectory("${LMX_LMCAS_SOURCE_DIR}"
     "${CMAKE_BINARY_DIR}/external/LMCAS")
 target_link_libraries(laminac PUBLIC LMCASKernel::kernel)
 target_link_libraries(lamina_runtime PUBLIC LMCASKernel::kernel)
+target_link_libraries(lamina_bridge PRIVATE LMCASKernel::kernel)
+target_include_directories(lamina_bridge PRIVATE "${LMX_LMCAS_SOURCE_DIR}/src/semantics")
 target_link_libraries(lamina_shared PRIVATE LMCASKernel::kernel)
 if(APPLE)
     foreach(_lmx_dylib_target IN ITEMS
@@ -246,7 +255,7 @@ target_compile_definitions(lamina_shared PRIVATE LMX_DLL)
 target_compile_definitions(lamina_shared PRIVATE LMX_BUILD)
 
 # Object libraries must use the same visibility as the final shared library.
-set_target_properties(laminac lamina_runtime lamina_shared PROPERTIES
+set_target_properties(laminac lamina_runtime lamina_bridge lamina_shared PROPERTIES
     C_VISIBILITY_PRESET hidden
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON)
@@ -292,7 +301,7 @@ endforeach()
 
 if(LMX_BUILD_STATIC)
     add_library(laminac_s STATIC $<TARGET_OBJECTS:laminac>)
-    add_library(lamina_runtime_s STATIC $<TARGET_OBJECTS:lamina_runtime>)
+    add_library(lamina_runtime_s STATIC $<TARGET_OBJECTS:lamina_runtime> $<TARGET_OBJECTS:lamina_bridge>)
     set_target_properties(laminac_s PROPERTIES OUTPUT_NAME laminac)
     set_target_properties(lamina_runtime_s PROPERTIES OUTPUT_NAME lamina_runtime)
     target_link_libraries(laminac_s PUBLIC LMCASKernel::kernel)
@@ -336,7 +345,7 @@ if(WIN32)
     endforeach()
 endif()
 
-if(LMX_BUILD_TESTS)
+if(BUILD_TESTING AND LMX_BUILD_TESTS)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
 else()
     find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -357,13 +366,27 @@ set_target_properties(laminac PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_link_libraries(lamina PRIVATE lamina_shared)
 
+add_custom_target(lamina_modules
+    COMMAND ${CMAKE_COMMAND} "-DOUTPUT=$<TARGET_FILE_DIR:lamina_shared>/modules/std"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PruneModules.cmake"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/modules/std" "$<TARGET_FILE_DIR:lamina_shared>/modules/std"
+    VERBATIM)
+add_dependencies(lamina_shared lamina_modules)
+
 if(WIN32)
+    set(_lmx_dlls "")
     foreach(_lmx_runtime_target IN LISTS _lmx_runtime_libraries)
-        add_custom_command(TARGET lamina POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_FILE:${_lmx_runtime_target}>
-                $<TARGET_FILE_DIR:lamina>)
+        if(NOT _lmx_runtime_target STREQUAL "lamina_shared")
+            list(APPEND _lmx_dlls $<TARGET_FILE:${_lmx_runtime_target}>)
+        endif()
     endforeach()
+    if(_lmx_dlls)
+        add_custom_target(lamina_dlls
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_lmx_dlls} $<TARGET_FILE_DIR:lamina_shared>
+            VERBATIM)
+        add_dependencies(lamina_shared lamina_dlls)
+    endif()
 endif()
 
 
@@ -482,7 +505,7 @@ if(LMX_FAST_BUILD AND CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
 endif()
 
-set(LMX_ALL_TARGETS laminac lamina_runtime lamina_shared lamina)
+set(LMX_ALL_TARGETS laminac lamina_runtime lamina_bridge lamina_shared lamina)
 if(LMX_BUILD_STATIC)
     list(APPEND LMX_ALL_TARGETS laminac_s lamina_runtime_s)
 endif()
@@ -523,16 +546,16 @@ endif()
 
 endif ()
 
-if(LMX_BUILD_TESTS)
+if(BUILD_TESTING AND LMX_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-set(LMX_QUALITY_TARGETS laminac lamina_runtime lamina_shared lamina
+set(LMX_QUALITY_TARGETS laminac lamina_runtime lamina_bridge lamina_shared lamina
     lmcas_kernel lmmc_decimal lmmc_numeric liblmmp)
 if(LMX_BUILD_STATIC)
     list(APPEND LMX_QUALITY_TARGETS laminac_s lamina_runtime_s)
 endif()
-if(LMX_BUILD_TESTS)
+if(BUILD_TESTING AND LMX_BUILD_TESTS)
     list(APPEND LMX_QUALITY_TARGETS
         test_bridge_error_boundary
         test_compilation_pipeline

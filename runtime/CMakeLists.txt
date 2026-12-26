@@ -5,6 +5,8 @@ add_library(lamina_runtime OBJECT
     numeric.hpp
     math_context.cpp
     math_context.hpp
+    math_result.cpp
+    math_set.cpp
     native_format.cpp
     native_format.hpp
     object/math_error.hpp

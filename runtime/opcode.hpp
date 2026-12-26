@@ -41,7 +41,6 @@ enum Opcode : uint8_t {
     GetModule, GetModuleAttr, GetFunc,
     TupleGet, // reg(1), obj_reg(1), idx(1)
     TupleSet, // obj_reg(1), idx(1), reg(1)
-    AdtNew, AdtIs, AdtGet,
     LiteralNew, Contains, NotContains,
     Raise, // source reg(1)
     SetUnion, SetIntersection, SetDifference, SetSymmetricDifference, SetSubset,

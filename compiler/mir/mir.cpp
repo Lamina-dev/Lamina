@@ -120,22 +120,6 @@ MirArrayExpr::MirArrayExpr(const bool is_constant,
                            std::vector<std::shared_ptr<MirExpr>> elements) noexcept
     : MirExpr(MirExprKind::Array), is_constant(is_constant), elements(std::move(elements)) {}
 
-MirAdtNewExpr::MirAdtNewExpr(std::string type_name, std::string constructor,
-                             std::vector<std::shared_ptr<MirRefExpr>> fields,
-                             std::vector<std::shared_ptr<Type>> argument_contracts) noexcept
-    : MirOperateExpr(runtime::Opcode::AdtNew), type_name(std::move(type_name)),
-      constructor(std::move(constructor)), fields(std::move(fields)),
-      argument_contracts(std::move(argument_contracts)) {}
-
-MirAdtIsExpr::MirAdtIsExpr(std::shared_ptr<MirExpr> value,
-                           std::string type_name,
-                           std::string constructor) noexcept
-    : MirOperateExpr(runtime::Opcode::AdtIs), value(std::move(value)),
-      type_name(std::move(type_name)), constructor(std::move(constructor)) {}
-
-MirAdtGetExpr::MirAdtGetExpr(std::shared_ptr<MirExpr> value, const uint8_t index) noexcept
-    : MirOperateExpr(runtime::Opcode::AdtGet), value(std::move(value)), index(index) {}
-
 MirLiteralNewExpr::MirLiteralNewExpr(const LiteralPayloadNode::Kind literal_kind,
                                      std::vector<std::shared_ptr<MirRefExpr>> elements,
                                      const bool lower_closed,

@@ -5,9 +5,16 @@
 
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
+#include <span>
 #include <string>
 
 namespace lmx::runtime {
+[[nodiscard]] Value tuple_value(std::span<const Value> fields);
+[[nodiscard]] inline Value tuple_value(std::initializer_list<Value> fields) {
+    return tuple_value(std::span<const Value>(fields));
+}
+
 class TupleObj : public Object {
     Value* data{nullptr};
     std::size_t len_{0};
@@ -29,6 +36,7 @@ public:
     [[nodiscard]] LMX_INLINE const Value& get(const std::size_t i = 0) const noexcept {
         return data[i];
     }
+    [[nodiscard]] std::span<const Value> values() const noexcept { return {data, len_}; }
     LMX_INLINE void set(const std::size_t i, const Value& v) noexcept {
         assert(get_rc() == 1);
         data[i] = v;

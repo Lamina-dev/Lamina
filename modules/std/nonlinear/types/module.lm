@@ -1,1 +1,0 @@
-type RootResult = RootResult(bool, int, num, num, num, text)

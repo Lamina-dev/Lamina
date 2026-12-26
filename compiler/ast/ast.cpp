@@ -175,22 +175,12 @@ std::shared_ptr<Type> TypePool::nullable(std::shared_ptr<Type> value_type) noexc
     types.push_back(type);
     return type;
 }
-std::shared_ptr<Type> TypePool::adt_constructor(std::string type_name,
-                                                std::string constructor,
-                                                std::vector<std::string> type_params,
-                                                std::vector<std::shared_ptr<Type>> fields) noexcept {
-    auto ty = std::make_shared<AdtConstructorType>(std::move(type_name), std::move(constructor),
-                                                   std::move(type_params), std::move(fields));
-    types.push_back(ty);
-    return ty;
-}
 
 std::shared_ptr<Type> TypePool::module(std::string target_path,
                                        std::string load_path,
                                        std::string binding_name,
                                        std::vector<hir::Scope::Var> exports,
                                        std::vector<std::string> function_slots,
-                                       std::vector<std::shared_ptr<TypeDeclNode>> adt_exports,
                                        std::vector<std::pair<std::string, UnitDefinition>> unit_exports) noexcept {
     for (const auto& t : types) {
         if (t->kind != TypeKind::Module) continue;
@@ -200,14 +190,12 @@ std::shared_ptr<Type> TypePool::module(std::string target_path,
         module->binding_name = std::move(binding_name);
         module->exports = std::move(exports);
         module->function_slots = std::move(function_slots);
-        module->adt_exports = std::move(adt_exports);
         module->unit_exports = std::move(unit_exports);
         return t;
     }
     auto ty = std::make_shared<ModuleType>(
         std::move(target_path), std::move(load_path), std::move(binding_name),
-        std::move(exports), std::move(function_slots), std::move(adt_exports),
-        std::move(unit_exports));
+        std::move(exports), std::move(function_slots), std::move(unit_exports));
     types.push_back(ty);
     return ty;
 }
@@ -385,20 +373,6 @@ bool NamedType::equals(Type *other) const noexcept {
     return true;
 }
 
-AdtConstructorType::AdtConstructorType(std::string type_name,
-                                       std::string constructor,
-                                       std::vector<std::string> type_params,
-                                       std::vector<std::shared_ptr<Type>> fields) noexcept
-    : Type(TypeKind::AdtConstructor), type_name(std::move(type_name)),
-      constructor(std::move(constructor)), type_params(std::move(type_params)),
-      fields(std::move(fields)) {}
-
-bool AdtConstructorType::equals(Type *other) const noexcept {
-    if (!other || other->kind != TypeKind::AdtConstructor) return false;
-    const auto* constructor_type = static_cast<AdtConstructorType*>(other);
-    return type_name == constructor_type->type_name && constructor == constructor_type->constructor;
-}
-
 std::string BinaryNode::op_to_string(const Op op) noexcept {
     switch (op) {
     case Op::Add:
@@ -413,6 +387,18 @@ std::string BinaryNode::op_to_string(const Op op) noexcept {
         return "%";
     case Op::Pow:
         return "^";
+    case Op::LeftDiv:
+        return "\\";
+    case Op::DotAdd:
+        return ".+";
+    case Op::DotSub:
+        return ".-";
+    case Op::DotMul:
+        return ".*";
+    case Op::DotDiv:
+        return "./";
+    case Op::DotPow:
+        return ".^";
     case Op::Gt:
         return ">";
     case Op::Ge:
@@ -593,23 +579,13 @@ LiteralPayloadNode::LiteralPayloadNode(
       lower_closed(lower_closed),
       upper_closed(upper_closed) {}
 
-TypeDeclNode::TypeDeclNode(const size_t line, const size_t col,
-                           std::string name,
-                           std::vector<std::string> type_params,
-                           std::vector<AdtConstructorDecl> constructors) noexcept
-    : StmtNode(ASTKind::TypeDecl, line, col), name(std::move(name)), qualified_name(this->name),
-      type_params(std::move(type_params)), constructors(std::move(constructors)) {}
-
-Pattern::Pattern(const Kind kind, const size_t line, const size_t col, std::string name) noexcept
-    : kind(kind), line(line), col(col), name(std::move(name)) {}
-
-MatchExprNode::MatchExprNode(const size_t line, const size_t col,
-                             std::shared_ptr<ExprNode> target,
-                             std::vector<MatchArm> arms) noexcept
-    : ExprNode(ASTKind::MatchExpr, line, col), target(std::move(target)), arms(std::move(arms)) {}
-
 VarDeclNode::VarDeclNode(const size_t line, const size_t col, decltype(id) id, std::shared_ptr<Type> type, const bool is_mutable) noexcept
     : StmtNode(ASTKind::VarDecl, line, col), id(std::move(id)), type(std::move(type)), is_mutable(is_mutable) {}
+
+TupleDeclNode::TupleDeclNode(const size_t line, const size_t col, decltype(bindings) bindings,
+                             std::shared_ptr<ExprNode> init_value) noexcept
+    : StmtNode(ASTKind::TupleDecl, line, col), bindings(std::move(bindings)),
+      init_value(std::move(init_value)) {}
 
 AssignStmtNode::AssignStmtNode(const size_t line, const size_t col,
                                std::shared_ptr<ExprNode> lhs,
@@ -658,14 +634,14 @@ std::shared_ptr<NativeFunctionType> NativeFuncDeclNode::make_type(KernelNativeTa
 NativeFuncCallExpr::NativeFuncCallExpr(const SuffixParenNode *sp) noexcept
     : ExprNode(*sp), expr(sp->expr), suffix(sp->suffix),
       can_fast(sp->can_fast), pipe_first(sp->pipe_first),
-      is_adt_constructor(sp->is_adt_constructor),
-      adt_type_name(sp->adt_type_name), adt_constructor(sp->adt_constructor),
       argument_order(sp->argument_order) {
     kind = ASTKind::NativeFuncCall;
 }
 
-LoopStmtNode::LoopStmtNode(const size_t line, const size_t col, decltype(expr) expr, std::vector<std::shared_ptr<StmtNode> > body) noexcept
-    : StmtNode(ASTKind::LoopStmt, line, col), expr(std::move(expr)), body(std::move(body)) {}
+LoopStmtNode::LoopStmtNode(const size_t line, const size_t col, bool conditional,
+                           decltype(expr) expr, std::vector<std::shared_ptr<StmtNode>> body) noexcept
+    : StmtNode(ASTKind::LoopStmt, line, col), conditional(conditional),
+      expr(std::move(expr)), body(std::move(body)) {}
 
 ContinueStmtNode::ContinueStmtNode(const size_t line, const size_t col) noexcept
     : StmtNode(ASTKind::ContinueStmt, line, col) {}

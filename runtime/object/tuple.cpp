@@ -12,6 +12,12 @@ void combine_hash(std::size_t& seed, const std::size_t value) noexcept {
 }
 }
 
+Value tuple_value(std::span<const Value> fields) {
+    auto* tuple = new TupleObj(fields.size());
+    for (size_t i = 0; i < fields.size(); ++i) tuple->set(i, fields[i]);
+    return Value(tuple, ValueKind::Tuple);
+}
+
 bool TupleObj::equals(const TupleObj& other) const {
     if (len_ != other.len_) return false;
     for (std::size_t i = 0; i < len_; ++i) {

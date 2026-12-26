@@ -1,67 +1,11 @@
-import std.mathematics_error
-import std.integrate.types
-import std.integrate.raw
+static "liblamina"
 
-func adaptive(integrand func(num) -> num, lower num, upper num, absolute_tolerance num, relative_tolerance num, max_depth int, precision int) -> types.IntegralResult {
-    match raw.adaptive(integrand, lower, upper, absolute_tolerance, relative_tolerance, max_depth, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func value(result types.IntegralResult) -> num {
-    raw.value(result)
-}
-
-func status(result types.IntegralResult) -> text {
-    raw.status(result)
-}
-
-func trapezoid(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num {
-    match raw.trapezoid(integrand, lower, upper, intervals, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func simpson(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num {
-    match raw.simpson(integrand, lower, upper, intervals, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gauss_legendre(integrand func(num) -> num, lower num, upper num, order int, precision int) -> num {
-    match raw.gauss_legendre(integrand, lower, upper, order, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func romberg(integrand func(num) -> num, lower num, upper num, tolerance num, max_iterations int, precision int) -> types.IntegralResult {
-    match raw.romberg(integrand, lower, upper, tolerance, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func tanh_sinh(integrand func(num) -> num, lower num, upper num, tolerance num, max_nodes int, precision int) -> types.IntegralResult {
-    match raw.tanh_sinh(integrand, lower, upper, tolerance, max_nodes, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gauss_hermite(integrand func(num) -> num, order int, precision int) -> num {
-    match raw.gauss_hermite(integrand, order, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gauss_laguerre(integrand func(num) -> num, order int, precision int) -> num {
-    match raw.gauss_laguerre(integrand, order, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func adaptive(integrand func(num) -> num, lower num, upper num, absolute_tolerance num, relative_tolerance num, max_depth int, precision int) -> (num, num, int, text) = "@integrate.integration_adaptive" # Inherit
+func adaptive(integrand func(num) -> num, lower num, upper num, absolute_tolerance num, relative_tolerance num, max_depth int, precision int, breakpoints array<num>) -> (num, num, int, text) = "@integrate.integration_adaptive_points" # Inherit
+func trapezoid(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num = "@integrate.integration_trapezoid" # Inherit
+func simpson(integrand func(num) -> num, lower num, upper num, intervals int, precision int) -> num = "@integrate.integration_simpson" # Inherit
+func gauss_legendre(integrand func(num) -> num, lower num, upper num, order int, precision int) -> num = "@integrate.integration_gauss_legendre" # Inherit
+func romberg(integrand func(num) -> num, lower num, upper num, tolerance num, max_iterations int, precision int) -> (num, num, int, text) = "@integrate.integration_romberg" # Inherit
+func tanh_sinh(integrand func(num) -> num, lower num, upper num, tolerance num, max_nodes int, precision int) -> (num, num, int, text) = "@integrate.integration_tanh_sinh" # Inherit
+func gauss_hermite(integrand func(num) -> num, order int, precision int) -> num = "@integrate.integration_gauss_hermite" # Inherit
+func gauss_laguerre(integrand func(num) -> num, order int, precision int) -> num = "@integrate.integration_gauss_laguerre" # Inherit

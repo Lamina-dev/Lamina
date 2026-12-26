@@ -16,6 +16,7 @@
 #include <vector>
 #include <limits>
 #include <new>
+#include <sstream>
 
 namespace {
 
@@ -72,7 +73,7 @@ bool old_bytecode_rejected() {
                                  "bytecode_version.lm", result))
         return false;
     if (result.binary.size() < 8) return false;
-    for (const char version : {1, 2, 3, 4}) {
+    for (const char version : {1, 2, 3, 4, 5, 6, 7}) {
         auto old_binary = result.binary;
         old_binary[4] = version;
         try {
@@ -84,6 +85,27 @@ bool old_bytecode_rejected() {
         }
     }
     return true;
+}
+
+bool mismatched_builtin_rejected() {
+    lmx::Compiler compiler;
+    lmx::CompileResult result;
+    if (!compiler.compile_source(
+            "static \"liblamina\"\nfunc sample(input array<num>) -> num = \"fake_simplify\"\n",
+            "bad_signature.lm", result)) return false;
+    constexpr std::string_view symbol = "fake_simplify";
+    constexpr std::string_view key = "@cas.simplify";
+    static_assert(symbol.size() == key.size());
+    const auto found = std::ranges::search(result.binary, symbol);
+    if (found.empty()) return false;
+    std::ranges::copy(key, found.begin());
+    try {
+        lmx::runtime::CodeModuleObj module(std::move(result.binary));
+    } catch (const lmx::runtime::VmFault& error) {
+        return error.type() == lmx::runtime::RuntimeErrorType::ModuleLoad &&
+            std::string_view(error.what()).find("invalid builtin signature") != std::string_view::npos;
+    }
+    return false;
 }
 
 bool exact_number_constants() {
@@ -184,15 +206,15 @@ bool symbol_bindings() {
     return vm.run(&module) == 0;
 }
 
-bool match_statement_values() {
+bool branch_statement_values() {
     lmx::Compiler compiler;
     lmx::CompileResult result;
     if (!compiler.compile_source(
             "var visits = 0\n"
-            "let value = match true {\n"
-            "    true => { loop 2 { visits = visits + 1 } },\n"
-            "    false => null\n"
-            "}\n"
+            "let value = if true {\n"
+            "    loop 2 { visits = visits + 1 }\n"
+            "    null\n"
+            "} else { null }\n"
             "if value != null { raise(\"statement arm lost null\") }\n"
             "if visits != 2 { raise(\"statement arm lost side effects\") }\n"
             "func void_body() -> null {\n"
@@ -209,13 +231,10 @@ bool match_statement_values() {
             "let discard_ref = discard\n"
             "if discard_ref(11) != null { raise(\"empty callable returned a parameter\") }\n"
             "func mixed(value bool) -> int? {\n"
-            "    match value { true => { loop 0 {} }, false => 7 }\n"
+            "    if value { loop 0 {}\nnull } else { 7 }\n"
             "}\n"
             "func statement_or_call(value bool) -> null {\n"
-            "    match value {\n"
-            "        true => if value { loop 0 {} },\n"
-            "        false => void_body()\n"
-            "    }\n"
+            "    if value { loop 0 {}\nnull } else { void_body() }\n"
             "}\n"
             "if mixed(true) != null { raise(\"mixed statement arm value changed\") }\n"
             "if mixed(false) != 7 { raise(\"mixed numeric arm value changed\") }\n"
@@ -223,32 +242,35 @@ bool match_statement_values() {
             "if statement_or_call(true) != null or statement_or_call(false) != null {\n"
             "    raise(\"statement or void call arm result changed\")\n"
             "}\n"
-            "type Box<T> = Box(T)\n"
             "func preserve(value num) -> num {\n"
-            "    match Box(\"bound\") {\n"
-            "        Box(value) => { if value != \"bound\" { raise(\"pattern value\") } }\n"
+            "    {\n"
+            "        let (value, length) = (\"bound\", 5)\n"
+            "        if value != \"bound\" { raise(\"tuple text binding\") }\n"
+            "        if length != 5 { raise(\"tuple integer binding\") }\n"
             "    }\n"
             "    value\n"
             "}\n"
-            "if preserve(42) != 42 { raise(\"pattern overwrote parameter\") }\n"
+            "if preserve(42) != 42 { raise(\"tuple overwrote parameter\") }\n"
             "func guarded(value num) -> num {\n"
-            "    match Box(7) {\n"
-            "        Box(value) if value == 8 => raise(\"guard accepted\"),\n"
-            "        _ => { if value != 42 { raise(\"failed guard leaked binding\") } }\n"
-            "    }\n"
+            "    let candidate int? = null\n"
+            "    if candidate != null {\n"
+            "        let (value, limit) = (candidate, 8)\n"
+            "        if value == limit { raise(\"guard accepted\") }\n"
+            "    } else if value != 42 { raise(\"failed guard leaked binding\") }\n"
             "    value\n"
             "}\n"
             "if guarded(42) != 42 { raise(\"guard overwrote parameter\") }\n"
             "func nested(value num) -> num {\n"
-            "    match Box(7) {\n"
-            "        Box(value) => {\n"
-            "            match Box(\"inner\") {\n"
-            "                Box(value) => { if value != \"inner\" { raise(\"nested pattern\") } }\n"
-            "            }\n"
-            "            { var value = 9\nvalue = value + 1\n"
-            "              if value != 10 { raise(\"local shadow assignment\") } }\n"
-            "            if value != 7 { raise(\"nested scope overwrote pattern\") }\n"
+            "    {\n"
+            "        let (value, key) = (7, \"inner\")\n"
+            "        {\n"
+            "            let (value, copy) = (key, 7)\n"
+            "            if value != \"inner\" { raise(\"nested tuple text\") }\n"
+            "            if copy != 7 { raise(\"nested tuple integer\") }\n"
             "        }\n"
+            "        { var value = 9\nvalue = value + 1\n"
+            "          if value != 10 { raise(\"local shadow assignment\") } }\n"
+            "        if value != 7 { raise(\"nested scope overwrote tuple binding\") }\n"
             "    }\n"
             "    value\n"
             "}\n"
@@ -258,11 +280,12 @@ bool match_statement_values() {
             "  if arrays[0][0] != 3 { raise(\"shadowed array store\") } }\n"
             "if arrays[0][0] != 1 { raise(\"shadowed array store changed outer binding\") }\n"
             "func early(value num) -> num {\n"
-            "    match Box(value-35) { Box(value) => if value == 7 { return value } }\n"
+            "    { let (value, target) = (value-35, 7)\n"
+            "      if value == target { return value } }\n"
             "    value\n"
             "}\n"
-            "if early(42) != 7 or early(43) != 43 { raise(\"pattern early return changed\") }\n",
-            "match_statement_values.lm", result))
+            "if early(42) != 7 or early(43) != 43 { raise(\"tuple early return changed\") }\n",
+            "branch_statement_values.lm", result))
         return false;
     lmx::runtime::CodeModuleObj module(std::move(result.binary));
     lmx::runtime::LaminaVM vm(0, nullptr);
@@ -271,24 +294,21 @@ bool match_statement_values() {
     return compiler.compile_source(
         "import std\n"
         "import std.linalg\n"
-        "import std.cas.geometry\n"
-        "import std.cas.conditions\n"
+        "import std.cas.assumptions as asm\n"
         "sym x\n"
         "let f = std.cas.symbolic_function(\"f\", 1)\n"
-        "match std.cas.calculus.jacobian([std.cas.parse(\"x/x\"), f(x)], [x]) {\n"
-        "    geometry.GeometryUnevaluated(value, premises) => {\n"
-        "        std.printf(\"first=%s\\nheld=%s\\n\", std.cas.to_text(linalg.element_at(value, 0, 0)),\n"
-        "            std.cas.to_text(linalg.element_at(value, 1, 0)))\n"
-        "        var index = 0\n"
-        "        loop premises.length {\n"
-        "            match premises[index] {\n"
-        "                conditions.Condition(subject, property, truth) => std.printf(\"condition=%s,%s,%d\\n\", std.cas.to_text(subject), property, truth),\n"
-        "                _ => raise(\"unexpected scoped premise\")\n"
-        "            }\n"
-        "            index = index + 1\n"
-        "        }\n"
-        "    },\n"
-        "    _ => raise(\"expected a held Jacobian\")\n"
+        "let value = std.cas.calculus.jacobian([std.cas.parse(\"x/x\"), f(x)], [x])\n"
+        "if not std.cas.is_unevaluated(value) { raise(\"expected a held Jacobian\") }\n"
+        "print(linalg.element_at(value, 0, 0), linalg.element_at(value, 1, 0))\n"
+        "let premises = std.cas.conditions_of(value)\n"
+        "var index = 0\n"
+        "loop premises.length {\n"
+        "    let fact = asm.scalar_fact(premises[index])\n"
+        "    if fact != null {\n"
+        "        let (subject, property, truth) = fact\n"
+        "        print(subject, property, truth)\n"
+        "    } else { raise(\"unexpected scoped premise\") }\n"
+        "    index = index + 1\n"
         "}\n",
         "jacobian_payload_probe.lm", result);
 }
@@ -327,17 +347,23 @@ bool numeric_binding_contracts() {
         "var values = [10, 20]\nvalues[1<m>] = 30\n",
         "loop 2<s> {}\n",
         "let count int<m> = 2<m>\nloop count {}\n",
-        "import std\nstd.approximate(1/3)\n",
-        "type Box<T> = Box(T)\nlet value Box<int> = Box(1/2)\n",
+        "use std.math.{evalf}\nevalf(1/3)\n",
+        "use std.math.{evalf}\nevalf(1/3, 5, mode=1)\n",
         "let values set<int> = {1/2}\n",
-        "type Box<T> = Box(T)\nlet value Box<num> = Box(1)\n",
-        "type Box<T> = Box(T)\nlet narrow Box<int> = Box(1)\nlet wide Box<num> = narrow\n",
-        "type Box<T> = Box(T)\nlet value Box<array<int>> = Box([1/2])\n",
-        "type Box<T> = Box(T)\nlet value Box<(int, int)> = Box((1, 1/2))\n",
-        "type Box<T> = Box(T)\nlet value Box<int?> = Box(1/2)\n",
-        "type Box<T> = Box(T)\nlet value Box<int<m>> = Box(1<cm>)\n",
-        "type Box<T> = Box(T)\nlet value Box<num> = Box(1<m>)\n",
-        "sym x\nlet value Binding<num, num> = x => 1\n",
+        "let narrow set<int> = {1}\nlet wide set<num> = narrow\n",
+        "let wide set<num> = {1 as num}\nlet narrow set<int> = wide\n",
+        "let value set<array<int>> = {[1/2]}\n",
+        "let value set<(int, int)> = {(1, 1/2)}\n",
+        "let value set<int?> = {1/2}\n",
+        "let value set<int<m>> = {1<cm>}\n",
+        "let value set<num> = {1<m>}\n",
+        "let value rule = (1, 2)\n",
+        "let value basis = {1 as num}\n",
+        "import std.cas.equation_solving\nsym x\n"
+        "let b = equation_solving.groebner_basis([x], [x])\n"
+        "equation_solving.fglm(equation_solving.polynomials(b), [x], \"Lex\")\n",
+        "import std.cas.equation_solving\nsym x\n"
+        "let value set<num> = equation_solving.groebner_basis([x], [x])\n",
         "static \"liblamina\"\nfunc native(value frac) -> num = \"lmx_printf\"\nlet f func(real) -> num = native\n",
         "static \"liblamina\"\nfunc native(value frac) -> num = \"lmx_printf\"\nlet f func(frac, int) -> num = native\n",
         "static \"liblamina\"\nfunc native(value num) -> frac = \"lmx_printf\"\nlet f func(num) -> num = native\n",
@@ -389,20 +415,16 @@ bool numeric_binding_contracts() {
             "func later() -> int = \"lmx_printf\"\n"
             "func entered() -> int = \"lmx_printf\"\n"
             "func probe(f func(num) -> num, value num, expected int) -> int = \"lmx_printf\"\n"
-            "type Box<T> = Box(T)\n"
-            "type Empty<T> = Empty\n"
             "unit meter = 1<m>\n"
-            "let integer_box Box<int> = Box(1)\n"
-            "let nullable_box Box<int?> = integer_box\n"
-            "let nested Box<array<int>> = Box([])\n"
-            "let empty_nested Box<Empty<int>> = Box(Empty)\n"
-            "let alias_box Box<int<meter>> = Box(1<m>)\n"
+            "let nested set<array<int>> = {}\n"
+            "let empty_nested set<set<int>> = {}\n"
+            "let alias_set set<int<meter>> = {1<m>}\n"
             "let numbers set<int> = {1, 2}\n"
             "let empty set<int> = {}\n"
             "let element num = 1\n"
-            "let number_box Box<num> = Box(element)\n"
+            "let number_pair (num, int) = (element, 2)\n"
             "let number_set set<num> = {element}\n"
-            "let integer_binding Binding<int, int> = Binding(1, 2)\n"
+            "let integer_binding rule = 1 => 2\n"
             "let numeric_binding rule = (1 as num) => (2 as num)\n"
             "let meters int<m> = 1000<mm>\n"
             "if (meters as scalar) != 1 { raise(\"binding did not normalize unit\") }\n"
@@ -594,23 +616,23 @@ bool native_callable_contracts() {
             "func fraction_direct_case(value num) -> num { fraction(value, later()) }\n"
             "func complex_direct_case(value num) -> num { complex_value(value, later()) }\n"
             "sym x\n"
-            "if probe(fraction_case, std.approximate(1/2, 5), 1) != 1 { raise(\"frac boundary lost\") }\n"
+            "if probe(fraction_case, std.math.evalf(1/2, 5, mode=\"step\"), 1) != 1 { raise(\"frac boundary lost\") }\n"
             "if probe(complex_case, x, 2) != 1 { raise(\"complex boundary lost\") }\n"
-            "if probe(fraction_direct_case, std.approximate(1/2, 5), 1) != 1 { raise(\"direct frac boundary lost\") }\n"
+            "if probe(fraction_direct_case, std.math.evalf(1/2, 5, mode=\"step\"), 1) != 1 { raise(\"direct frac boundary lost\") }\n"
             "if probe(complex_direct_case, x, 2) != 1 { raise(\"direct complex boundary lost\") }\n"
             "if probe(fraction_case, 1/2, 0) != 1 { raise(\"exact frac rejected\") }\n"
             "if probe(complex_case, (-1)^(1/2), 0) != 1 { raise(\"closed complex rejected\") }\n"
             "if probe(fraction_direct_case, 1/2, 0) != 1 { raise(\"direct exact frac rejected\") }\n"
             "if probe(complex_direct_case, (-1)^(1/2), 0) != 1 { raise(\"direct closed complex rejected\") }\n"
-            "if probe_fraction(fraction, std.approximate(1/2, 5), 1) != 1 { raise(\"invoke frac boundary lost\") }\n"
+            "if probe_fraction(fraction, std.math.evalf(1/2, 5, mode=\"step\"), 1) != 1 { raise(\"invoke frac boundary lost\") }\n"
             "if probe_complex(complex_value, x, 2) != 1 { raise(\"invoke complex boundary lost\") }\n"
             "if probe_fraction(fraction, 1/2, 0) != 1 { raise(\"invoke exact frac rejected\") }\n"
             "if probe_complex(complex_value, (-1)^(1/2), 0) != 1 { raise(\"invoke closed complex rejected\") }\n"
-            "if probe(fraction_return_case, std.approximate(1/2, 5), 1) != 1 { raise(\"frac return boundary lost\") }\n"
+            "if probe(fraction_return_case, std.math.evalf(1/2, 5, mode=\"step\"), 1) != 1 { raise(\"frac return boundary lost\") }\n"
             "if probe(complex_return_case, x, 2) != 1 { raise(\"complex return boundary lost\") }\n"
             "if probe(fraction_return_case, 1/2, 0) != 1 { raise(\"exact frac return rejected\") }\n"
             "if probe(complex_return_case, (-1)^(1/2), 0) != 1 { raise(\"closed complex return rejected\") }\n"
-            "if probe_fraction_result(fraction_result, std.approximate(1/2, 5), 1) != 1 { raise(\"invoke frac return boundary lost\") }\n"
+            "if probe_fraction_result(fraction_result, std.math.evalf(1/2, 5, mode=\"step\"), 1) != 1 { raise(\"invoke frac return boundary lost\") }\n"
             "if probe_complex_result(complex_result, x, 2) != 1 { raise(\"invoke complex return boundary lost\") }\n"
             "if probe_fraction_result(fraction_result, 1/2, 0) != 1 { raise(\"invoke exact frac return rejected\") }\n"
             "if probe_complex_result(complex_result, (-1)^(1/2), 0) != 1 { raise(\"invoke closed complex return rejected\") }\n",
@@ -662,6 +684,52 @@ bool native_allocation_probe(const LmValue* callable, const LmValue* value) {
     }
     const auto recovered = vm->invoke(target, arguments);
     return recovered && *recovered == arguments.front();
+}
+
+bool numeric_callback_errors() {
+    using lmx::runtime::MathErrorCode;
+    lmx::runtime::LaminaVM vm(0, nullptr);
+    const auto run = [&](const std::string& source, std::ostringstream& diagnostics) {
+        lmx::Compiler compiler;
+        lmx::CompileResult result;
+        if (!compiler.compile_source(source, "callback_error.lm", result)) return false;
+        lmx::runtime::CodeModuleObj module(std::move(result.binary));
+        return vm.run(&module, &diagnostics) != 0;
+    };
+    const std::string source = R"lm(import std.integrate
+
+func sample(value num) -> num {
+    let values array<num> = [value]
+    values[4]
+}
+)lm";
+    const auto& error = vm.last_error();
+    std::ostringstream direct;
+    if (!run(source + "sample(0)\n", direct) || !error ||
+        error->code != MathErrorCode::IndexOutOfBounds ||
+        !direct.str().contains("callback_error.lm:5:5: IndexOutOfRangeError: ")) return false;
+    const auto message = error->message;
+    std::ostringstream callback;
+    if (!run(source + "integrate.adaptive(sample, 0, 1, 0.001, 0.001, 20, 30)\n", callback) ||
+        !error || error->code != MathErrorCode::CallbackFailure ||
+        error->cause != lmx::runtime::RuntimeErrorType::IndexOutOfRange ||
+        error->message != message || !error->location || error->location->line != 5 ||
+        error->location->column != 5 || !callback.str().contains(
+            "callback_error.lm:5:5: CallbackFailure: callback: IndexOutOfRangeError: " + message))
+        return false;
+
+    // A three-panel step rounds 1/3 before the integrand rejects its second sample.
+    std::ostringstream parse;
+    return run(R"lm(import std.cas
+import std.integrate
+func sample(value num) -> num {
+    if value == 0 { return 1 }
+    cas.parse("1+")
+}
+integrate.trapezoid(sample, 0, 1, 3, 15)
+)lm", parse) && error && error->code == MathErrorCode::ParseError &&
+        error->location && error->location->line == 5 &&
+        error->offset == 2 && error->numeric_status != 0;
 }
 
 bool native_allocation_failures() {
@@ -824,14 +892,80 @@ int main() {
     fs::create_directories(root);
     CHECK(unique_array_write());
     CHECK(old_bytecode_rejected());
+    CHECK(mismatched_builtin_rejected());
     CHECK(exact_number_constants());
     CHECK(symbol_bindings());
-    CHECK(match_statement_values());
+    CHECK(branch_statement_values());
     CHECK(numeric_binding_contracts());
     CHECK(native_callable_contracts());
+    CHECK(numeric_callback_errors());
     CHECK(native_allocation_failures());
     CHECK(native_callable_units());
     CHECK(native_printf_contracts());
+
+    for (const auto* source : {
+             "type Legacy<T> = Legacy(T)\n",
+             "let x = match true { true => 1, false => 2 }\n",
+             "let x = Option.Some(1)\n", "let x = Result.Ok(1)\n",
+             "func identity(x Option<int>) -> int { 1 }\n",
+             "func identity(x Result<int, text>) -> int { 1 }\n",
+             "let (a, b) = 1\n", "let (a, b) = (1, 2, 3)\n",
+             "let (a, b, c) = (1, 2)\n", "let (a, a) = (1, 2)\n",
+             "let (x, I) = (1, 2)\n", "func I() -> num { 0 }\n",
+             "func f(I num) -> num { I^2 }\n", "unit I\n",
+             "static \"liblamina\"\nfunc I(x num) -> num = \"lmx_printf\"\n",
+             "static \"liblamina\"\nfunc f(I num) -> num = \"lmx_printf\"\n",
+             "import std.math as I\n", "use std.math.{pi as I}\n",
+             "use std.math.{I, pi as I}\n", "use std.math.{I}\nlet I = 0\n",
+             "func f(x int, x text) -> int { 1 }\n",
+             "static \"liblamina\"\nfunc f(x int, x int) -> int = \"lmx_printf\"\n",
+             "use std.math.{pi as raise}\n", "let tick = 3\nunit tick\n",
+             "import std.math as m\nimport std.math as m\n",
+             "import std.math as m\nfunc m() -> num { 2 }\n",
+             "use std.math.{pi as p}\nstatic \"liblamina\"\nfunc p() -> num = \"lmx_printf\"\n",
+             "func f(x num) -> num { sym x\nx^2 }\n",
+             "func f(x num) -> num { let (x, _) = (2, 3)\nx }\n",
+             "func f(x num) -> num { use std.math.{pi as x}\nx }\n",
+             "let x = 3\nsym x\n", "sym x\nlet x = 3\n", "sym x, x\n", "sym x\nsym x\n",
+             "var x = 1\nlet x = 2\n", "const x = 1\nvar x = 2\n",
+             "let f = 1\nfunc f() -> num { 2 }\n", "func f() -> num { 2 }\nlet f = 1\n",
+             "use std.math.{pi}\nsym pi\n", "sym pi\nuse std.math.{pi}\n",
+             "use std.math.{pi as p}\nlet p = 17\n", "let p = 17\nuse std.math.{pi as p}\n",
+             "use std.math.{pi as p}\nlet (_, p) = (1, 2)\n",
+             "use std.math.{sin as f}\nfunc f(x num) -> num { x + 1 }\n",
+             "use std.math.{pi as p, e as p}\n", "import std.math as m\nsym m\n",
+             "let m = 3\nimport std.math as m\n", "import std.math as m\nuse std.math.{e as m}\n",
+             "func f() -> num { use std.math.{pi as p}\np }\nlet outside = p\n",
+             "{ use std.math.{pi as p}\nlet inside = p }\nlet outside = p\n",
+             "loop 1 { import std.math as m }\nlet outside = m.pi\n",
+             "while true { use std.math.{pi as p}\nbreak }\nlet outside = p\n",
+             "while\n", "while \"not a condition\" { break }\n",
+             "while 1 { break }\n", "while true { break }\ncontinue\n", "while {}\n",
+             "let invalid = +true\n", "let invalid = +(1 < 2)\n",
+             "let invalid = 2 \\ 3\n", "let invalid = 2 .+ 3\n",
+             "func bad(m matrix<num>, v vector<num>) -> vector<num> { m .* v }\n",
+             "func bad(m matrix<num>) -> matrix<num> { m / 2 }\n",
+             "func bad(m matrix<num>) -> matrix<num> { m \\ 2 }\n",
+             "func bad(m matrix<num>) -> matrix<num> { m .+ 1<m> }\n",
+             "let (a, b) = (1, true)\nlet bad text = b\n",
+             "let (a, b) = (1, 2)\na = 3\n",
+             "let x text = null\n", "let x text? = 1\n",
+             "func wrong(x int?) -> int { if x == null { x + 1 } else { x } }\n",
+             "func leaked(x int?) -> int { if x != null { x + 1 }\nx + 1 }\n",
+             "func bad(x (int, int)?) -> int { let (a, b) = x\na + b }\n",
+             "print(1, sep=42)\n", "print(1, end=null)\n",
+             "print(1, sep=\",\", sep=\";\")\n", "print(1, unknown=\"!\")\n",
+             "print(1, end=\"\", 2)\n", "sin(0)\n",
+             "func f(x int) -> int { x }\nf(x=1, x=2)\n",
+             "func f(x int) -> int { x }\nf(y=1)\n",
+             "func f(x int) -> int { x }\nf(1, x=2)\n"}) {
+        lmx::Compiler compiler;
+        lmx::CompileResult result;
+        if (compiler.compile_source(source, "invalid_binding.lm", result)) {
+            std::cerr << "unexpectedly accepted: " << source;
+            ++failures;
+        }
+    }
 
     const std::vector<std::string> readonly_writes = {
         "let values = [1]\nvalues[0] = 2\n",
@@ -882,52 +1016,157 @@ int main() {
     // Main-file compilation, nested imports, duplicate imports, and execution.
     CHECK(compile_and_run_file(main_source, true));
 
-    write_text(root / "native_math.lm",
-               "import std.mathematics_error\n"
-               "static \"liblamina\"\n"
-               "func absolute(value num) -> Result<num, mathematics_error.MathError> = \"lmx_kernel_math_abs\"\n"
-               "func lookup(value num) -> Result<num, mathematics_error.MathError> = \"lmx_kernel_math_abs\"\n"
-               "func lookup(lhs num, rhs num) -> Result<num, mathematics_error.MathError> = \"lmx_kernel_math_pow\"\n");
+    std::string wide = "var _0 = 2\nlet entries = [";
+    for (size_t i = 0; i < 260; ++i) wide += "_0, ";
+    wide += "if true { _0 = 9\n_0 } else { 0 }]\n"
+            "if entries[0] != 2 or entries[259] != 2 or entries[260] != 9 or _0 != 9 {\n"
+            "    raise(\"wide array snapshot\")\n}\n";
+    write_text(root / "wide.lm", wide);
+    CHECK(compile_and_run_file(root / "wide.lm", false));
+
+    write_text(root / "local_names.lm", R"lm(
+import std.math as m
+use std.math.{pi as p, I as imaginary}
+func inner(p num) -> num {
+    import c as m
+    p + m.value()
+}
+if inner(4) != 7 or I^2 != -1 or 2I != 2*imaginary { raise("parameter or module shadow") }
+{
+    use std.math.{e as p}
+    if p != m.e { raise("local import") }
+    {
+        let p = 42
+        if p != 42 { raise("local variable") }
+    }
+    if p != m.e { raise("local import not restored") }
+}
+if p != m.pi { raise("outer import not restored") }
+let outer = 9
+{
+    use c.{value as outer}
+    if outer() != 3 { raise("local function alias") }
+}
+if outer != 9 { raise("outer value not restored") }
+)lm");
+    CHECK(compile_and_run_file(root / "local_names.lm", false));
+
+    write_text(root / "units.lm", "unit tick\n");
+    write_text(root / "unit_shadow.lm",
+               "import c as u\n{ import units as u\nlet local = 1<u.tick>\n"
+               "if (local as scalar) != 1 { raise(\"local unit\") } }\n"
+               "if u.value() != 3 { raise(\"global module\") }\n");
+    CHECK(compile_and_run_file(root / "unit_shadow.lm", false));
+    write_text(root / "local_unit.lm",
+               "{ import units as u\nlet local = 1<u.tick> }\nlet outside = 2<u.tick>\n");
+    CHECK(compilation_fails(root / "local_unit.lm"));
+
+    write_text(root / "unknown.lm", "sym x\nwhile x == 1 { raise(\"unexpected branch\") }\n");
+    write_text(root / "snapshot.lm", R"lm(
+use std.cas.{simplify, conditions_of, subs}
+sym a
+var x = simplify(a/a)
+let (old, _) = (x, if true { x = 8
+    x } else { 0 })
+if conditions_of(old).length == 0 or x != 8 { raise("snapshot lost its domain") }
+subs(old, a => 0)
+)lm");
+    write_text(root / "valid.lm", R"lm(
+import c
+var i = 0
+var total = 0
+while i < c.value() {
+    i = i + 1
+    if i == 2 { continue }
+    loop 2 {
+        total = total + i
+        break
+    }
+    if i > 3 { raise("condition not reevaluated") }
+}
+while false { raise("entered a false loop") }
+while true {
+    total = total + 1
+    break
+}
+if i != 3 or total != 5 { raise("loop control") }
+var pending int? = 12
+while pending != null {
+    if pending + 1 != 13 { raise("while narrowing") }
+    pending = null
+}
+)lm");
+    {
+        auto* state = lmx_newState();
+        auto* vm = lmx_newLaminaVM(state, 0, nullptr);
+        const auto& last_error = reinterpret_cast<lmx::runtime::LaminaVM*>(vm)->last_error();
+        const auto run = [&](const char* file, int status) {
+            auto* module = lmx_doFile(state, (root / file).string().c_str(), true);
+            CHECK(module && lmx_vmRunModule(state, vm, module) == status);
+        };
+        run("unknown.lm", 1);
+        CHECK(last_error && last_error->code == lmx::runtime::MathErrorCode::Inconclusive);
+        CHECK(compile_and_run_file(single_source, true));
+        CHECK(last_error && last_error->code == lmx::runtime::MathErrorCode::Inconclusive);
+        run("valid.lm", 0);
+        CHECK(!last_error);
+        run("snapshot.lm", 1);
+        CHECK(last_error && last_error->code == lmx::runtime::MathErrorCode::DomainError);
+        CHECK(!lmx_doFile(state, (root / "local_unit.lm").string().c_str(), true));
+        run("valid.lm", 0);
+        CHECK(!last_error);
+        lmx_deleteState(state);
+    }
+    CHECK(compile_and_run_file(root / "valid.lm", true));
+
+    const auto project = root / "project";
+    write_text(project / "modules/std/math/module.lm", "const pi num = 3\n");
+    write_text(project / "modules/std/local.lm", "const wrong = 5\n");
+    write_text(project / "std/math/module.lm", "const pi num = 4\n");
+    write_text(project / "local.lm", "const answer = 42\n");
+    write_text(project / "which.lm",
+               "use std.math.{pi}\nuse std.cas.{same_structure}\nimport local\n"
+               "if same_structure(pi, 3) or same_structure(pi, 4) or local.answer != 42 {\n"
+               "    raise(\"wrong module root\")\n}\n");
+    write_text(project / "untrusted.lm", "import std.local\n");
+    const auto cwd = fs::current_path();
+    for (const auto& dir : {project, project / "modules"}) {
+        fs::current_path(dir);
+        CHECK(compile_and_run_file(project / "which.lm", true));
+        CHECK(compilation_fails(project / "untrusted.lm"));
+    }
+    fs::current_path(cwd);
+
     write_text(root / "native_runtime.lm",
-               "import std.mathematics_error\n"
+               "import std.cas\n"
                "static \"liblamina\"\n"
                "func output(fmt text, ...) -> int = \"lmx_printf\"\n"
-               "func exact(value frac) -> Result<text, mathematics_error.MathError> = \"lmx_kernel_computer_algebra_to_text\"\n"
-               "func broad(value num) -> Result<text, mathematics_error.MathError> = \"lmx_kernel_computer_algebra_to_text\"\n");
+               "func exact(value frac) -> text { cas.to_text(value) }\n"
+               "func broad(value num) -> text { cas.to_text(value) }\n");
     write_text(root / "native_package.lm",
-               "import native_math\n"
+               "import std.math\n"
                "import native_runtime\n");
     write_text(root / "native_routing.lm",
                "import native_package\n"
-               "import std.mathematics_error\n"
-               "static \"liblamina\"\n"
-               "func local_absolute(value num) -> Result<num, mathematics_error.MathError> = \"lmx_kernel_math_abs\"\n"
-               "func unwrap(value Result<num, mathematics_error.MathError>) -> num {\n"
-               "match value { Result.Ok(number) => number, Result.Err(_) => raise(\"native math failed\") }\n"
-               "}\n"
-               "func invoke(f func(num) -> Result<num, mathematics_error.MathError>, value num) -> num { unwrap(f(value)) }\n"
-               "func render(f func(num) -> Result<text, mathematics_error.MathError>, value num) -> text {\n"
-               "match f(value) { Result.Ok(text) => text, Result.Err(_) => raise(\"native alias failed\") }\n"
-               "}\n"
+               "use std.math.{abs, evalf}\n"
+               "func invoke(f func(num) -> num, value num) -> num { f(value) }\n"
+               "func render(f func(num) -> text, value num) -> text { f(value) }\n"
                "let expected = 17\n"
                "let expected_power = 256\n"
                "let expected_unit_size = 1000\n"
-               "let absolute = native_package.native_math.absolute\n"
-               "if unwrap(absolute(-17)) != expected { raise(\"native value failed\") }\n"
+               "let absolute = native_package.math.abs\n"
+               "if absolute(-17) != expected { raise(\"native value failed\") }\n"
                "sym alias_symbol\n"
-               "let rendered = match native_package.native_runtime.broad(alias_symbol) {\n"
-               "Result.Ok(value) => value,\n"
-               "Result.Err(_) => \"failed\"\n"
-               "}\n"
+               "let rendered = native_package.native_runtime.broad(alias_symbol)\n"
                "if rendered != \"alias_symbol\" { raise(\"native alias contract changed\") }\n"
                "let exact = native_package.native_runtime.broad\n"
                "let alias = exact\n"
                "if render(alias, alias_symbol) != rendered { raise(\"native first-class contract changed\") }\n"
                "let broad = native_package.native_runtime.exact\n"
-               "match broad(1/2) { Result.Ok(_) => null, Result.Err(_) => raise(\"native exact alias failed\") }\n"
-               "if unwrap(local_absolute(-17)) != expected { raise(\"native library changed\") }\n"
-               "if unwrap(native_package.native_math.lookup(-17)) != expected { raise(\"native overload failed\") }\n"
-               "if unwrap(native_package.native_math.lookup(2, 8)) != expected_power { raise(\"native symbol changed\") }\n"
+               "if broad(1/2) != exact(1/2) { raise(\"native exact alias failed\") }\n"
+               "if abs(-17) != expected { raise(\"native library changed\") }\n"
+               "if native_package.math.log(1) != 0 or evalf(native_package.math.log(8, 2), 30) != 3 { raise(\"native overload failed\") }\n"
+               "if native_package.math.pow(2, 8) != expected_power { raise(\"native symbol changed\") }\n"
                "if invoke(absolute, -17) != expected { raise(\"native callback changed\") }\n"
                "var trace = 0\n"
                "let ordinary = ({\n"
@@ -937,7 +1176,7 @@ int main() {
                "trace = trace * 10 + 2\n"
                "17\n"
                "})\n"
-               "if unwrap(ordinary) != expected { raise(\"native call changed\") }\n"
+               "if ordinary != expected { raise(\"native call changed\") }\n"
                "if trace != 12 { raise(\"native call order failed\") }\n"
                "trace = 0\n"
                "let piped = ({\n"
@@ -947,11 +1186,11 @@ int main() {
                "trace = trace * 10 + 2\n"
                "absolute\n"
                "})()\n"
-               "if unwrap(piped) != expected { raise(\"native pipeline changed\") }\n"
+               "if piped != expected { raise(\"native pipeline changed\") }\n"
                "if trace != 12 { raise(\"native pipeline order failed\") }\n"
                "let output = native_package.native_runtime.output\n"
                "if output(\"\") != 0 { raise(\"native printer changed\") }\n"
-               "if unwrap(local_absolute(1<km> as num)) != expected_unit_size { raise(\"native unit materialization failed\") }\n"
+               "if abs(1<km> as num) != expected_unit_size { raise(\"native unit materialization failed\") }\n"
                "if (1<km> as num) != 1000 { raise(\"native unit binding failed\") }\n");
     CHECK(compile_and_run_file(root / "native_routing.lm", false));
 
@@ -998,21 +1237,16 @@ int main() {
 
     write_text(root / "failed_import.lm",
                "import failed_dependency\n"
-               "func value() -> num {\n"
-               "match failed_dependency.value() {\n"
-               "Result.Ok(value) => value,\n"
-               "Result.Err(error) => raise(error)\n"
-               "}\n"
-               "}\n"
+               "func value() -> num { failed_dependency.value() }\n"
                "if value() != 1 { raise(\"import recovery changed result\") }\n");
     for (const auto* source : {
              "static \"liblamina\"\nfunc value() = \"lmx_printf\"\n",
-             "func target(input num) -> num { input }\nfunc value() -> num { match target() { Result.Ok(value) => value, Result.Err(error) => raise(error) } }\n",
-             "type Invalid = Invalid(tensor)\n",
-             "func value() -> num { match missing() { Result.Ok(value) => value, Result.Err(error) => raise(error) } }\n",
-             "func value() -> num { match 1 { Result.Ok(value) => value, Result.Err(error) => raise(error) } }\n",
-             "func value() -> num { match true { true if missing() => 1, _ => 0 } }\n",
-             "func value() -> num { match true { true => missing(), _ => 0 } }\n",
+             "func target(input num) -> num { input }\nfunc value() -> num { target() }\n",
+             "func invalid(x tensor) -> num { 1 }\n",
+             "func value() -> num { missing() }\n",
+             "func value() -> num { let (x, y) = 1\nx }\n",
+             "func value() -> num { if missing() { 1 } else { 0 } }\n",
+             "func value() -> num { if true { missing() } else { 0 } }\n",
              "let invalid int = \"text\"\n"}) {
         write_text(root / "failed_dependency.lm", source);
         lmx::Compiler compiler;
@@ -1022,7 +1256,7 @@ int main() {
         CHECK(compiler.compile_source("let value = 1\n",
                                      (root / "recovered_source.lm").string(), result));
         write_text(root / "failed_dependency.lm",
-                   "func value() -> Result<num, text> { Result.Ok(1 as num) }\n");
+                   "func value() -> num { 1 }\n");
         const bool recovered = compiler.compile_file(root / "failed_import.lm", result);
         CHECK(recovered);
         if (recovered) {

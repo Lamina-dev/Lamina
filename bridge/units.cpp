@@ -1,3 +1,4 @@
+#include "runtime/builtin.hpp"
 #include "bridge/value.hpp"
 #include "bridge/result.hpp"
 #include "bridge/conversions.hpp"
@@ -10,7 +11,7 @@ using namespace lmx::bridge;
 using lmx::runtime::math_context;
 
 namespace {
-lmcas::Expression quantity_argument(const LmValue* value) {
+lmcas::Expression quantity_argument(const Value* value) {
     auto expression = math_argument(value);
     if (!expression.quantity())
         throw lmx::runtime::VmFault(lmx::runtime::MathError{
@@ -19,85 +20,83 @@ lmcas::Expression quantity_argument(const LmValue* value) {
 }
 } // namespace
 
-extern "C" LM_API LmValue* lmx_kernel_units_from_cartesian(const LmValue* value, const StringObj* unit) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_quantity(
-            math_argument(value), unit->value(), math_context()), "units.quantity")));
-    });
+namespace lmx::runtime::builtins {
+Value units_units_from_cartesian(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* unit = checked_object<StringObj>(&args[1]);
+    return Value(kernel_take(lmcas::units::display_quantity(
+        math_argument(value), unit->value(), math_context()), "units.quantity"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_convert(const LmValue* value, const StringObj* unit) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_convert(
-            quantity_argument(value), unit->value(), math_context()), "units.convert")));
-    });
+Value units_units_convert(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* unit = checked_object<StringObj>(&args[1]);
+    return Value(kernel_take(lmcas::units::display_convert(
+        quantity_argument(value), unit->value(), math_context()), "units.convert"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_value(const LmValue* value) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::strip_display(
-            quantity_argument(value), math_context()), "units.value")));
-    });
+Value units_units_value(BuiltinArgs args) {
+    const auto* value = &args[0];
+    return Value(kernel_take(lmcas::units::strip_display(
+        quantity_argument(value), math_context()), "units.value"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_strip(const LmValue* value) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::strip_base(
-            quantity_argument(value), math_context()), "units.strip")));
-    });
+Value units_units_strip(BuiltinArgs args) {
+    const auto* value = &args[0];
+    return Value(kernel_take(lmcas::units::strip_base(
+        quantity_argument(value), math_context()), "units.strip"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_unit(const LmValue* value) noexcept {
-    return abi_result_call(__func__, [&] {
-        const auto expression = quantity_argument(value);
-        return result_ok(new StringObj(expression.quantity()->display_unit), ValueKind::C_TextObj);
-    });
+Value units_units_unit(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto expression = quantity_argument(value);
+    return Value(new StringObj(expression.quantity()->display_unit), ValueKind::C_TextObj);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_is_dimensionless(const LmValue* value) noexcept {
-    return abi_result_call(__func__, [&] {
-        const auto expression = quantity_argument(value);
-        return result_ok(expression.quantity()->unit.dimension().is_dimensionless());
-    });
+Value units_units_is_dimensionless(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto expression = quantity_argument(value);
+    return Value(expression.quantity()->unit.dimension().is_dimensionless());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_add(const LmValue* lhs, const LmValue* rhs) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_arithmetic(
-            lmcas::units::DisplayOperation::Add, quantity_argument(lhs), quantity_argument(rhs),
-            math_context()), "units.add")));
-    });
+Value units_units_add(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    return Value(kernel_take(lmcas::units::display_arithmetic(
+        lmcas::units::DisplayOperation::Add, quantity_argument(lhs), quantity_argument(rhs),
+        math_context()), "units.add"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_subtract(const LmValue* lhs, const LmValue* rhs) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_arithmetic(
-            lmcas::units::DisplayOperation::Subtract, quantity_argument(lhs), quantity_argument(rhs),
-            math_context()), "units.subtract")));
-    });
+Value units_units_subtract(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    return Value(kernel_take(lmcas::units::display_arithmetic(
+        lmcas::units::DisplayOperation::Subtract, quantity_argument(lhs), quantity_argument(rhs),
+        math_context()), "units.subtract"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_multiply(const LmValue* lhs, const LmValue* rhs) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_arithmetic(
-            lmcas::units::DisplayOperation::Multiply, quantity_argument(lhs), quantity_argument(rhs),
-            math_context()), "units.multiply")));
-    });
+Value units_units_multiply(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    return Value(kernel_take(lmcas::units::display_arithmetic(
+        lmcas::units::DisplayOperation::Multiply, quantity_argument(lhs), quantity_argument(rhs),
+        math_context()), "units.multiply"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_divide(const LmValue* lhs, const LmValue* rhs) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_arithmetic(
-            lmcas::units::DisplayOperation::Divide, quantity_argument(lhs), quantity_argument(rhs),
-            math_context()), "units.divide")));
-    });
+Value units_units_divide(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    return Value(kernel_take(lmcas::units::display_arithmetic(
+        lmcas::units::DisplayOperation::Divide, quantity_argument(lhs), quantity_argument(rhs),
+        math_context()), "units.divide"));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_units_power(const LmValue* value, LmInt exponent) noexcept {
-    return abi_result_call(__func__, [&] {
-        return result_ok(Value(kernel_take(lmcas::units::display_arithmetic(
-            lmcas::units::DisplayOperation::Power, quantity_argument(value),
-            kernel_take(lmcas::integer(exponent, math_context()), "units.power"),
-            math_context()), "units.power")));
-    });
+Value units_units_power(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto exponent = concrete_integer(args[1], "pow");
+    return Value(kernel_take(lmcas::units::display_arithmetic(
+        lmcas::units::DisplayOperation::Power, quantity_argument(value),
+        kernel_take(lmcas::integer(exponent, math_context()), "units.power"),
+        math_context()), "units.power"));
 }
+} // namespace lmx::runtime::builtins

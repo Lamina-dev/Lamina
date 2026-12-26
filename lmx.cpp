@@ -11,11 +11,12 @@
 #include <cmath>
 #include <iostream>
 #include <cstdlib>
-#include <cstring>
 #include <cstdarg>
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
+#include <new>
 #include <optional>
 #include <utility>
 #include <cctype>
@@ -35,6 +36,10 @@ bool debug_dump_enabled() noexcept {
 #endif
 
 
+extern "C" LM_API bool lmx_print(const char* data, size_t size) noexcept {
+    return fwrite(data, 1, size, stdout) == size;
+}
+
 extern "C" LM_API LmInt lmx_printf(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
@@ -45,45 +50,36 @@ extern "C" LM_API LmInt lmx_printf(const char* fmt, ...) {
 
 
 LM_API LmState* lmx_newState() {
-    auto* node = static_cast<LmLinkedNode *>(malloc(sizeof(LmLinkedNode)));
-    memset(node, 0, sizeof(LmLinkedNode));
-    global_state = LmState {.n = node, .vm = nullptr};
-    return &global_state;
+    auto* state = global_state.n ? new (std::nothrow) LmState{} : &global_state;
+    if (!state) return nullptr;
+    state->n = new (std::nothrow) LmLinkedNode{};
+    if (!state->n) {
+        if (state != &global_state) delete state;
+        return nullptr;
+    }
+    return state;
 }
 LM_API void lmx_deleteState(const LmState* state) {
     delete reinterpret_cast<lmx::runtime::LaminaVM*>(state->vm);
-    const LmLinkedNode* node = state->n;
+    auto* node = state->n;
     while (node != nullptr) {
-        if (node->ptr != nullptr) {
-            static_cast<lmx::runtime::CodeModuleObj*>(node->ptr)->~CodeModuleObj();
-            free(node->ptr);
-        }
+        delete static_cast<lmx::runtime::CodeModuleObj*>(node->ptr);
         const auto last = node->last;
-        free((void*)node);
+        delete node;
         node = last;
     }
-}
-static LmLinkedNode* newLickedNode(LmLinkedNode* old) {
-    auto* node = static_cast<LmLinkedNode *>(malloc(sizeof(LmLinkedNode)));
-    node->last = old;
-    return node;
-}
-static void lmx_state_addNode(LmState* state, void* ptr) {
-    state->n = newLickedNode(state->n);
-    state->n->ptr = ptr;
+    if (state == &global_state) global_state = {};
+    else delete state;
 }
 
 static LmModule* lmx_newCodeModule(LmState* state, std::vector<uint8_t>&& binary) {
-    const auto storage = malloc(sizeof(lmx::runtime::CodeModuleObj));
-    if (storage == nullptr) return nullptr;
-    try {
-        new (storage) lmx::runtime::CodeModuleObj(std::move(binary));
-    } catch (...) {
-        free(storage);
-        throw;
-    }
-    lmx_state_addNode(state, storage);
-    return static_cast<LmModule*>(storage);
+    std::unique_ptr<lmx::runtime::CodeModuleObj> module(
+        new (std::nothrow) lmx::runtime::CodeModuleObj(std::move(binary)));
+    if (!module) return nullptr;
+    auto* node = new (std::nothrow) LmLinkedNode{module.get(), state->n};
+    if (!node) return nullptr;
+    state->n = node;
+    return reinterpret_cast<LmModule*>(module.release());
 }
 
 void lmx_printASTFromString(LmState*, FILE *file, const char *code, const char* name) {
@@ -184,11 +180,8 @@ LmModule *lmx_doFile(LmState *state, const char* name, bool is_main_module) {
 }
 
 int lmx_vmRunModule(LmState*, LaminaVM* vm, LmModule* module) {
-    if (module == nullptr) return 1;
-    return
-    reinterpret_cast<lmx::runtime::LaminaVM*>(vm)
-    ->
-    run(reinterpret_cast<lmx::runtime::CodeModuleObj*>(module));
+    return reinterpret_cast<lmx::runtime::LaminaVM*>(vm)->run(
+        reinterpret_cast<lmx::runtime::CodeModuleObj*>(module), &std::cerr);
 }
 
 void lmx_vmEval(LmState*, LaminaVM*, LmValue*, const char *code) {

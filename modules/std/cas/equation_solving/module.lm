@@ -1,247 +1,47 @@
-import std.mathematics_error
-import std.cas.raw.equation_solving
+static "liblamina"
 
-func with_assumptions(context assumptions, equation num, variable text) -> array<num> {
-    match equation_solving.with_assumptions(context, equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func system(equations array<num>, variables array<text>) -> array<table> = "@cas.equation_solving.cas_system_by_names" # Consume
+func system(equations array<num>, variables array<num>) -> array<table> = "@cas.equation_solving.cas_system_by_symbols" # Consume
+func polynomial_system(equations array<num>, variables array<text>) -> array<table> = "@cas.equation_solving.cas_polynomial_system_by_names" # Consume
+func polynomial_system(equations array<num>, variables array<num>) -> array<table> = "@cas.equation_solving.cas_polynomial_system_by_symbols" # Consume
+func parametric_system(equations array<num>, unknowns array<text>, parameters array<text>) -> set<vector<num>> = "@cas.equation_solving.cas_parametric_system_by_names" # Consume
+func parametric_system(equations array<num>, unknowns array<num>, parameters array<num>) -> set<vector<num>> = "@cas.equation_solving.cas_parametric_system_by_symbols" # Consume
+func parametric_system(context assumptions, equations array<num>, unknowns array<text>, parameters array<text>) -> set<vector<num>> = "@cas.equation_solving.cas_parametric_system_with_assumptions_by_names" # Consume
+func parametric_system(context assumptions, equations array<num>, unknowns array<num>, parameters array<num>) -> set<vector<num>> = "@cas.equation_solving.cas_parametric_system_with_assumptions_by_symbols" # Consume
+func parametric_piecewise(equations array<num>, unknowns array<text>, parameters array<text>) -> array<(array<condition>, set<vector<num>>)> = "@cas.equation_solving.cas_parametric_piecewise_by_names" # Consume
+func parametric_piecewise(equations array<num>, unknowns array<num>, parameters array<num>) -> array<(array<condition>, set<vector<num>>)> = "@cas.equation_solving.cas_parametric_piecewise_by_symbols" # Consume
 
-func system(equations array<num>, variables array<text>) -> array<table> {
-    match equation_solving.system(equations, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func groebner_basis(generators array<num>, variables array<text>) -> basis = "@cas.equation_solving.groebner_names" # Inherit
+func groebner_basis(generators array<num>, variables array<num>) -> basis = "@cas.equation_solving.groebner_symbols" # Inherit
+func groebner_basis(generators array<num>, variables array<text>, order text) -> basis = "@cas.equation_solving.groebner_order_names" # Inherit
+func groebner_basis(generators array<num>, variables array<num>, order text) -> basis = "@cas.equation_solving.groebner_order_symbols" # Inherit
+func reduced_groebner_basis(generators array<num>, variables array<text>) -> basis = "@cas.equation_solving.reduced_names" # Inherit
+func reduced_groebner_basis(generators array<num>, variables array<num>) -> basis = "@cas.equation_solving.reduced_symbols" # Inherit
+func reduced_groebner_basis(generators array<num>, variables array<text>, order text) -> basis = "@cas.equation_solving.reduced_order_names" # Inherit
+func reduced_groebner_basis(generators array<num>, variables array<num>, order text) -> basis = "@cas.equation_solving.reduced_order_symbols" # Inherit
+func polynomials(source basis) -> set<num> = "@cas.equation_solving.polynomials" # Inherit
+func normal_form(polynomial num, source basis) -> num = "@cas.equation_solving.normal_form" # Inherit
+func quotient_dimension(source basis) -> num = "@cas.equation_solving.quotient_dimension" # Inherit
+func fglm(source basis, variables array<text>, order text) -> basis = "@cas.equation_solving.fglm_names" # Inherit
+func fglm(source basis, variables array<num>, order text) -> basis = "@cas.equation_solving.fglm_symbols" # Inherit
+func ideal_membership(polynomial num, source basis) -> bool = "@cas.equation_solving.membership" # Consume
+func ideal_membership(polynomial num, generators array<num>, variables array<text>) -> bool = "@cas.equation_solving.membership_names" # Consume
+func ideal_membership(polynomial num, generators array<num>, variables array<num>) -> bool = "@cas.equation_solving.membership_symbols" # Consume
+func elimination_ideal(source basis, count int) -> set<num> = "@cas.equation_solving.eliminate" # Inherit
+func elimination_ideal(generators array<num>, variables array<text>, count int) -> set<num> = "@cas.equation_solving.eliminate_names" # Inherit
+func elimination_ideal(generators array<num>, variables array<num>, count int) -> set<num> = "@cas.equation_solving.eliminate_symbols" # Inherit
 
-func system(equations array<num>, variables array<num>) -> array<table> {
-    match equation_solving.system(equations, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_system(equations array<num>, variables array<text>) -> array<table> {
-    match equation_solving.polynomial_system(equations, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_system(equations array<num>, variables array<num>) -> array<table> {
-    match equation_solving.polynomial_system(equations, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_system_result(equations array<num>, variables array<text>, domain text) -> equation_solving.PolynomialSystemSolutions {
-    match equation_solving.polynomial_system_result(equations, variables, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_system_result(equations array<num>, variables array<num>, domain text) -> equation_solving.PolynomialSystemSolutions {
-    match equation_solving.polynomial_system_result(equations, variables, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_system(equations array<num>, unknowns array<text>, parameters array<text>) -> array<table> {
-    match equation_solving.parametric_system(equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_system(equations array<num>, unknowns array<num>, parameters array<num>) -> array<table> {
-    match equation_solving.parametric_system(equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_system(context assumptions, equations array<num>, unknowns array<text>, parameters array<text>) -> array<table> {
-    match equation_solving.parametric_system(context, equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_system(context assumptions, equations array<num>, unknowns array<num>, parameters array<num>) -> array<table> {
-    match equation_solving.parametric_system(context, equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_piecewise(equations array<num>, unknowns array<text>, parameters array<text>) -> equation_solving.ParametricPiecewise {
-    match equation_solving.parametric_piecewise(equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_piecewise(equations array<num>, unknowns array<num>, parameters array<num>) -> equation_solving.ParametricPiecewise {
-    match equation_solving.parametric_piecewise(equations, unknowns, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func groebner_basis(polynomials array<num>, variables array<text>) -> set<num> {
-    match equation_solving.groebner_basis(polynomials, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func groebner_basis(polynomials array<num>, variables array<num>) -> set<num> {
-    match equation_solving.groebner_basis(polynomials, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reduced_groebner_basis(polynomials array<num>, variables array<text>) -> set<num> {
-    match equation_solving.reduced_groebner_basis(polynomials, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reduced_groebner_basis(polynomials array<num>, variables array<num>) -> set<num> {
-    match equation_solving.reduced_groebner_basis(polynomials, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func ideal_membership(polynomial num, basis array<num>, variables array<text>) -> bool {
-    match equation_solving.ideal_membership(polynomial, basis, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func ideal_membership(polynomial num, basis array<num>, variables array<num>) -> bool {
-    match equation_solving.ideal_membership(polynomial, basis, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func elimination_ideal(basis array<num>, variables array<text>, count int) -> set<num> {
-    match equation_solving.elimination_ideal(basis, variables, count) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func elimination_ideal(basis array<num>, variables array<num>, count int) -> set<num> {
-    match equation_solving.elimination_ideal(basis, variables, count) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequalities(expressions array<num>, relations array<text>, variable text) -> set<num> {
-    match equation_solving.inequalities(expressions, relations, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequalities(expressions array<num>, relations array<text>, variable num) -> set<num> {
-    match equation_solving.inequalities(expressions, relations, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rational_inequality(numerator num, denominator num, relation text, variable text) -> set<num> {
-    match equation_solving.rational_inequality(numerator, denominator, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rational_inequality(numerator num, denominator num, relation text, variable num) -> set<num> {
-    match equation_solving.rational_inequality(numerator, denominator, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequality(expression num, relation text, variable text) -> set<num> {
-    match equation_solving.inequality(expression, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequality(expression num, relation text, variable num) -> set<num> {
-    match equation_solving.inequality(expression, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequality_result(expression num, relation text, variable text) -> equation_solving.InequalitySolutions {
-    match equation_solving.inequality_result(expression, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequality_result(expression num, relation text, variable num) -> equation_solving.InequalitySolutions {
-    match equation_solving.inequality_result(expression, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequalities_result(expressions array<num>, relations array<text>, variable text) -> equation_solving.InequalitySolutions {
-    match equation_solving.inequalities_result(expressions, relations, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inequalities_result(expressions array<num>, relations array<text>, variable num) -> equation_solving.InequalitySolutions {
-    match equation_solving.inequalities_result(expressions, relations, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rational_inequality_result(numerator num, denominator num, relation text, variable text) -> equation_solving.InequalitySolutions {
-    match equation_solving.rational_inequality_result(numerator, denominator, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rational_inequality_result(numerator num, denominator num, relation text, variable num) -> equation_solving.InequalitySolutions {
-    match equation_solving.rational_inequality_result(numerator, denominator, relation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_inequality(expression num, relation text, variable text, parameters array<text>) -> equation_solving.InequalitySolutions {
-    match equation_solving.parametric_inequality(expression, relation, variable, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parametric_inequality(expression num, relation text, variable num, parameters array<num>) -> equation_solving.InequalitySolutions {
-    match equation_solving.parametric_inequality(expression, relation, variable, parameters) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func real_domain(expression num, variable num) -> set<num> = "@cas.equation_solving.real_domain" # Consume
+func rational_range(expression num, variable num) -> set<num> = "@cas.equation_solving.rational_range" # Consume
+func floor_partition(expression num, variable num, index num) -> array<(num, set<num>)> = "@cas.equation_solving.floor_partition" # Consume
+func parameter_values(expression num, relation text, variable num, parameter num, quantifier text) -> set<num> = "@cas.equation_solving.parameter_values" # Consume
+func parameter_values(predicate num, variable num, parameter num, quantifier text) -> set<num> = "@cas.equation_solving.parameter_values_predicate" # Consume
+func inequality(expression num, relation text, variable text) -> set<num> = "@cas.equation_solving.cas_inequality_result_by_name" # Consume
+func inequality(expression num, relation text, variable num) -> set<num> = "@cas.equation_solving.cas_inequality_result_by_symbol" # Consume
+func inequalities(expressions array<num>, relations array<text>, variable text) -> set<num> = "@cas.equation_solving.cas_inequalities_result_by_name" # Consume
+func inequalities(expressions array<num>, relations array<text>, variable num) -> set<num> = "@cas.equation_solving.cas_inequalities_result_by_symbol" # Consume
+func inequalities(expressions array<num>, relations array<text>, variable num, parameters array<num>) -> set<num> = "@cas.equation_solving.parametric_inequalities" # Consume
+func rational_inequality(numerator num, denominator num, relation text, variable text) -> set<num> = "@cas.equation_solving.cas_rational_inequality_result_by_name" # Consume
+func rational_inequality(numerator num, denominator num, relation text, variable num) -> set<num> = "@cas.equation_solving.cas_rational_inequality_result_by_symbol" # Consume
+func parametric_inequality(expression num, relation text, variable text, parameters array<text>) -> set<num> = "@cas.equation_solving.cas_parametric_inequality_by_name" # Consume
+func parametric_inequality(expression num, relation text, variable num, parameters array<num>) -> set<num> = "@cas.equation_solving.cas_parametric_inequality_by_symbol" # Consume

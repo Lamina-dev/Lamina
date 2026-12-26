@@ -30,6 +30,7 @@ struct Scope {
         MathShape shape{MathShape::None};
         std::optional<lmcas::Expression> constant_value{};
         std::optional<size_t> callable_arity{};
+        std::string imported_member;
     };
     enum class ScopeType {
         Function, Block, Loop
@@ -61,7 +62,7 @@ enum class ASTKind {
     SuffixParen,
     SuffixBracket,
     ParamsDeclNode,
-    FuncImpl, TailReturn, IfExpr, VarDecl, BreakStmt,
+    FuncImpl, TailReturn, IfExpr, VarDecl, TupleDecl, BreakStmt,
     AssignStmt, AsExpr, DotExpr,
     NativeFuncDecl,
     NativeFuncCall,
@@ -71,8 +72,6 @@ enum class ASTKind {
     SymDecl,
     PipeExpr,
     LiteralPayload,
-    TypeDecl,
-    MatchExpr,
     ArrayLiteral,
     TupleLiteral,
     TupleGetExpr,
@@ -83,7 +82,7 @@ enum class ASTKind {
 
 enum class TypeKind {
     Basic, Array, Named, Unknown, Never, String, Function, None, NativeFunction,
-    Module, AdtConstructor, Nullable, Tuple, Numeric, Equivalence, ErasedValue
+    Module, Nullable, Tuple, Numeric, Equivalence, ErasedValue
 };
 struct Type {
     TypeKind kind;
@@ -113,7 +112,6 @@ struct ModuleType : Type {
     std::vector<hir::Scope::Var> exports;
     std::vector<std::string> function_slots;
     std::vector<std::string> native_slots;
-    std::vector<std::shared_ptr<TypeDeclNode>> adt_exports;
     std::vector<std::shared_ptr<TypeDeclNode>> contract_declarations;
     std::vector<std::pair<std::string, UnitDefinition>> unit_exports;
     explicit ModuleType(std::string target_path,
@@ -121,12 +119,11 @@ struct ModuleType : Type {
                         std::string binding_name,
                         std::vector<hir::Scope::Var> exports,
                         std::vector<std::string> function_slots = {},
-                        std::vector<std::shared_ptr<TypeDeclNode>> adt_exports = {},
                         std::vector<std::pair<std::string, UnitDefinition>> unit_exports = {}) noexcept
     : Type(TypeKind::Module), target_path(std::move(target_path)), load_path(std::move(load_path)),
       binding_name(std::move(binding_name)), exports(std::move(exports)),
       function_slots(std::move(function_slots)),
-      adt_exports(std::move(adt_exports)), unit_exports(std::move(unit_exports)) {}
+      unit_exports(std::move(unit_exports)) {}
 
 public:
     bool equals(Type *other) const noexcept override;
@@ -267,7 +264,7 @@ private:
 public:
     bool equals(Type *other) const noexcept override;
 };
-enum class KernelNativeTask { None, Constant, SymbolicFunction };
+enum class KernelNativeTask { None, Constant, SymbolicFunction, Print, Evalf };
 
 struct NativeFunctionType : Type {
     friend class TypePool;
@@ -305,19 +302,6 @@ struct NullableType : Type {
 
     bool equals(Type *other) const noexcept override;
 };
-struct AdtConstructorType : Type {
-    std::string type_name;
-    std::string constructor;
-    std::vector<std::string> type_params;
-    std::vector<std::shared_ptr<Type>> fields;
-
-    AdtConstructorType(std::string type_name,
-                       std::string constructor,
-                       std::vector<std::string> type_params,
-                       std::vector<std::shared_ptr<Type>> fields) noexcept;
-    bool equals(Type *other) const noexcept override;
-};
-
 struct ArrayType : Type {
     friend class TypePool;
 
@@ -437,8 +421,6 @@ struct LiteralNode : ExprNode {
 
 struct IdentifierNode : ExprNode {
     std::string id;
-    bool is_zero_adt_constructor{false};
-    std::string adt_type_name;
     std::string compiled_symbol;
 
     explicit IdentifierNode(size_t line, size_t col, std::string id) noexcept;
@@ -448,15 +430,9 @@ struct SuffixParenNode : ExprNode {
     std::shared_ptr<ExprNode> expr;
     std::shared_ptr<ExprsNode> suffix;
     bool can_fast{false};
-    enum class Intrinsic { None, Approximate };
-    Intrinsic intrinsic{Intrinsic::None};
     bool pipe_first{false};
-    bool is_adt_constructor{false};
-    std::string adt_type_name;
-    std::string adt_constructor;
     std::vector<std::shared_ptr<Type>> argument_contracts;
     std::vector<std::string> argument_names;
-    size_t intrinsic_value_index{0};
     std::vector<size_t> argument_order;
 
     explicit SuffixParenNode(size_t line, size_t col, std::shared_ptr<ExprNode> expr,
@@ -467,9 +443,6 @@ struct NativeFuncCallExpr : ExprNode {
     std::shared_ptr<ExprsNode> suffix;
     bool can_fast{false};
     bool pipe_first{false};
-    bool is_adt_constructor{false};
-    std::string adt_type_name;
-    std::string adt_constructor;
     std::vector<size_t> argument_order;
     bool kernel_constant_task{false};
 
@@ -486,6 +459,7 @@ struct SuffixBracketNode : ExprNode {
 
 struct UnaryNode : ExprNode {
     enum class Op {
+        Pos,
         Neg,
         Not,
     };
@@ -498,6 +472,7 @@ struct UnaryNode : ExprNode {
 struct BinaryNode : ExprNode {
     enum class Op {
         Add, Sub, Mul, Div, Mod, Pow,
+        LeftDiv, DotAdd, DotSub, DotMul, DotDiv, DotPow,
         Gt, Ge, Lt, Le, Eq, Ne, And, Or, In, NotIn, Bind,
         SetUnion, SetIntersection, SetSymmetricDifference, Subset, Equivalent
     };
@@ -590,6 +565,14 @@ struct VarDeclNode : StmtNode {
     explicit VarDeclNode(size_t line, size_t col, decltype(id) id, std::shared_ptr<Type> type, bool is_mutable) noexcept;
 };
 
+struct TupleDeclNode : StmtNode {
+    std::vector<std::shared_ptr<VarDeclNode>> bindings;
+    std::shared_ptr<ExprNode> init_value;
+
+    TupleDeclNode(size_t line, size_t col, decltype(bindings) bindings,
+                  std::shared_ptr<ExprNode> init_value) noexcept;
+};
+
 struct AssignStmtNode : StmtNode {
     std::shared_ptr<ExprNode> lhs;
     std::shared_ptr<ExprNode> rhs;
@@ -668,63 +651,28 @@ struct AdtConstructorDecl {
     std::vector<std::shared_ptr<Type>> fields;
 };
 
-struct TypeDeclNode : StmtNode {
+struct TypeDeclNode {
     std::string name;
     std::string qualified_name;
     std::vector<std::string> type_params;
     std::vector<AdtConstructorDecl> constructors;
-
-    TypeDeclNode(size_t line, size_t col,
-                 std::string name,
-                 std::vector<std::string> type_params,
-                 std::vector<AdtConstructorDecl> constructors) noexcept;
 };
 
-struct Pattern {
-    enum class Kind { Wildcard, Binding, Literal, Constructor };
-
-    Kind kind;
-    size_t line;
-    size_t col;
-    std::string name;
-    std::string compiled_symbol;
-    std::shared_ptr<LiteralNode> literal;
-    std::vector<Pattern> fields;
-    std::string adt_type_name;
-    std::shared_ptr<Type> type;
-
-    Pattern(Kind kind, size_t line, size_t col, std::string name = {}) noexcept;
-};
-
-struct MatchArm {
-    Pattern pattern;
-    std::shared_ptr<ExprNode> guard;
-    std::shared_ptr<ExprNode> value;
-};
-
-struct MatchExprNode : ExprNode {
-    std::shared_ptr<ExprNode> target;
-    std::vector<MatchArm> arms;
-
-    MatchExprNode(size_t line, size_t col,
-                  std::shared_ptr<ExprNode> target,
-                  std::vector<MatchArm> arms) noexcept;
-};
 struct DotExprNode : ExprNode {
     std::shared_ptr<ExprNode> expr;
     std::shared_ptr<IdentifierNode> rhs;
-    bool is_zero_adt_constructor{false};
-    std::string adt_type_name;
     std::string compiled_symbol;
     explicit DotExprNode(size_t line, size_t col, std::shared_ptr<ExprNode> expr, std::shared_ptr<IdentifierNode> rhs) noexcept;
 
 };
 
 struct LoopStmtNode : StmtNode {
+    bool conditional;
     std::shared_ptr<ExprNode> expr;
     std::vector<std::shared_ptr<StmtNode>> body;
 
-    explicit LoopStmtNode(size_t line, size_t col, decltype(expr) expr, std::vector<std::shared_ptr<StmtNode>> body) noexcept;
+    explicit LoopStmtNode(size_t line, size_t col, bool conditional, decltype(expr) expr,
+                          std::vector<std::shared_ptr<StmtNode>> body) noexcept;
 };
 
 struct ContinueStmtNode : StmtNode {
@@ -733,6 +681,8 @@ struct ContinueStmtNode : StmtNode {
 
 struct ImportStmtNode : StmtNode {
     std::string name;
+    std::string alias;
+    std::vector<std::pair<std::string, std::string>> members;
 
     explicit ImportStmtNode(size_t line, size_t col, decltype(name) name) noexcept;
 };
@@ -802,7 +752,6 @@ struct Module {
     std::string lib_name;
     std::vector<std::shared_ptr<StmtNode>> decls;
     std::vector<std::shared_ptr<NativeFuncDeclNode>> native_funcs;
-    std::vector<std::shared_ptr<TypeDeclNode>> adt_exports;
     std::vector<std::shared_ptr<TypeDeclNode>> contract_declarations;
     std::vector<std::pair<std::string, UnitDefinition>> unit_exports;
     std::vector<std::string> function_slots;
@@ -848,16 +797,11 @@ public:
     [[nodiscard]] std::shared_ptr<Type> named(std::string name,
                                               std::vector<std::shared_ptr<Type>> args = {}) noexcept;
     [[nodiscard]] std::shared_ptr<Type> nullable(std::shared_ptr<Type> value_type) noexcept;
-    [[nodiscard]] std::shared_ptr<Type> adt_constructor(std::string type_name,
-                                                        std::string constructor,
-                                                        std::vector<std::string> type_params,
-                                                        std::vector<std::shared_ptr<Type>> fields) noexcept;
     [[nodiscard]] std::shared_ptr<Type> module(std::string target_path,
                                                std::string load_path,
                                                std::string binding_name,
                                                std::vector<hir::Scope::Var> exports,
                                                std::vector<std::string> function_slots = {},
-                                               std::vector<std::shared_ptr<TypeDeclNode>> adt_exports = {},
                                                std::vector<std::pair<std::string, UnitDefinition>> unit_exports = {}) noexcept;
 
     [[nodiscard]] std::shared_ptr<Type> unknown() noexcept;

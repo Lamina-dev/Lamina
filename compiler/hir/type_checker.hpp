@@ -1,6 +1,5 @@
 #pragma once
 #include <optional>
-#include <unordered_map>
 
 #include "../ast/ast.hpp"
 
@@ -33,23 +32,25 @@ class TypeCkContext {
     std::vector<Scope> scope_stack;
 
     std::vector<Scope::Var> global_scope;
-    std::unordered_map<std::string, TypeDeclNode*> adt_types;
-    std::unordered_map<std::string, std::pair<TypeDeclNode*, AdtConstructorDecl*>> adt_constructors;
+    std::shared_ptr<ModuleType> print_module;
+    std::shared_ptr<ModuleType> linalg_module;
+    std::vector<const Scope::Var*> non_null;
     UnitSystem unit_system;
-    const std::vector<std::string>* template_parameters{nullptr};
     size_t binding_counter{0};
 
 
     std::optional<Scope::Var *> find_var(const std::string &name) noexcept;
 
     std::optional<Scope::Var *> find_global(const std::string &name) noexcept;
-    std::shared_ptr<ModuleType> find_module_type(const std::string& name) noexcept;
+    Scope::Var* current_binding(const std::string& name) noexcept;
+    bool check_binding(const std::string& name, const ASTNode& node);
+    std::pair<const Scope::Var*, bool> null_test(const ExprNode* condition) noexcept;
+    std::optional<UnitDefinition> resolve_unit(const UnitSpec& spec);
+    std::shared_ptr<ModuleType> import_module(const std::string& name, const ASTNode& node);
+    void qualify_import(std::shared_ptr<ExprNode>& expr);
     std::shared_ptr<Type> resolve_type(const std::shared_ptr<Type>& type);
     bool is_equality_comparable(const std::shared_ptr<Type>& type) noexcept;
     bool check_writable_path(const ExprNode* expr) noexcept;
-    TypeDeclNode* find_module_adt(ModuleType* module, const std::string& name) noexcept;
-    std::pair<TypeDeclNode*, AdtConstructorDecl*> find_module_constructor(
-        ModuleType* module, const std::string& name) noexcept;
 
     static void new_var(std::string name, std::shared_ptr<Type> type, Scope *scope, bool is_mut = false) noexcept;
     void new_cur_scope_var(std::string name, std::shared_ptr<Type> type, bool is_mut = false) noexcept;

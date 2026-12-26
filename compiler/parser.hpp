@@ -11,15 +11,15 @@ class Parser {
     std::shared_ptr<ExprNode> parse_membership()    noexcept;
     std::shared_ptr<ExprNode> parse_comparison()    noexcept;
     std::shared_ptr<ExprNode> parse_as()            noexcept;
+    std::shared_ptr<ExprNode> parse_dot_addition()  noexcept;
     std::shared_ptr<ExprNode> parse_addition()      noexcept;   // + -
-    std::shared_ptr<ExprNode> parse_multi()         noexcept;   // * / %
-    std::shared_ptr<ExprNode> parse_exponent()      noexcept;   // ^
+    std::shared_ptr<ExprNode> parse_dot_multi()     noexcept;
+    std::shared_ptr<ExprNode> parse_multi()         noexcept;
+    std::shared_ptr<ExprNode> parse_exponent()      noexcept;
     std::shared_ptr<ExprNode> parse_term()          noexcept;
     std::shared_ptr<ExprNode> parse_primary()       noexcept;   // num, (expr), ident, table, mat, set...()[].
     std::shared_ptr<ExprNode> parse_block()         noexcept;
     std::shared_ptr<ExprNode> parse_if()            noexcept;
-    std::shared_ptr<ExprNode> parse_match()         noexcept;
-    Pattern parse_pattern()                         noexcept;
     std::shared_ptr<Type> parse_type() noexcept;
     std::shared_ptr<Type> parse_type_primary() noexcept;
     std::shared_ptr<ExprStmtNode> parse_param_name()      noexcept;
@@ -28,13 +28,11 @@ class Parser {
     std::shared_ptr<StmtNode> parse_func()              noexcept;
 
     std::shared_ptr<StmtNode> parse_var()               noexcept;
-    std::shared_ptr<StmtNode> parse_var_decl()          noexcept;
 
     std::shared_ptr<StmtNode> parse_loop() noexcept;
 
     std::shared_ptr<StmtNode> parse_return() noexcept;
     std::shared_ptr<StmtNode> parse_import() noexcept;
-    std::shared_ptr<StmtNode> parse_type_decl() noexcept;
     std::shared_ptr<StmtNode> parse_unit_decl() noexcept;
     UnitSpec parse_unit_spec() noexcept;
 

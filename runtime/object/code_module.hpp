@@ -2,12 +2,15 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string_view>
 #include <unordered_map>
 
 #include <lmcas/functions.hpp>
 #include "object.hpp"
 #include "value.hpp"
 #include "../binary.hpp"
+#include "../error.hpp"
 #include "../numeric.hpp"
 #include "dyncall/dyncall_types.h"
 #include "dynload/dynload.h"
@@ -37,6 +40,7 @@ public:
 enum class NativeAbiKind : uint8_t {
     Void, Int64, Bool, Double, Text, Value, Pointer, VarArgs, TextObject
 };
+enum class NativeBinding : uint8_t { C, Printf, Print, Builtin };
 struct NativeFuncObj {
     const void* addr;
 
@@ -45,7 +49,7 @@ struct NativeFuncObj {
     const NativeAbiKind* args_ty;
     const char* name;
     std::vector<NativeContract> contracts;
-    bool printf_format{false};
+    NativeBinding binding;
 
     explicit NativeFuncObj(
         const void* addr,
@@ -54,7 +58,7 @@ struct NativeFuncObj {
         NativeAbiKind ret_ty,
         const char* name,
         std::vector<NativeContract> contracts,
-        bool printf_format = false
+        NativeBinding binding = NativeBinding::C
     ) noexcept;
 };
 #if defined(_WIN32) || defined(_WIN64)
@@ -87,10 +91,13 @@ public:
     size_t code_len{};
     uint16_t local_count{};
     std::vector<uint8_t> raw_data{};
+    std::string_view source_name;
+    std::span<const uint8_t> source_map;
     explicit CodeModuleObj(std::vector<uint8_t>&& data);
     ~CodeModuleObj() noexcept;
 
 
+    [[nodiscard]] std::optional<SourceLocation> source_location(const uint8_t* instruction) const;
     [[nodiscard]] std::string   to_string   () const noexcept;
     [[nodiscard]] std::string   type_info   () const noexcept;
     [[nodiscard]] bool          equals(const Object* other) const noexcept;

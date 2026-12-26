@@ -1,1 +1,0 @@
-type IntegralResult = IntegralResult(num, num, int, text)

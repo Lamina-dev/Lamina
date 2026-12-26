@@ -4,12 +4,16 @@
 #include <vector>
 #include <span>
 #include <expected>
+#include <iosfwd>
+#include <optional>
 #include <string>
 #include <cmath>
 
 #include "error.hpp"
 #include "numeric.hpp"
+#include "builtin.hpp"
 #include "math_context.hpp"
+#include "math_result.hpp"
 #include "native_format.hpp"
 #include "object/math_error.hpp"
 #include "dyncall/dyncall.h"
@@ -43,6 +47,7 @@ class LaminaVM {
 
     std::span<char*> args;
     DCCallVM* call_vm;
+    std::optional<MathError> last_error_;
 
     Value execute(const uint8_t* start, Frame* stop_frame);
 
@@ -56,7 +61,7 @@ class LaminaVM {
         case NativeAbiKind::Bool:
             if (value->kind != ValueKind::Bool)
                 throw VmFault(MathError{MathErrorCode::DomainError, "native argument", "expected bool"});
-            dcArgBool(call_vm, value->bool_val); break;
+            dcArgBool(call_vm, condition_value(*value)); break;
         case NativeAbiKind::Double:
             dcArgDouble(call_vm, numeric_real(*value, "native argument")); break;
         case NativeAbiKind::Text:
@@ -93,7 +98,8 @@ public:
     explicit LaminaVM(int argc, char** argv);
     ~LaminaVM() noexcept;
 
-    int run(CodeModuleObj* prog) noexcept;
+    int run(CodeModuleObj* prog, std::ostream* diagnostics = nullptr) noexcept;
+    [[nodiscard]] const std::optional<MathError>& last_error() const noexcept { return last_error_; }
     std::expected<Value, MathError> invoke(
         const FuncObj& function, std::span<const Value> arguments) noexcept;
     std::expected<Value, MathError> invoke(
@@ -129,15 +135,13 @@ public:
     LMX_INLINE void native_call(const uint16_t idx, const uint8_t argc,
                                 std::span<const NativeAbiKind> variadic_hints = {}) {
         const auto* mod = cur_frame->mod;
-        if (!mod->native_lib_handle || idx >= mod->native_funcs.size())
+        if (idx >= mod->native_funcs.size())
             VM_ERROR(RuntimeErrorType::CanNotCalling, "native function not loaded");
         native_call(mod->native_funcs[idx], argc, variadic_hints);
     }
 
     LMX_INLINE void native_call(const NativeFuncObj& meta, const uint8_t argc,
                                 std::span<const NativeAbiKind> variadic_hints = {}) {
-        if (!call_vm) throw VmFault(MathError{
-            MathErrorCode::AllocationFailure, "native call", "cannot allocate native call state"});
         const bool variadic = meta.args_ty_len &&
             meta.args_ty[meta.args_ty_len - 1] == NativeAbiKind::VarArgs;
         const size_t fixed = meta.args_ty_len - (variadic ? 1 : 0);
@@ -145,9 +149,30 @@ public:
             throw VmFault(MathError{MathErrorCode::InvalidArgument, meta.name, "argument count mismatch"});
         if (meta.contracts.size() != static_cast<size_t>(meta.args_ty_len) + 1)
             throw VmFault(MathError{MathErrorCode::InvalidArgument, meta.name, "native contract count mismatch"});
-        if (meta.printf_format && (!variadic || fixed != 1 || meta.args_ty[0] != NativeAbiKind::Text))
+        if (meta.binding == NativeBinding::Builtin) {
+            const auto* end = regs + LMX_VM_REG_COUNT;
+            for (size_t i = 0; i < fixed; ++i)
+                apply_native_contract(*(end - 1 - i), meta.contracts[i], NativeAbiKind::Value);
+            auto result = call_builtin(*static_cast<const Builtin*>(meta.addr), end, argc);
+            declare_value_type(result, meta.contracts.back());
+            regs[0] = std::move(result);
+            return;
+        }
+        if (!call_vm) throw VmFault(MathError{
+            MathErrorCode::AllocationFailure, "native call", "cannot allocate native call state"});
+        auto* address = const_cast<void*>(meta.addr);
+        if (meta.binding == NativeBinding::Print) {
+            const auto text = format_print_args(regs + LMX_VM_REG_COUNT, argc);
+            using Print = bool (*)(const char*, size_t) noexcept;
+            if (!reinterpret_cast<Print>(address)(text.data(), text.size()))
+                throw VmFault(MathError{MathErrorCode::InternalError, "print", "stdout write failed"});
+            regs[0] = nullptr;
+            return;
+        }
+        const bool printf_format = meta.binding == NativeBinding::Printf;
+        if (printf_format && (!variadic || fixed != 1 || meta.args_ty[0] != NativeAbiKind::Text))
             throw VmFault(MathError{MathErrorCode::InvalidArgument, meta.name, "invalid format function metadata"});
-        if (variadic && !meta.printf_format && variadic_hints.size() != argc - fixed)
+        if (variadic && !printf_format && variadic_hints.size() != argc - fixed)
             throw VmFault(MathError{MathErrorCode::InvalidArgument, meta.name, "missing native variadic ABI metadata"});
         std::vector<std::string> temporary_text;
         dcReset(call_vm);
@@ -160,7 +185,7 @@ public:
         }
         if (variadic) {
             dcMode(call_vm, DC_CALL_C_ELLIPSIS_VARARGS);
-            if (meta.printf_format) {
+            if (printf_format) {
                 native_format_args(call_vm, regs + LMX_VM_REG_COUNT, argc, temporary_text);
             } else {
                 for (size_t i = fixed; i < argc; ++i) {
@@ -175,34 +200,34 @@ public:
         Value result;
         switch (meta.ret_ty) {
         case NativeAbiKind::Void:
-            dcCallVoid(call_vm, (DCpointer)meta.addr);
+            dcCallVoid(call_vm, address);
             result = Value{};
             break;
         case NativeAbiKind::Int64:
-            result = static_cast<LmInt>(dcCallLongLong(call_vm, (DCpointer)meta.addr)); break;
+            result = static_cast<LmInt>(dcCallLongLong(call_vm, address)); break;
         case NativeAbiKind::Bool:
-            result = static_cast<bool>(dcCallChar(call_vm, (DCpointer)meta.addr)); break;
+            result = static_cast<bool>(dcCallChar(call_vm, address)); break;
         case NativeAbiKind::Double: {
-            const double number = dcCallDouble(call_vm, (DCpointer)meta.addr);
+            const double number = dcCallDouble(call_vm, address);
             if (!std::isfinite(number)) throw VmFault(MathError{
                 MathErrorCode::NumericalFailure, meta.name, "non-finite native result"});
             result = number;
             break;
         }
         case NativeAbiKind::Text: {
-            const auto* text = static_cast<const char*>(dcCallPointer(call_vm, (DCpointer)meta.addr));
+            const auto* text = static_cast<const char*>(dcCallPointer(call_vm, address));
             if (!text) throw VmFault(MathError{MathErrorCode::AllocationFailure, meta.name, "null text result"});
             result = Value(new StringObj(text));
             break;
         }
         case NativeAbiKind::TextObject: {
-            auto* text = static_cast<StringObj*>(dcCallPointer(call_vm, (DCpointer)meta.addr));
+            auto* text = static_cast<StringObj*>(dcCallPointer(call_vm, address));
             if (!text) throw VmFault(MathError{MathErrorCode::AllocationFailure, meta.name, "null text result"});
             result = Value(text);
             break;
         }
         case NativeAbiKind::Value: {
-            std::unique_ptr<Value> owned(static_cast<Value*>(dcCallPointer(call_vm, (DCpointer)meta.addr)));
+            std::unique_ptr<Value> owned(static_cast<Value*>(dcCallPointer(call_vm, address)));
             if (!owned) throw VmFault(MathError{MathErrorCode::AllocationFailure, meta.name, "null value result"});
             result = std::move(*owned);
             owned.reset();
@@ -211,7 +236,7 @@ public:
             break;
         }
         case NativeAbiKind::Pointer:
-            result = dcCallPointer(call_vm, (DCpointer)meta.addr); break;
+            result = dcCallPointer(call_vm, address); break;
         case NativeAbiKind::VarArgs:
             VM_ERROR(RuntimeErrorType::CanNotCalling, "invalid native result type");
         }

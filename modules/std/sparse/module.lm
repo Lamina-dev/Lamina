@@ -1,192 +1,62 @@
-import std.mathematics_error
-import std.sparse.types
-import std.sparse.raw
+static "liblamina"
 
-func from_dense(value matrix<num>, epsilon num) -> sparse {
-    match raw.from_dense(value, epsilon) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func from_dense(value matrix<num>, epsilon num) -> sparse = "@sparse.sparse_linear_algebra_from_dense" # Inherit
+func from_triplets(rows int, cols int, row_indices array<int>, col_indices array<int>, values array<num>) -> sparse = "@sparse.sparse_linear_algebra_from_triplets" # Inherit
+func to_dense(value sparse) -> matrix<num> = "@sparse.sparse_linear_algebra_to_dense" # Inherit
+func row_count(value sparse) -> int = "@sparse.sparse_linear_algebra_row_count" # Inherit
+func column_count(value sparse) -> int = "@sparse.sparse_linear_algebra_column_count" # Inherit
+func stored_count(value sparse) -> int = "@sparse.sparse_linear_algebra_stored_count" # Inherit
+func nonzero_count(value sparse) -> int = "@sparse.sparse_linear_algebra_nonzero_count" # Inherit
+func transpose(value sparse) -> sparse = "@sparse.sparse_linear_algebra_transpose" # Inherit
+func add(lhs sparse, rhs sparse) -> sparse = "@sparse.sparse_linear_algebra_add" # Inherit
+func multiply(lhs sparse, rhs sparse) -> sparse = "@sparse.sparse_linear_algebra_multiply" # Inherit
+func multiply(matrix sparse, vector vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_matrix_vector_product" # Inherit
+func subtract(lhs sparse, rhs sparse) -> sparse = "@sparse.sparse_linear_algebra_subtract" # Inherit
+func scale(value sparse, scalar num) -> sparse = "@sparse.sparse_linear_algebra_scale" # Inherit
+func diagonal(value sparse) -> vector<num> = "@sparse.sparse_linear_algebra_diagonal" # Inherit
+func matmul_dense(lhs sparse, rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_matmul_dense" # Inherit
+func norm(value sparse) -> num = "@sparse.sparse_linear_algebra_norm" # Inherit
 
-func from_triplets(rows int, cols int, row_indices array<int>, col_indices array<int>, values array<num>) -> sparse {
-    match raw.from_triplets(rows, cols, row_indices, col_indices, values) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
+func lu(matrix sparse) -> (sparse, sparse, sparse) = "@sparse.sparse_linear_algebra_lower_upper_factorization" # Inherit
+func qr(matrix sparse) -> (sparse, sparse) = "@sparse.sparse_linear_algebra_orthogonal_triangular_factorization" # Inherit
+func rank(matrix sparse) -> int = "@sparse.sparse_linear_algebra_rank" # Inherit
+func svd(matrix sparse, maximum_sweeps int, precision int) -> (sparse, vector<num>, sparse) = "@sparse.sparse_linear_algebra_svd" # Inherit
+func diagnostics(matrix sparse, tolerance num, maximum_sweeps int, precision int) -> (int, num, num) = "@sparse.sparse_linear_algebra_diagnostics" # Inherit
+func eigsh(matrix sparse, count int, which text, maximum_iterations int, precision int) -> (vector<num>, matrix<num>, vector<num>) = "@sparse.sparse_linear_algebra_eigsh" # Inherit
+func eigsh(matrix sparse, count int, sigma num, maximum_iterations int, precision int) -> (vector<num>, matrix<num>, vector<num>) = "@sparse.sparse_linear_algebra_eigsh_shift" # Inherit
+func eigsh(matrix sparse, count int, sigma num) -> (vector<num>, matrix<num>, vector<num>) {
+    eigsh(matrix, count, sigma, 300, 32)
 }
+func eigsh(matrix sparse, count int, which text) -> (vector<num>, matrix<num>, vector<num>) {
+    eigsh(matrix, count, which, 300, 32)
+}
+func eigsh(matrix sparse, count int) -> (vector<num>, matrix<num>, vector<num>) {
+    eigsh(matrix, count, "LA")
+}
+func svd(matrix sparse) -> (sparse, vector<num>, sparse) {
+    svd(matrix, 100, 32)
+}
+func diagnostics(matrix sparse) -> (int, num, num) {
+    diagnostics(matrix, 0, 100, 32)
+}
+func lu_solve(matrix sparse, rhs vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_solve_with_lower_upper_factorization" # Inherit
+func lu_solve(matrix sparse, rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_solve_with_lower_upper_factorization_2" # Inherit sparse_sparse_linear_algebra_solve_with_lower_upper_factorization
+func lu_solve(factor (sparse, sparse, sparse), rhs vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_lu_factor_solve" # Inherit
+func lu_solve(factor (sparse, sparse, sparse), rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_lu_factor_solve_2" # Inherit sparse_sparse_linear_algebra_lu_factor_solve
+func qr_solve(matrix sparse, rhs vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_qr_solve" # Inherit
+func qr_solve(matrix sparse, rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_qr_solve_2" # Inherit sparse_sparse_linear_algebra_qr_solve
+func qr_solve(factor (sparse, sparse), rhs vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_qr_factor_solve" # Inherit
+func qr_solve(factor (sparse, sparse), rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_qr_factor_solve_2" # Inherit sparse_sparse_linear_algebra_qr_factor_solve
+func chol_solve(matrix sparse, rhs vector<num>) -> vector<num> = "@sparse.sparse_linear_algebra_cholesky_solve" # Inherit
+func chol_solve(matrix sparse, rhs matrix<num>) -> matrix<num> = "@sparse.sparse_linear_algebra_cholesky_solve_2" # Inherit sparse_sparse_linear_algebra_cholesky_solve
 
-func to_dense(value sparse) -> matrix<num> {
-    match raw.to_dense(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func row_count(value sparse) -> int {
-    match raw.row_count(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func column_count(value sparse) -> int {
-    match raw.column_count(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func nonzero_count(value sparse) -> int {
-    match raw.nonzero_count(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func transpose(value sparse) -> sparse {
-    match raw.transpose(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func add(lhs sparse, rhs sparse) -> sparse {
-    match raw.add(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func multiply(lhs sparse, rhs sparse) -> sparse {
-    match raw.multiply(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func subtract(lhs sparse, rhs sparse) -> sparse {
-    match raw.subtract(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func scale(value sparse, scalar num) -> sparse {
-    match raw.scale(value, scalar) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func diagonal(value sparse) -> vector<num> {
-    match raw.diagonal(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func matmul_dense(lhs sparse, rhs matrix<num>) -> matrix<num> {
-    match raw.matmul_dense(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func matrix_vector_product(matrix sparse, vector vector<num>) -> vector<num> {
-    match raw.matrix_vector_product(matrix, vector) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func norm(value sparse) -> num {
-    match raw.norm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_with_lower_upper_factorization(matrix sparse, rhs vector<num>) -> vector<num> {
-    match raw.solve_with_lower_upper_factorization(matrix, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cholesky_solve(matrix sparse, rhs vector<num>) -> vector<num> {
-    match raw.cholesky_solve(matrix, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func default_options(size int) -> types.IterativeOptions {
-    match raw.default_options(size) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func conjugate_gradient(matrix sparse, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.conjugate_gradient(matrix, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func biconjugate_gradient_stabilized(matrix sparse, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.biconjugate_gradient_stabilized(matrix, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func generalized_minimal_residual(matrix sparse, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.generalized_minimal_residual(matrix, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func minimum_residual(matrix sparse, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.minimum_residual(matrix, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func least_squares_orthogonal_triangular(matrix sparse, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.least_squares_orthogonal_triangular(matrix, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func minres_operator(operation func(vector<num>) -> vector<num>, rhs vector<num>, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.minres_operator(operation, rhs, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func lsqr_operator(forward_operation func(vector<num>) -> vector<num>, transpose_operation func(vector<num>) -> vector<num>, rhs vector<num>, solution_size int, options types.IterativeOptions, precision int) -> types.IterativeResult {
-    match raw.lsqr_operator(forward_operation, transpose_operation, rhs, solution_size, options, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solution(result types.IterativeResult) -> vector<num> {
-    match raw.solution(result) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func converged(result types.IterativeResult) -> bool {
-    match raw.converged(result) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func default_options(size int) -> (num, num, int, int, text, num, int) = "@sparse.sparse_linear_algebra_default_options" # Inherit
+func cg(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_conjugate_gradient" # Inherit
+func bicgstab(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_biconjugate_gradient_stabilized" # Inherit
+func gmres(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_generalized_minimal_residual" # Inherit
+func minres(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_minimum_residual" # Inherit
+func lsqr(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_least_squares_orthogonal_triangular" # Inherit
+func lsmr(matrix sparse, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_lsmr" # Inherit
+func minres_operator(operation func(vector<num>) -> vector<num>, rhs vector<num>, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_minres_operator" # Inherit
+func lsqr_operator(forward_operation func(vector<num>) -> vector<num>, transpose_operation func(vector<num>) -> vector<num>, rhs vector<num>, solution_size int, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_lsqr_operator" # Inherit
+func lsmr_operator(forward_operation func(vector<num>) -> vector<num>, transpose_operation func(vector<num>) -> vector<num>, rhs vector<num>, solution_size int, options (num, num, int, int, text, num, int), precision int) -> (vector<num>, bool, int, num, num, (text, num, num?, num?, num?)) = "@sparse.sparse_linear_algebra_lsmr_operator" # Inherit

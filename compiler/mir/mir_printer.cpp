@@ -97,6 +97,17 @@ std::string MirPrinter::opcode_name(const runtime::Opcode::Opcode op) {
 
 void MirPrinter::format_expr(std::ostringstream &ss, const MirExpr &expr) {
     switch (expr.kind) {
+    case MirExprKind::Block: {
+        const auto& block = static_cast<const MirBlockExpr&>(expr);
+        ss << "{ ";
+        for (const auto& step : block.nodes) {
+            format_node(ss, *step);
+            ss << "; ";
+        }
+        format_expr(ss, *block.value);
+        ss << " }";
+        break;
+    }
     case MirExprKind::Literal: {
         auto &lit = static_cast<const MirLiteralExpr &>(expr);
         ss << "literal ";

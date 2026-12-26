@@ -6,6 +6,7 @@
 #include "../runtime/object/assumptions.hpp"
 #include "../runtime/object/code_module.hpp"
 #include "../runtime/math_context.hpp"
+#include "../runtime/native_format.hpp"
 #include <lmcas/text.hpp>
 #include <lmcas/functions.hpp>
 #include <lmcas/tensor.hpp>
@@ -424,6 +425,29 @@ bool scalar_execution_values() {
                                 "ordinary numeric values must not become booleans");
 }
 
+bool conditional_bool_values() {
+    using namespace lmx::runtime;
+    using lmcas::semantics::Property;
+    const auto x = parsed("x").math_val;
+    const auto flag = with_conditions(Value(true), {{x, Property::Nonzero}});
+    const auto both = numeric_binary(Opcode::And, flag, Value(true));
+    const auto either = numeric_binary(Opcode::Or, Value(false), flag);
+    const auto equal = numeric_binary(Opcode::ICmpEq, flag, Value(true));
+    const auto different = numeric_binary(Opcode::ICmpNe, Value(true), flag);
+    for (const auto* value : {&flag, &both, &either, &equal, &different}) {
+        try {
+            (void)condition_value(*value);
+            return require(false, "conditional boolean accepted without its premise");
+        } catch (const VmFault& error) {
+            if (!error.math_error() || error.math_error()->code != MathErrorCode::Inconclusive) throw;
+        }
+    }
+    const auto hypotheses = take(lmcas::Assumptions::create({{x, Property::Nonzero}}, math_context()));
+    const MathScope active({}, {}, hypotheses);
+    return require(condition_value(both) && condition_value(either) && condition_value(equal) &&
+                   !condition_value(different), "proven premises must permit boolean operations");
+}
+
 bool scalar_structure_values() {
     using namespace lmx::runtime;
     const Value original(-0.0);
@@ -506,15 +530,17 @@ bool scalar_boundary_values() {
                  "machine real extraction must preserve stored bits")) return false;
     bool range_error = false;
     {
-        const MathScope scope({}, {});
+        MathScope scope({}, {});
         const auto underflow = parsed("1/2^1075");
         try { (void)numeric_real(underflow, "test"); }
         catch (const VmFault& error) {
-            range_error = error.math_error() && error.math_error()->code == MathErrorCode::NumericalRange;
+            range_error = error.math_error() && error.math_error()->code == MathErrorCode::NumericalRange &&
+                error.math_error()->numeric_status != 0 &&
+                error.math_error()->numeric_status == scope.context().numeric_status();
             if (!range_error) std::cerr << error.what() << '\n';
         }
     }
-    if (!require(range_error, "nonzero real underflow must report NumericalRange")) return false;
+    if (!require(range_error, "nonzero real underflow must retain NumericalRange and its status")) return false;
     const Value failure(new MathErrorObj(MathError{MathErrorCode::Cancelled, "test.operation", "cancelled test"}), ValueKind::MathError);
     bool preserved = false;
     try { (void)numeric_expression(failure); }
@@ -530,6 +556,31 @@ bool scalar_boundary_values() {
                    "scalar boundaries must preserve errors and certified real rounding") &&
         require_throws<VmFault>([] { (void)condition_value(Value(lmcas::semantics::Verdict::Undetermined)); },
                                 "equivalence states must not become booleans");
+}
+
+bool display_values() {
+    using namespace lmx::runtime;
+    using lmcas::semantics::Property;
+    const auto x = parsed("x");
+    const auto positive = numeric_binary(Opcode::ICmpGt, x, Value(LmInt{0}));
+    const auto conditional = with_conditions(Value(1, 3), {{x.math_val, Property::Nonzero}});
+    const auto hypotheses = take(lmcas::Assumptions::create({{x.math_val, Property::Positive}}, math_context()));
+    const MathScope active({}, {}, hypotheses);
+    if (!require(display_value(positive) == "x > 0" &&
+                 display_value(conditional) == "1/3 where x != 0",
+                 "display must not resolve relations or discharge conditions")) return false;
+    const auto third = approximate("1/3", 35);
+    if (!require(display_value(third).find("33333333333333333333333333333333333") != std::string::npos,
+                 "display must preserve precision beyond machine reals")) return false;
+    const Value text(new StringObj("x\0y", 3));
+    const Value table(new TableObj({{"a\"b", make_array({text, Value(false)})}}), ValueKind::Table);
+    const Value failure(new MathErrorObj({MathErrorCode::DomainError, "log", "invalid input"}),
+                        ValueKind::MathError);
+    return require(display_value(text) == std::string("x\0y", 3) &&
+                   display_value(table) == R"({"a\"b": ["x\x00y", false]})",
+                   "top-level text must be raw and nested text escaped") &&
+           require(display_value(failure) == "DomainError: log: invalid input",
+                   "display must preserve error details");
 }
 
 bool scoped_assumption_values() {
@@ -548,6 +599,47 @@ bool scoped_assumption_values() {
     empty.replace(take(empty.snapshot()->with_facts({{x, Property::Negative}}, math_context())));
     std::unique_ptr<AssumptionsObj> saved(empty.copy());
     empty.pop();
+    using lmx::runtime::MathScope;
+    using lmcas::semantics::Verdict;
+    const auto before = math_context().steps_used();
+    struct LeaveSnapshot {};
+    try {
+        MathScope negative(saved->snapshot());
+        const auto proof = take(lmcas::semantics::query(x, Property::Negative, math_context()));
+        if (!require(proof.verdict() == Verdict::Proven, "replacement must shadow the outer snapshot")) return false;
+        throw LeaveSnapshot{};
+    } catch (const LeaveSnapshot&) {
+        if (!require(math_context().assumptions() == hypotheses.get() && math_context().steps_used() > before,
+                     "unwinding must restore facts without refunding work")) return false;
+    }
+    {
+        lmcas::Budget budget;
+        budget.max_steps = 40;
+        MathScope request(budget, {});
+        auto& parent = math_context();
+        while (parent.steps_used() < budget.max_steps) take(lmcas::integer(1, parent));
+        MathScope nested(saved->snapshot());
+        const auto limited = lmcas::integer(1, math_context());
+        if (!require(parent.steps_used() == 40 && !limited && limited.error().code == lmcas::ErrorCode::ResourceLimit,
+                     "snapshot must share an exhausted step budget")) return false;
+        parent.cancel();
+        const auto cancelled = lmcas::integer(1, math_context());
+        if (!require(!cancelled && cancelled.error().code == lmcas::ErrorCode::Cancelled,
+                     "cancellation must reach an active snapshot")) return false;
+        MathScope reentered(hypotheses);
+        const auto stopped = lmcas::integer(1, math_context());
+        if (!require(!stopped && stopped.error().code == lmcas::ErrorCode::Cancelled,
+                     "a later snapshot must observe prior cancellation")) return false;
+        {
+            MathScope independent({}, {}, hypotheses);
+            const auto proof = take(lmcas::semantics::query(x, Property::Positive, math_context()));
+            if (!require(proof.verdict() == Verdict::Proven && math_context().steps_used() > 0,
+                         "a new request must own its budget and cancellation")) return false;
+        }
+        if (!require(math_context().cancelled() && math_context().steps_used() == budget.max_steps,
+                     "leaving a new request must restore the exhausted parent")) return false;
+    }
+    if (!require(!math_context().cancelled(), "independent requests must isolate cancellation")) return false;
     if (!require(empty.equals(explicit_empty) && saved->depth() == 2 &&
                  !saved->snapshot()->facts().empty(),
                  "scope pop must preserve independent snapshot copies")) return false;
@@ -593,9 +685,11 @@ bool table_path_values() {
 
 int main() {
     const std::pair<const char*, bool (*)()> cases[] = {
+        {"display_values", display_values},
         {"scoped_assumption_values", scoped_assumption_values},
         {"table_path_values", table_path_values},
         {"scalar_execution_values", scalar_execution_values},
+        {"conditional_bool_values", conditional_bool_values},
         {"scalar_structure_values", scalar_structure_values},
         {"symbolic_callable_values", symbolic_callable_values},
         {"scalar_boundary_values", scalar_boundary_values},

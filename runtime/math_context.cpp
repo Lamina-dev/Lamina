@@ -11,12 +11,15 @@ MathScope::MathScope() : previous_(active_context), context_(previous_) {
     active_context = context_;
 }
 
+MathScope::MathScope(std::shared_ptr<const lmcas::Assumptions> assumptions) : MathScope() {
+    snapshot_.emplace(*context_, std::move(assumptions));
+}
+
 MathScope::MathScope(lmcas::Budget budget, lmcas::NumericalPolicy numerical,
                      std::shared_ptr<const lmcas::Assumptions> assumptions)
     : previous_(active_context),
       owned_(std::in_place, budget, numerical, std::move(assumptions)),
       context_(&*owned_) {
-    if (previous_ && previous_->cancelled()) context_->cancel();
     active_context = context_;
 }
 

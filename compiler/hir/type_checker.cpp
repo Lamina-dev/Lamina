@@ -2,16 +2,18 @@
 #include "type_checker.hpp"
 
 #include <algorithm>
-#include <functional>
+#include <unordered_map>
 #include <ranges>
 #include <limits>
 #include <string_view>
-#include <unordered_set>
 
+#include "../../bridge/adt_types.hpp"
+#include "../../runtime/builtin.hpp"
 #include "../error.hpp"
 #include <lmcas/text.hpp>
 #include <lmcas/numbers.hpp>
 #include <lmcas/scalar_tasks.hpp>
+#include <lmcas/semantics.hpp>
 #include <lmcas/sets.hpp>
 
 using namespace lmx;
@@ -58,6 +60,44 @@ std::optional<std::vector<size_t>> bind_arguments(
     return order;
 }
 
+void append_text_argument(SuffixParenNode& call, const char* value) {
+    auto literal = std::make_shared<LiteralNode>(call.line, call.col, value, LiteralNode::Kind::String);
+    literal->type = type_pool.string();
+    call.suffix->exprs.push_back(std::move(literal));
+}
+
+bool bind_print_arguments(SuffixParenNode& call) {
+    bool has_separator = false;
+    bool has_end = false;
+    auto& order = call.argument_order;
+    const auto count = call.suffix->exprs.size();
+    order.reserve(count + 2);
+    // Keep expressions in source order. Only the native ABI puts sep and end first.
+    for (size_t i = 0; i < count; ++i) {
+        const auto name = i < call.argument_names.size()
+            ? std::string_view(call.argument_names[i]) : std::string_view{};
+        if (name.empty() && !has_separator && !has_end) {
+            order.push_back(i + 2);
+        } else if (name == "sep" && !has_separator) {
+            order.push_back(0);
+            has_separator = true;
+        } else if (name == "end" && !has_end) {
+            order.push_back(1);
+            has_end = true;
+        } else {
+            return false;
+        }
+    }
+    if (!has_separator) {
+        order.push_back(0);
+        append_text_argument(call, " ");
+    }
+    if (!has_end) {
+        order.push_back(1);
+        append_text_argument(call, "\n");
+    }
+    return true;
+}
 bool is_numeric_type(const std::shared_ptr<Type>& type) noexcept {
     return type && type->kind == TypeKind::Numeric;
 }
@@ -116,6 +156,42 @@ bool same_basic_type(const std::shared_ptr<Type>& lhs,
 bool is_named_type(const std::shared_ptr<Type>& type, const std::string_view name) noexcept {
     return type && type->kind == TypeKind::Named &&
            std::static_pointer_cast<NamedType>(type)->name == name;
+}
+
+const char* linalg_operation(const BinaryNode& node) noexcept {
+    const auto& left = node.lhs->type;
+    const auto& right = node.rhs->type;
+    const bool matrix = is_named_type(left, "matrix");
+    const bool container = matrix || is_named_type(left, "vector");
+    if (!container && !is_named_type(right, "matrix") && !is_named_type(right, "vector"))
+        return nullptr;
+    const bool scalar = is_numeric_type(left) || is_numeric_type(right);
+    using Op = BinaryNode::Op;
+    switch (node.op) {
+    case Op::Mul: return matrix ? "multiply" : nullptr;
+    case Op::LeftDiv: return matrix ? "solve_left" : nullptr;
+    case Op::Div: return matrix ? "solve_right" : nullptr;
+    case Op::Pow: return matrix ? "matrix_power" : nullptr;
+    case Op::Add: return "add";
+    case Op::Sub: return "subtract";
+    case Op::DotAdd: return scalar ? "add_scalar" : "add";
+    case Op::DotSub: return scalar ? "subtract_scalar" : "subtract";
+    case Op::DotMul:
+        if (scalar) return "multiply_scalar";
+        return matrix ? "elementwise_multiply" : "multiply";
+    case Op::DotDiv:
+        if (scalar) return "divide_scalar";
+        return matrix ? "elementwise_divide" : "divide";
+    case Op::DotPow: return matrix && !scalar ? "elementwise_pow" : "pow";
+    default: return nullptr;
+    }
+}
+
+std::shared_ptr<DotExprNode> module_member(const ASTNode& site, std::shared_ptr<ModuleType> module,
+                                           std::shared_ptr<IdentifierNode> member) {
+    auto owner = std::make_shared<IdentifierNode>(site.line, site.col, module->binding_name);
+    owner->type = std::move(module);
+    return std::make_shared<DotExprNode>(site.line, site.col, std::move(owner), std::move(member));
 }
 
 bool contains_static_contract(const Type* type) noexcept {
@@ -273,6 +349,7 @@ std::optional<lmcas::Expression> constant_numeric_value(const ExprNode* expressi
     }
     case ASTKind::Unary: {
         const auto* unary = static_cast<const UnaryNode*>(expression);
+        if (unary->op == UnaryNode::Op::Pos) return constant_numeric_value(unary->expr.get(), allow_math);
         if (unary->op != UnaryNode::Op::Neg) return std::nullopt;
         auto value = constant_numeric_value(unary->expr.get(), allow_math);
         if (!value) return std::nullopt;
@@ -358,6 +435,7 @@ void store_constant_value(ExprNode& expression, lmcas::Expression value) {
             context)).verdict() != lmcas::semantics::Verdict::Proven)
         throw runtime::VmFault({runtime::MathErrorCode::DomainError, "compiler constant",
             "constant requires a closed finite scalar"});
+    value = compiler_math(lmcas::semantics::normalize(std::move(value), context));
     expression.shape = MathShape::Scalar;
     if (const auto properties = value.number_properties(); properties && properties->finite)
         expression.proven_constraint = properties->integer ? NumericConstraint::Integer
@@ -383,9 +461,6 @@ UnitDefinition combined_unit(const UnitDefinition& lhs,
 
 bool type_assignable(const std::shared_ptr<Type>& expected,
                      const std::shared_ptr<Type>& actual, bool checked_numeric = true) noexcept;
-using TypeBindings = std::unordered_map<std::string, std::shared_ptr<Type>>;
-std::shared_ptr<Type> instantiate_adt_type(const std::shared_ptr<Type>& type,
-                                         const TypeBindings& bindings) noexcept;
 void check_numeric_binding(std::shared_ptr<ExprNode>& expr,
                            const std::shared_ptr<Type>& expected, bool emit_check = true,
                            bool trust_type = true);
@@ -415,6 +490,8 @@ bool numeric_binding_proven(const ExprNode* expr, const std::shared_ptr<Type>& e
                             bool trust_type) {
     if (contains_erased_value(expr->type.get()))
         return expected->kind == TypeKind::ErasedValue;
+    if (is_named_type(expr->type, "tensor") &&
+        (is_numeric_type(expected) || is_named_type(expected, "matrix"))) return false;
     if (is_numeric_type(expected) && is_numeric_type(expr->type)) {
         const auto target = std::static_pointer_cast<NumericType>(expected);
         const auto actual = std::static_pointer_cast<NumericType>(expr->type);
@@ -483,9 +560,6 @@ void contextualize_literal_types(const std::shared_ptr<ExprNode>& expr,
         const auto* branches = static_cast<const IfExprNode*>(expr.get());
         contextualize_literal_types(branches->then, target);
         if (branches->els) contextualize_literal_types(branches->els, target);
-    } else if (expr->kind == ASTKind::MatchExpr) {
-        for (const auto& arm : static_cast<const MatchExprNode*>(expr.get())->arms)
-            contextualize_literal_types(arm.value, target);
     } else if (expr->kind == ASTKind::Converted) {
         contextualize_literal_types(static_cast<const ConvertedExprNode*>(expr.get())->expr, target);
     } else if (target->kind == TypeKind::Nullable) {
@@ -517,35 +591,6 @@ void contextualize_literal_types(const std::shared_ptr<ExprNode>& expr,
                 contextualize_literal_types(child, named->args.front());
         }
         if (!contains_erased_value(expr->type.get())) expr->type = target;
-    } else if (target->kind == TypeKind::Named &&
-               (expr->kind == ASTKind::SuffixParen || expr->kind == ASTKind::Identifier ||
-                expr->kind == ASTKind::DotExpr)) {
-        const bool constructor = expr->kind == ASTKind::SuffixParen
-            ? static_cast<const SuffixParenNode*>(expr.get())->is_adt_constructor
-            : expr->kind == ASTKind::Identifier
-                ? static_cast<const IdentifierNode*>(expr.get())->is_zero_adt_constructor
-                : static_cast<const DotExprNode*>(expr.get())->is_zero_adt_constructor;
-        if (!constructor || !type_assignable(target, expr->type)) return;
-        expr->type = target;
-        if (expr->kind != ASTKind::SuffixParen) return;
-        auto* call = static_cast<SuffixParenNode*>(expr.get());
-        const auto named = std::static_pointer_cast<NamedType>(target);
-        for (const auto& declaration : cur_module->contract_declarations) {
-            if (declaration->qualified_name != named->name) continue;
-            TypeBindings bindings;
-            for (size_t i = 0; i < declaration->type_params.size(); ++i)
-                bindings.emplace(declaration->type_params[i], named->args[i]);
-            for (const auto& fields : declaration->constructors) {
-                if (fields.name != call->adt_constructor) continue;
-                call->argument_contracts.clear();
-                for (size_t i = 0; i < fields.fields.size(); ++i) {
-                    auto contract = instantiate_adt_type(fields.fields[i], bindings);
-                    check_numeric_binding(call->suffix->exprs[i], contract, false);
-                    call->argument_contracts.push_back(std::move(contract));
-                }
-                return;
-            }
-        }
     }
 }
 
@@ -615,76 +660,6 @@ std::shared_ptr<Type> literal_payload_type(const LiteralPayloadNode& node) noexc
     return type_pool.named("set", {std::move(element)});
 }
 
-
-bool bind_adt_type(const std::shared_ptr<Type>& expected,
-                   const std::shared_ptr<Type>& actual,
-                   const std::unordered_set<std::string>& params,
-                   TypeBindings& bindings, bool invariant = false) noexcept {
-    if (!expected || !actual) return false;
-    if (actual->kind == TypeKind::Unknown) return true;
-    if (actual->kind == TypeKind::Never) return true;
-    if (expected->kind == TypeKind::Nullable) {
-        const auto nullable = std::static_pointer_cast<NullableType>(expected);
-        if (invariant && actual->kind != TypeKind::Nullable) return false;
-        if (actual->kind == TypeKind::Basic &&
-            std::static_pointer_cast<BasicType>(actual)->type == runtime::ValueKind::Null) return true;
-        if (actual->kind == TypeKind::Nullable)
-            return bind_adt_type(nullable->value_type,
-                                 std::static_pointer_cast<NullableType>(actual)->value_type,
-                                 params, bindings, invariant);
-        return bind_adt_type(nullable->value_type, actual, params, bindings, invariant);
-    }
-    if (expected->kind == TypeKind::Array && actual->kind == TypeKind::Array)
-        return bind_adt_type(std::static_pointer_cast<ArrayType>(expected)->type,
-                             std::static_pointer_cast<ArrayType>(actual)->type, params, bindings, invariant);
-    if (expected->kind == TypeKind::Tuple && actual->kind == TypeKind::Tuple) {
-        const auto left = std::static_pointer_cast<TupleType>(expected);
-        const auto right = std::static_pointer_cast<TupleType>(actual);
-        if (left->tys.size() != right->tys.size()) return false;
-        for (size_t i = 0; i < left->tys.size(); ++i)
-            if (!bind_adt_type(left->tys[i], right->tys[i], params, bindings, invariant)) return false;
-        return true;
-    }
-    if (expected->kind == TypeKind::Function &&
-        (actual->kind == TypeKind::Function || actual->kind == TypeKind::NativeFunction)) {
-        const auto target = std::static_pointer_cast<FunctionType>(expected);
-        const auto* source = actual->kind == TypeKind::Function
-            ? static_cast<const FunctionType*>(actual.get()) : nullptr;
-        const auto* native = actual->kind == TypeKind::NativeFunction
-            ? static_cast<const NativeFunctionType*>(actual.get()) : nullptr;
-        const auto& parameters = source ? source->params_ty : native->params_ty;
-        if (target->dynamic_arity != (source && source->dynamic_arity) ||
-            (native && native->have_va_list()) || target->params_ty.size() != parameters.size())
-            return false;
-        for (size_t i = 0; i < parameters.size(); ++i)
-            if (!bind_adt_type(target->params_ty[i], parameters[i], params, bindings, true))
-                return false;
-        return bind_adt_type(target->ret_ty, source ? source->ret_ty : native->ret_ty,
-                             params, bindings, true);
-    }
-    if (expected->kind == TypeKind::Named) {
-        const auto named = std::static_pointer_cast<NamedType>(expected);
-        if (params.contains(named->name) && named->args.empty()) {
-            const auto it = bindings.find(named->name);
-            if (it == bindings.end()) {
-                bindings[named->name] = actual;
-                return true;
-            }
-            return it->second->equals(actual.get());
-        }
-        if (actual->kind == TypeKind::ErasedValue)
-            return type_assignable(expected, actual);
-        if (actual->kind != TypeKind::Named) return false;
-        const auto actual_named = std::static_pointer_cast<NamedType>(actual);
-        if (named->name != actual_named->name || named->args.size() != actual_named->args.size()) return false;
-        for (size_t i = 0; i < named->args.size(); ++i) {
-            if (!bind_adt_type(named->args[i], actual_named->args[i], params, bindings, true)) return false;
-        }
-        return true;
-    }
-    return type_assignable(expected, actual, !invariant);
-}
-
 bool type_assignable(const std::shared_ptr<Type>& expected,
                      const std::shared_ptr<Type>& actual, const bool checked_numeric) noexcept {
     if (!expected || !actual) return false;
@@ -695,6 +670,15 @@ bool type_assignable(const std::shared_ptr<Type>& expected,
     if (expected->kind == TypeKind::ErasedValue)
         return checked_numeric && !contains_static_contract(actual.get());
     if (is_basic_type(expected, runtime::ValueKind::Table) && is_named_type(actual, "table")) return true;
+    // A tensor's rank can be determined at runtime. Narrow only at checked
+    // bindings; the element type is still invariant in a matrix contract.
+    if (checked_numeric && is_named_type(actual, "tensor")) {
+        const auto& element = std::static_pointer_cast<NamedType>(actual)->args.front();
+        if (is_numeric_type(expected) && is_numeric_type(element))
+            return type_assignable(expected, element, false);
+        if (is_named_type(expected, "matrix"))
+            return type_assignable(std::static_pointer_cast<NamedType>(expected)->args.front(), element, false);
+    }
     if (is_numeric_type(expected) && is_numeric_type(actual)) {
         const auto target = std::static_pointer_cast<NumericType>(expected);
         const auto source = std::static_pointer_cast<NumericType>(actual);
@@ -845,39 +829,6 @@ bool contains_unknown_type(const std::shared_ptr<Type>& type) noexcept {
     return std::any_of(named->args.begin(), named->args.end(), contains_unknown_type);
 }
 
-std::shared_ptr<Type> instantiate_adt_type(const std::shared_ptr<Type>& type,
-                                           const TypeBindings& bindings) noexcept {
-    if (!type) return type;
-    if (type->kind == TypeKind::Array)
-        return type_pool.array(instantiate_adt_type(std::static_pointer_cast<ArrayType>(type)->type, bindings));
-    if (type->kind == TypeKind::Tuple) {
-        std::vector<std::shared_ptr<Type>> elements;
-        for (const auto& element : std::static_pointer_cast<TupleType>(type)->tys)
-            elements.push_back(instantiate_adt_type(element, bindings));
-        return type_pool.tuple(std::move(elements));
-    }
-    if (type->kind == TypeKind::Nullable)
-        return type_pool.nullable(instantiate_adt_type(
-            std::static_pointer_cast<NullableType>(type)->value_type, bindings));
-    if (type->kind == TypeKind::Function) {
-        const auto function = std::static_pointer_cast<FunctionType>(type);
-        std::vector<std::shared_ptr<Type>> parameters;
-        parameters.reserve(function->params_ty.size());
-        for (const auto& parameter : function->params_ty)
-            parameters.push_back(instantiate_adt_type(parameter, bindings));
-        return type_pool.function(std::move(parameters),
-            instantiate_adt_type(function->ret_ty, bindings), function->dynamic_arity,
-            function->parameter_names);
-    }
-    if (type->kind != TypeKind::Named) return type;
-    const auto named = std::static_pointer_cast<NamedType>(type);
-    if (const auto it = bindings.find(named->name); it != bindings.end() && named->args.empty()) return it->second;
-    std::vector<std::shared_ptr<Type>> args;
-    args.reserve(named->args.size());
-    for (const auto& arg : named->args) args.push_back(instantiate_adt_type(arg, bindings));
-    return type_pool.named(named->name, std::move(args));
-}
-
 } // namespace
 
 Scope::Scope(std::string name) noexcept : name(std::move(name)) {}
@@ -899,47 +850,137 @@ std::optional<Scope::Var *> TypeCkContext::find_global(const std::string &name) 
     return std::nullopt;
 }
 
-std::shared_ptr<ModuleType> TypeCkContext::find_module_type(const std::string& name) noexcept {
-    const auto dot = name.find('.');
-    const auto root = find_global(name.substr(0, dot));
-    if (!root || (*root)->type->kind != TypeKind::Module) return nullptr;
-    auto module = std::static_pointer_cast<ModuleType>((*root)->type);
-    size_t pos = dot;
-    while (pos != std::string::npos) {
-        const auto next = name.find('.', pos + 1);
-        const auto entry = module->find_var(name.substr(pos + 1, next - pos - 1));
-        if (!entry || (*entry)->type->kind != TypeKind::Module) return nullptr;
-        module = std::static_pointer_cast<ModuleType>((*entry)->type);
-        pos = next;
-    }
-    return module;
+Scope::Var* TypeCkContext::current_binding(const std::string& name) noexcept {
+    auto& vars = scope_stack.back().vars;
+    const auto found = std::ranges::find(vars, name, &Scope::Var::name);
+    if (found != vars.end()) return &*found;
+    return is_global_scope() ? find_global(name).value_or(nullptr) : nullptr;
 }
 
-TypeDeclNode* TypeCkContext::find_module_adt(ModuleType* module, const std::string& name) noexcept {
-    if (!module) return nullptr;
-    for (const auto& declaration : module->adt_exports) {
-        if (declaration->name == name || declaration->qualified_name == name) return declaration.get();
+bool TypeCkContext::check_binding(const std::string& name, const ASTNode& node) {
+    if (name == "I" && !(node.kind == ASTKind::VarDecl && is_global_scope() &&
+                         static_cast<const VarDeclNode&>(node).is_constant &&
+                         cur_module && cur_module->nominal_namespace == "std.math")) {
+        throw_error(ErrorType::Analysis, "ImaginaryUnitReserved", node.line, node.col);
+        return false;
     }
-    return nullptr;
+    if (node.kind == ASTKind::ParamsDeclNode) return true;
+    if (is_global_scope() && node.kind != ASTKind::UnitDecl && unit_system.declared(name)) {
+        throw_error(ErrorType::Analysis, "duplicate binding `" + name + "`", node.line, node.col);
+        return false;
+    }
+    const auto* previous = current_binding(name);
+    if (!previous) return true;
+    if (node.kind == ASTKind::FuncImpl || node.kind == ASTKind::NativeFuncDecl) {
+        const auto kind = previous->type->kind;
+        if ((kind == TypeKind::Function || kind == TypeKind::NativeFunction) &&
+            previous->is_export && !previous->symbol.empty()) return true;
+        // A standard package can expose both a submodule and its namesake native operation.
+        if (node.kind == ASTKind::NativeFuncDecl && kind == TypeKind::Module &&
+            !cur_module->nominal_namespace.empty() && previous->imported_member.empty() &&
+            static_cast<const ModuleType&>(*previous->type).binding_name == name) return true;
+    }
+    throw_error(ErrorType::Analysis, "duplicate binding `" + name + "`", node.line, node.col);
+    return false;
 }
 
-std::pair<TypeDeclNode*, AdtConstructorDecl*> TypeCkContext::find_module_constructor(
-    ModuleType* module, const std::string& name) noexcept {
-    if (!module) return {nullptr, nullptr};
-    for (const auto& declaration : module->adt_exports) {
-        for (auto& constructor : declaration->constructors) {
-            if (constructor.name == name) return {declaration.get(), &constructor};
+std::pair<const Scope::Var*, bool> TypeCkContext::null_test(const ExprNode* condition) noexcept {
+    if (condition->kind != ASTKind::Binary) return {};
+    const auto* test = static_cast<const BinaryNode*>(condition);
+    if (test->op != BinaryNode::Op::Eq && test->op != BinaryNode::Op::Ne) return {};
+    const auto* value = test->lhs.get();
+    const auto* other = test->rhs.get();
+    if (value->kind == ASTKind::Literal) std::swap(value, other);
+    if (value->kind != ASTKind::Identifier || value->type->kind != TypeKind::Nullable ||
+        other->kind != ASTKind::Literal ||
+        static_cast<const LiteralNode*>(other)->kind != LiteralNode::Kind::Null) return {};
+    return {find_var(static_cast<const IdentifierNode*>(value)->id).value_or(nullptr),
+            test->op == BinaryNode::Op::Ne};
+}
+
+std::optional<UnitDefinition> TypeCkContext::resolve_unit(const UnitSpec& spec) {
+    if (spec.factors.empty()) return UnitDefinition{};
+    UnitDefinition result;
+    result.display_unit = spec.to_string();
+    runtime::MathScope scope;
+    auto& context = scope.context();
+    for (const auto& factor : spec.factors) {
+        std::optional<UnitDefinition> definition;
+        const auto dot = factor.name.find('.');
+        if (dot == std::string::npos) {
+            definition = unit_system.resolve(factor.name);
+        } else {
+            const auto owner = factor.name.substr(0, dot);
+            auto binding = find_var(owner);
+            if (!binding) binding = find_global(owner);
+            if (!binding || (*binding)->type->kind != TypeKind::Module ||
+                !(*binding)->imported_member.empty()) return std::nullopt;
+            const auto& module = static_cast<const ModuleType&>(*(*binding)->type);
+            const auto name = std::string_view(factor.name).substr(dot + 1);
+            for (const auto& [unit, value] : module.unit_exports) {
+                if (unit == name) {
+                    definition = value;
+                    break;
+                }
+            }
         }
+        if (!definition) return std::nullopt;
+        auto power = compiler_math(lmcas::units::power(definition->value,
+            compiler_math(lmcas::integer(factor.exponent, context)), context));
+        result.value = compiler_math(lmcas::units::multiply(result.value, power, context));
     }
-    return {nullptr, nullptr};
+    return result;
 }
 
+std::shared_ptr<ModuleType> TypeCkContext::import_module(const std::string& name, const ASTNode& node) {
+    if (!module_resolver) {
+        throw_error(ErrorType::Analysis, "module resolver is unavailable for `" + name + "`", node.line, node.col);
+        return nullptr;
+    }
+    const auto resolved = module_resolver->resolve_module({name, cur_module->name, node.line, node.col});
+    if (!resolved || errd) return nullptr;
+    cur_module->imports.emplace(resolved->source_path, resolved->type);
+    return resolved->type;
+}
+
+void TypeCkContext::qualify_import(std::shared_ptr<ExprNode>& expr) {
+    std::shared_ptr<ModuleType> module;
+    std::shared_ptr<IdentifierNode> member;
+    if (expr->kind == ASTKind::Identifier) {
+        const auto id = std::static_pointer_cast<IdentifierNode>(expr);
+        if (id->type && id->type->kind == TypeKind::Module) return;
+        if (const auto found = find_var(id->id)) {
+            if ((*found)->imported_member.empty()) return;
+            module = std::static_pointer_cast<ModuleType>((*found)->type);
+            member = std::make_shared<IdentifierNode>(id->line, id->col, (*found)->imported_member);
+        } else {
+            if (id->id != "print" || find_global(id->id)) return;
+            member = id;
+        }
+    } else if (expr->kind == ASTKind::DotExpr) {
+        const auto* dot = static_cast<const DotExprNode*>(expr.get());
+        if (dot->rhs->id != "print" || dot->expr->kind != ASTKind::DotExpr) return;
+        const auto* io = static_cast<const DotExprNode*>(dot->expr.get());
+        if (io->rhs->id != "io" || io->expr->kind != ASTKind::Identifier ||
+            static_cast<const IdentifierNode*>(io->expr.get())->id != "std" ||
+            find_var("std") || find_global("std")) return;
+        member = dot->rhs;
+    } else {
+        return;
+    }
+    if (!module) {
+        if (!print_module) print_module = import_module("std.io", *expr);
+        if (!print_module) return;
+        module = print_module;
+    }
+    expr = module_member(*expr, std::move(module), std::move(member));
+}
 std::shared_ptr<Type> TypeCkContext::resolve_type(const std::shared_ptr<Type>& type) {
     if (!type) return type;
     if (type->kind == TypeKind::Numeric) {
         const auto numeric = std::static_pointer_cast<NumericType>(type);
         if (!numeric->has_unit || numeric->resolved) return type;
-        const auto resolved = unit_system.resolve(numeric->syntax);
+        const auto resolved = resolve_unit(numeric->syntax);
         if (!resolved) {
             throw_error(ErrorType::Analysis,
                         "UnitInvalid: unknown or invalid unit expression `" +
@@ -950,9 +991,7 @@ std::shared_ptr<Type> TypeCkContext::resolve_type(const std::shared_ptr<Type>& t
     }
     if (type->kind == TypeKind::Named) {
         const auto named = std::static_pointer_cast<NamedType>(type);
-        if (template_parameters && named->args.empty() &&
-            std::ranges::find(*template_parameters, named->name) != template_parameters->end())
-            return type;
+        if (named->name == bridge::adt_type::Condition && named->args.empty()) return type;
         std::vector<std::shared_ptr<Type>> args;
         args.reserve(named->args.size());
         for (const auto& arg : named->args) args.push_back(resolve_type(arg));
@@ -963,27 +1002,13 @@ std::shared_ptr<Type> TypeCkContext::resolve_type(const std::shared_ptr<Type>& t
             }
             return type_pool.named("table", std::move(args));
         }
-        if (const auto it = adt_types.find(named->name); it != adt_types.end()) {
-            if (args.size() != it->second->type_params.size()) {
-                throw_error(ErrorType::Analysis, "type `" + named->name + "` expects " +
-                            std::to_string(it->second->type_params.size()) + " argument(s)", 0, 0);
-            }
-            return type_pool.named(it->second->qualified_name, std::move(args));
-        }
         if (named->name == "set") {
             if (args.size() != 1) {
                 throw_error(ErrorType::Analysis,
                             "type `set` expects 1 argument(s)", 0, 0);
                 return type_pool.named("set", std::move(args));
             }
-            const bool unresolved_type_parameter =
-                args.front()->kind == TypeKind::Named &&
-                std::static_pointer_cast<NamedType>(args.front())->args.empty() &&
-                (!adt_types.contains(std::static_pointer_cast<NamedType>(args.front())->name) ||
-                 (template_parameters && std::ranges::find(*template_parameters,
-                     std::static_pointer_cast<NamedType>(args.front())->name) != template_parameters->end()));
             if (args.front()->kind != TypeKind::Unknown &&
-                !unresolved_type_parameter &&
                 !is_equality_comparable(args.front())) {
                 throw_error(ErrorType::Analysis,
                             "SetElementNotHashable", 0, 0);
@@ -998,20 +1023,8 @@ std::shared_ptr<Type> TypeCkContext::resolve_type(const std::shared_ptr<Type>& t
                             "type `" + named->name + "` expects 1 argument(s)", 0, 0);
             return type_pool.named(named->name, std::move(args));
         }
-        if (const auto dot = named->name.rfind('.'); dot != std::string::npos) {
-            const auto module_name = named->name.substr(0, dot);
-            const auto type_name = named->name.substr(dot + 1);
-            if (const auto module = find_module_type(module_name)) {
-                if (auto* declaration = find_module_adt(module.get(), type_name)) {
-                    if (args.size() != declaration->type_params.size()) {
-                        throw_error(ErrorType::Analysis, "type `" + named->name + "` expects " +
-                                    std::to_string(declaration->type_params.size()) + " argument(s)", 0, 0);
-                    }
-                    return type_pool.named(declaration->qualified_name, std::move(args));
-                }
-            }
-        }
-        return type_pool.named(named->name, std::move(args));
+        throw_error(ErrorType::Analysis, "unknown type `" + named->name + "`", 0, 0);
+        return type_pool.unknown();
     }
     if (type->kind == TypeKind::Nullable) {
         const auto nullable = std::static_pointer_cast<NullableType>(type);
@@ -1047,56 +1060,32 @@ std::shared_ptr<Type> TypeCkContext::resolve_type(const std::shared_ptr<Type>& t
     return type;
 }
 bool TypeCkContext::is_equality_comparable(const std::shared_ptr<Type>& type) noexcept {
-    std::unordered_set<std::string> visiting;
-    std::function<bool(const std::shared_ptr<Type>&)> comparable;
-    comparable = [&](const std::shared_ptr<Type>& current) {
-        if (!current || current->kind == TypeKind::Unknown || current->kind == TypeKind::ErasedValue ||
-            current->kind == TypeKind::None ||
-            current->kind == TypeKind::Function || current->kind == TypeKind::NativeFunction ||
-            current->kind == TypeKind::Module || current->kind == TypeKind::AdtConstructor) return false;
-        if (current->kind == TypeKind::Array)
-            return comparable(std::static_pointer_cast<ArrayType>(current)->type);
-        if (current->kind == TypeKind::Numeric || current->kind == TypeKind::Equivalence) return true;
-        if (current->kind == TypeKind::Nullable)
-            return comparable(std::static_pointer_cast<NullableType>(current)->value_type);
-        if (current->kind == TypeKind::Tuple) {
-            const auto tuple = std::static_pointer_cast<TupleType>(current);
-            return std::all_of(tuple->tys.begin(), tuple->tys.end(), comparable);
-        }
-        if (current->kind == TypeKind::Basic) {
-            return std::static_pointer_cast<BasicType>(current)->type != runtime::ValueKind::C_VaList;
-        }
-        if (current->kind == TypeKind::String) return true;
-        if (current->kind != TypeKind::Named) return false;
-        const auto named = std::static_pointer_cast<NamedType>(current);
-        if (named->name == "set" || named->name == "interval" ||
-            named->name == "vector" || named->name == "matrix" ||
-            named->name == "quantity" || named->name == "tensor") {
-            return named->args.size() == 1 && comparable(named->args.front());
-        }
-        if (named->name == "table")
-            return named->args.size() == 2 && comparable(named->args[0]) && comparable(named->args[1]);
-        const auto declaration_it = adt_types.find(named->name);
-        if (declaration_it == adt_types.end()) return false;
-        auto* declaration = declaration_it->second;
-        if (named->args.size() != declaration->type_params.size()) return false;
-        const auto key = Type::to_string(current.get());
-        if (!visiting.insert(key).second) return true;
-        TypeBindings bindings;
-        for (size_t i = 0; i < declaration->type_params.size(); ++i)
-            bindings[declaration->type_params[i]] = named->args[i];
-        for (const auto& constructor : declaration->constructors) {
-            for (const auto& field : constructor.fields) {
-                if (!comparable(instantiate_adt_type(field, bindings))) {
-                    visiting.erase(key);
-                    return false;
-                }
-            }
-        }
-        visiting.erase(key);
+    if (!type) return false;
+    switch (type->kind) {
+    case TypeKind::Numeric:
+    case TypeKind::Equivalence:
+    case TypeKind::String:
         return true;
-    };
-    return comparable(type);
+    case TypeKind::Basic:
+        return !is_basic_type(type, runtime::ValueKind::C_VaList);
+    case TypeKind::Array:
+        return is_equality_comparable(std::static_pointer_cast<ArrayType>(type)->type);
+    case TypeKind::Nullable:
+        return is_equality_comparable(std::static_pointer_cast<NullableType>(type)->value_type);
+    case TypeKind::Tuple:
+        for (const auto& element : std::static_pointer_cast<TupleType>(type)->tys)
+            if (!is_equality_comparable(element)) return false;
+        return true;
+    case TypeKind::Named: {
+        const auto named = std::static_pointer_cast<NamedType>(type);
+        if (named->name == bridge::adt_type::Condition) return true;
+        for (const auto& argument : named->args)
+            if (!is_equality_comparable(argument)) return false;
+        return true;
+    }
+    default:
+        return false;
+    }
 }
 TypeCkContext::TypeCkContext(ModuleResolver* module_resolver)
     : module_resolver(module_resolver) {
@@ -1155,12 +1144,9 @@ std::shared_ptr<Type> TypeCkContext::inference_type(ExprNode* type) {
     }
     case ASTKind::UnitAnnotated:
         return type->type ? type->type : type_pool.unknown();
-    case ASTKind::MatchExpr: {
-        return type->type ? type->type : type_pool.unknown();
-    }
     case ASTKind::Block: {
         if (const auto node = reinterpret_cast<BlockExprNode*>(type);
-            node->stmts.back()->kind == ASTKind::TailReturn)
+            !node->stmts.empty() && node->stmts.back()->kind == ASTKind::TailReturn)
         {
             const auto tail_ret = std::reinterpret_pointer_cast<TailReturnNode>(node->stmts.back());
             if (tail_ret->expr &&
@@ -1214,6 +1200,7 @@ std::shared_ptr<Type> TypeCkContext::inference_type(ExprNode* type) {
         if (!left_type || left_type->kind != TypeKind::Module)
             return type_pool.unknown();
         const auto left = std::static_pointer_cast<ModuleType>(left_type);
+        node->expr->type = left;
         const auto found = left->find_var(node->rhs->id);
         return found ? (*found)->type : type_pool.unknown();
     }
@@ -1273,7 +1260,6 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
         ~RestoreModule() { cur_module = std::move(saved); }
     } restore{cur_module};
     cur_module = mod;
-    mod->adt_exports.clear();
     mod->contract_declarations.clear();
     mod->unit_exports.clear();
 
@@ -1281,37 +1267,30 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
         throw_error(ErrorType::Analysis, "module not `static` declare dynamic library, cannot declare native function", 0 , 0);
         return {};
     }
-    static const auto builtin_adts = [] {
-        std::vector<std::shared_ptr<TypeDeclNode>> declarations;
-        declarations.push_back(std::make_shared<TypeDeclNode>(0, 0, "Option",
-            std::vector<std::string>{"T"},
-            std::vector<AdtConstructorDecl>{
-                {"Some", {type_pool.named("T")}},
-                {"None", {}}
-            }));
-        declarations.push_back(std::make_shared<TypeDeclNode>(0, 0, "Result",
-            std::vector<std::string>{"T", "E"},
-            std::vector<AdtConstructorDecl>{
-                {"Ok", {type_pool.named("T")}},
-                {"Err", {type_pool.named("E")}}
-            }));
-        declarations.push_back(std::make_shared<TypeDeclNode>(0, 0, "Binding",
-            std::vector<std::string>{"K", "V"},
-            std::vector<AdtConstructorDecl>{{"Binding", {
-                type_pool.named("K"), type_pool.named("V")
-            }}}));
-        return declarations;
+    static const auto condition = [] {
+        const auto number = type_pool.numeric();
+        const auto text = type_pool.string();
+        const auto boolean = type_pool.basic(runtime::ValueKind::Bool);
+        const auto interval = type_pool.named("interval", {number});
+        return std::make_shared<TypeDeclNode>(TypeDeclNode{
+            "condition", bridge::adt_type::Condition, {}, {
+                {"Condition", {number, text, boolean}},
+                {"ScopedCondition", {number, text, boolean, number, interval}},
+                {"VectorCondition", {type_pool.named("vector", {number}), text, boolean}},
+                {"MatrixCondition", {type_pool.named("matrix", {number}), text, boolean}},
+                {"SetCondition", {type_pool.named("set", {number}), text, boolean}},
+                {"IntervalCondition", {interval, text, boolean}},
+                {"TensorCondition", {type_pool.named("tensor", {number}), text, boolean}}
+            }});
     }();
-    for (const auto& declaration_ptr : builtin_adts) {
-        auto* declaration = declaration_ptr.get();
-        mod->contract_declarations.push_back(declaration_ptr);
-        adt_types[declaration->name] = declaration;
-        for (auto& constructor : declaration->constructors) {
-            adt_constructors[constructor.name] = {declaration, &constructor};
-            new_global_var(constructor.name, type_pool.adt_constructor(
-                declaration->qualified_name, constructor.name, declaration->type_params, constructor.fields));
-        }
-    }
+    mod->contract_declarations.push_back(condition);
+    SyntheticBuiltinSpec raise{
+        SyntheticBuiltinKind::Raise, "raise", "@builtin.raise.text", "value",
+        type_pool.string(), type_pool.never(), false,
+    };
+    auto raise_type = type_pool.function(
+        {raise.parameter_type}, raise.return_type, false, {raise.parameter_name});
+    new_global_var(raise.source_name, std::move(raise_type), false, raise.compiled_symbol, false);
     for (auto& node : mod->decls) {
         if (node->kind == ASTKind::ImportStmt) check_stmt(node);
         if (errd) return {};
@@ -1320,131 +1299,23 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
         if (node->kind == ASTKind::UnitDecl) check_stmt(node);
         if (errd) return {};
     }
-    for (const auto& node : mod->decls) {
-        if (node->kind != ASTKind::TypeDecl) continue;
-        auto* declaration = reinterpret_cast<TypeDeclNode*>(node.get());
-        if (adt_types.contains(declaration->name)) {
-            throw_error(ErrorType::Analysis, "duplicate ADT `" + declaration->name + "`", declaration->line, declaration->col);
-            return {};
-        }
-        declaration->qualified_name = (mod->nominal_namespace.empty() ? mod->name : mod->nominal_namespace) +
-            "::" + declaration->name;
-        adt_types[declaration->name] = declaration;
-        adt_types[declaration->qualified_name] = declaration;
-        mod->adt_exports.push_back(std::static_pointer_cast<TypeDeclNode>(node));
-        mod->contract_declarations.push_back(std::static_pointer_cast<TypeDeclNode>(node));
-        for (auto& constructor : declaration->constructors) {
-            if (adt_constructors.contains(constructor.name)) {
-                throw_error(ErrorType::Analysis, "duplicate constructor `" + constructor.name + "`", declaration->line, declaration->col);
-                return {};
-            }
-            adt_constructors[constructor.name] = {declaration, &constructor};
-            new_global_var(constructor.name, type_pool.adt_constructor(
-                declaration->qualified_name, constructor.name, declaration->type_params, constructor.fields));
-        }
-    }
-    for (const auto& node : mod->decls) {
-        if (node->kind != ASTKind::TypeDecl) continue;
-        auto* declaration = reinterpret_cast<TypeDeclNode*>(node.get());
-        template_parameters = &declaration->type_params;
-        std::unordered_set<std::string> parameters;
-        for (const auto& parameter : declaration->type_params) {
-            if (!parameters.insert(parameter).second)
-                throw_error(ErrorType::Analysis, "duplicate type parameter `" + parameter + "`", declaration->line, declaration->col);
-        }
-        if (errd) return {};
-        std::function<void(const std::shared_ptr<Type>&)> validate_type;
-        validate_type = [&](const std::shared_ptr<Type>& type) {
-            if (!type) return;
-            if (type->kind == TypeKind::Nullable) {
-                validate_type(std::static_pointer_cast<NullableType>(type)->value_type);
-                return;
-            }
-            if (type->kind == TypeKind::Array) {
-                validate_type(std::static_pointer_cast<ArrayType>(type)->type);
-                return;
-            }
-            if (type->kind == TypeKind::Tuple) {
-                for (const auto& element : std::static_pointer_cast<TupleType>(type)->tys)
-                    validate_type(element);
-                return;
-            }
-            if (type->kind == TypeKind::Function) {
-                const auto function = std::static_pointer_cast<FunctionType>(type);
-                for (const auto& parameter : function->params_ty) validate_type(parameter);
-                validate_type(function->ret_ty);
-                return;
-            }
-            if (type->kind != TypeKind::Named) return;
-            const auto named = std::static_pointer_cast<NamedType>(type);
-            if (parameters.contains(named->name)) {
-                if (!named->args.empty())
-                    throw_error(ErrorType::Analysis, "type parameter `" + named->name + "` cannot have arguments", declaration->line, declaration->col);
-                return;
-            }
-            if (named->name == "set" || named->name == "interval" ||
-                named->name == "vector" || named->name == "matrix" ||
-                named->name == "tensor" || named->name == "quantity") {
-                if (named->args.size() != 1) {
-                    throw_error(ErrorType::Analysis, "type `" + named->name + "` expects 1 argument(s)",
-                                declaration->line, declaration->col);
-                    return;
-                }
-                validate_type(named->args.front());
-                return;
-            }
-            if (named->name == "table") {
-                for (const auto& argument : named->args) validate_type(argument);
-                return;
-            }
-            const auto referenced = adt_types.find(named->name);
-            if (referenced == adt_types.end()) {
-                throw_error(ErrorType::Analysis, "unknown field type `" + named->name + "`", declaration->line, declaration->col);
-                return;
-            }
-            if (named->args.size() != referenced->second->type_params.size()) {
-                throw_error(ErrorType::Analysis, "type `" + named->name + "` expects " +
-                            std::to_string(referenced->second->type_params.size()) + " argument(s)",
-                            declaration->line, declaration->col);
-                return;
-            }
-            for (const auto& argument : named->args) validate_type(argument);
-        };
-        for (auto& constructor : declaration->constructors) {
-            for (auto& field : constructor.fields) {
-                field = resolve_type(field);
-                if (errd) return {};
-                validate_type(field);
-                if (errd) return {};
-            }
-            if (const auto constructor_it = adt_constructors.find(constructor.name);
-                constructor_it != adt_constructors.end() && constructor_it->second.first == declaration) {
-                constructor_it->second = {declaration, &constructor};
-                if (const auto global = find_global(constructor.name); global.has_value()) {
-                    (*global)->type = type_pool.adt_constructor(
-                        declaration->qualified_name, constructor.name,
-                        declaration->type_params, constructor.fields);
-                }
-            }
-        }
-        template_parameters = nullptr;
-    }
-    std::unordered_set<std::string> local_adt_names;
-    std::unordered_set<std::string> exported_adt_identities;
-    for (const auto& declaration : mod->adt_exports) {
-        local_adt_names.insert(declaration->name);
-        exported_adt_identities.insert(declaration->qualified_name);
-    }
-    for (const auto& imported_module : mod->imports | std::views::values) {
-        for (const auto& declaration : imported_module->adt_exports) {
-            if (local_adt_names.contains(declaration->name) ||
-                !exported_adt_identities.insert(
-                    declaration->qualified_name).second)
-                continue;
-            mod->adt_exports.push_back(declaration);
-        }
-    }
     mod->function_slots.clear();
+    const auto check_parameters = [&](ParamsDeclNode& params) {
+        for (size_t i = 0; i < params.stmts.size(); ++i) {
+            auto& [name, type] = params.stmts[i];
+            if (!check_binding(name, params)) return false;
+            for (size_t j = 0; j < i; ++j) {
+                if (params.stmts[j].first == name) {
+                    throw_error(ErrorType::Analysis, "duplicate parameter `" + name + "`",
+                                params.line, params.col);
+                    return false;
+                }
+            }
+            type = resolve_type(type);
+            if (errd) return false;
+        }
+        return true;
+    };
     std::unordered_map<std::string, std::vector<std::pair<size_t, FuncImplNode*>>>
         regular_function_groups;
     for (size_t declaration_order = 0; declaration_order < mod->decls.size();
@@ -1452,15 +1323,12 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
         const auto& declaration = mod->decls[declaration_order];
         if (declaration->kind != ASTKind::FuncImpl) continue;
         auto* function = static_cast<FuncImplNode*>(declaration.get());
+        if (!check_parameters(*function->params)) return {};
         if (function->func_id == "raise") {
             throw_error(ErrorType::Analysis,
                         "cannot redefine builtin `raise`",
                         function->line, function->col);
             return {};
-        }
-        for (auto& [name, type] : function->params->stmts) {
-            type = resolve_type(type);
-            if (errd) return {};
         }
         function->return_type = resolve_type(function->return_type);
         if (errd) return {};
@@ -1503,46 +1371,30 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
         mod->function_slots.push_back(function->compiled_symbol);
     }
     mod->builtin_functions.clear();
-    const auto add_raise_builtin = [&](std::string symbol,
-                                       std::shared_ptr<Type> parameter_type,
-                                       const bool is_export) {
-        SyntheticBuiltinSpec builtin{
-            SyntheticBuiltinKind::Raise,
-            "raise",
-            std::move(symbol),
-            "value",
-            std::move(parameter_type),
-            type_pool.never(),
-            is_export,
-        };
-        auto type = type_pool.function(
-            {builtin.parameter_type}, builtin.return_type, false, {builtin.parameter_name});
-        new_global_var(builtin.source_name, std::move(type), false,
-                       builtin.compiled_symbol, builtin.is_export);
-        mod->function_slots.push_back(builtin.compiled_symbol);
-        mod->builtin_functions.push_back(std::move(builtin));
-    };
-    add_raise_builtin("@builtin.raise.text", type_pool.string(), false);
-    if (mod->nominal_namespace == "std.mathematics_error") {
-        add_raise_builtin(
-            "@builtin.raise.mathematics_error",
-            resolve_type(type_pool.named("MathError")),
-            true);
-    }
-    if (errd) return {};
+    mod->function_slots.push_back(raise.compiled_symbol);
+    mod->builtin_functions.push_back(std::move(raise));
     std::unordered_map<std::string, size_t> native_function_counts;
     for (const auto& n : mod->native_funcs) ++native_function_counts[n->func_id];
     for (size_t declaration_order = 0; declaration_order < mod->native_funcs.size();
          ++declaration_order) {
         const auto& n = mod->native_funcs[declaration_order];
+        if (!check_binding(n->func_id, *n)) return {};
+        const runtime::Builtin* builtin = nullptr;
+        if (mod->lib_name == "liblamina" && n->symbol.starts_with('@')) {
+            builtin = runtime::find_builtin(n->symbol);
+            if (!builtin || builtin->module != mod->nominal_namespace || builtin->name != n->func_id) {
+                throw_error(ErrorType::Analysis, "invalid builtin `" + n->symbol + "`", n->line, n->col);
+                return {};
+            }
+        }
         n->compiled_symbol = native_function_counts[n->func_id] == 1 &&
             !regular_function_groups.contains(n->func_id)
             ? n->func_id
             : n->func_id + "\x1f" + std::to_string(mod->decls.size() + declaration_order);
-        for (auto& [name, type] : n->params->stmts) {
-            type = resolve_type(type);
-            if (errd) return {};
-        }
+        if (builtin && builtin->signature.starts_with("T->") &&
+            n->params->stmts.size() == 1 && is_named_type(n->params->stmts.front().second, "T"))
+            n->params->stmts.front().second = type_pool.erased_value();
+        if (!check_parameters(*n->params)) return {};
         n->return_type = resolve_type(n->return_type);
         if (errd) return {};
         for (const auto& existing : global_scope) {
@@ -1557,37 +1409,27 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
                             n->line, n->col);
         }
         if (errd) return {};
-        const bool constant_task = mod->lib_name == "liblamina" &&
-            n->symbol == "lmx_kernel_math_constant_value" &&
-            n->params->stmts.size() == 1 && n->params->stmts.front().second->kind == TypeKind::String &&
-            is_numeric_type(n->return_type) &&
-            !std::static_pointer_cast<NumericType>(n->return_type)->has_unit &&
-            std::static_pointer_cast<NumericType>(n->return_type)->constraint == NumericConstraint::Any;
-        const bool symbolic_parameters = mod->lib_name == "liblamina" &&
-            n->params->stmts.size() == 2 && n->params->stmts[0].second->kind == TypeKind::String &&
-            is_numeric_type(n->params->stmts[1].second) &&
-            !std::static_pointer_cast<NumericType>(n->params->stmts[1].second)->has_unit &&
-            std::static_pointer_cast<NumericType>(n->params->stmts[1].second)->constraint == NumericConstraint::Integer;
-        const bool symbolic_function_task = symbolic_parameters &&
-            n->symbol == "lmx_kernel_cas_symbolic_function" &&
-            n->return_type->kind == TypeKind::Function &&
-            std::static_pointer_cast<FunctionType>(n->return_type)->dynamic_arity &&
-            (std::static_pointer_cast<FunctionType>(n->return_type)->ret_ty->kind == TypeKind::Unknown ||
-             std::static_pointer_cast<FunctionType>(n->return_type)->ret_ty->equals(type_pool.numeric().get()));
-        if (symbolic_function_task) n->return_type = type_pool.function({}, type_pool.numeric(), true);
-        if (symbolic_parameters && n->symbol == "lmx_kernel_cas_symbolic_function_result" &&
-            is_named_type(n->return_type, "Result")) {
-            const auto result = std::static_pointer_cast<NamedType>(n->return_type);
-            if (result->args.size() == 2 && result->args[0]->kind == TypeKind::Function) {
-                const auto function = std::static_pointer_cast<FunctionType>(result->args[0]);
-                if (function->dynamic_arity && function->ret_ty->kind == TypeKind::Unknown)
-                    n->return_type = type_pool.named(result->name,
-                        {type_pool.function({}, type_pool.numeric(), true), result->args[1]});
+        auto task = KernelNativeTask::None;
+        if (builtin && builtin->module == "std.math") {
+            if (builtin->name == "evalf") task = KernelNativeTask::Evalf;
+            else if (builtin->name == "constant" && n->params->stmts.size() == 1 &&
+                     n->params->stmts.front().second->kind == TypeKind::String &&
+                     n->return_type->equals(type_pool.numeric().get()))
+                task = KernelNativeTask::Constant;
+        } else if (builtin && builtin->module == "std.cas" && builtin->name == "symbolic_function" &&
+                   n->params->stmts.size() == 2 && n->params->stmts[0].second->kind == TypeKind::String &&
+                   n->params->stmts[1].second->equals(type_pool.numeric(NumericConstraint::Integer).get()) &&
+                   n->return_type->kind == TypeKind::Function) {
+            const auto& function = static_cast<const FunctionType&>(*n->return_type);
+            if (function.dynamic_arity && (function.ret_ty->kind == TypeKind::Unknown ||
+                                           function.ret_ty->equals(type_pool.numeric().get()))) {
+                n->return_type = type_pool.function({}, type_pool.numeric(), true);
+                task = KernelNativeTask::SymbolicFunction;
             }
+        } else if (mod->nominal_namespace == "std.io" && n->symbol == "lmx_print") {
+            task = KernelNativeTask::Print;
         }
-        new_global_var(n->func_id, n->make_type(constant_task ? KernelNativeTask::Constant :
-            symbolic_function_task ? KernelNativeTask::SymbolicFunction : KernelNativeTask::None),
-            false, n->compiled_symbol);
+        new_global_var(n->func_id, n->make_type(task), false, n->compiled_symbol);
     }
     for (auto& node : mod->decls) {
         if (node->kind == ASTKind::ImportStmt || node->kind == ASTKind::UnitDecl) continue;
@@ -1611,6 +1453,36 @@ std::vector<Scope::Var> TypeCkContext::check_module(const std::shared_ptr<Module
 }
 void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     if (!expr) return;
+    qualify_import(expr);
+    if (errd) return;
+    const bool binary = expr->kind == ASTKind::Binary;
+    if (binary) {
+        auto* node = static_cast<BinaryNode*>(expr.get());
+        check_expr(node->lhs);
+        check_expr(node->rhs);
+        if (errd) return;
+        const auto narrow_tensor = [&](std::shared_ptr<ExprNode>& operand, const std::shared_ptr<Type>& other) {
+            if (!is_named_type(operand->type, "tensor")) return;
+            using Op = BinaryNode::Op;
+            if (is_named_type(other, "matrix") || is_named_type(other, "vector") ||
+                node->op == Op::LeftDiv || node->op == Op::DotAdd || node->op == Op::DotSub ||
+                node->op == Op::DotMul || node->op == Op::DotDiv || node->op == Op::DotPow)
+                check_numeric_binding(operand, type_pool.named("matrix", {type_pool.numeric()}));
+            else if (is_numeric_type(other))
+                check_numeric_binding(operand, type_pool.numeric());
+        };
+        narrow_tensor(node->lhs, node->rhs->type);
+        narrow_tensor(node->rhs, node->lhs->type);
+        if (const auto* operation = linalg_operation(*node)) {
+            if (!linalg_module) linalg_module = import_module("std.linalg", *node);
+            if (!linalg_module) return;
+            auto callee = module_member(*node, linalg_module,
+                std::make_shared<IdentifierNode>(node->line, node->col, operation));
+            auto args = std::make_shared<ExprsNode>(node->line, node->col,
+                std::vector<std::shared_ptr<ExprNode>>{node->lhs, node->rhs});
+            expr = std::make_shared<SuffixParenNode>(node->line, node->col, std::move(callee), std::move(args));
+        }
+    }
     switch (expr->kind) {
     case ASTKind::Literal: {
         expr->type = inference_type(expr.get());
@@ -1629,7 +1501,7 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                         node->line, node->col);
             break;
         }
-        const auto resolved = unit_system.resolve(node->unit_syntax);
+        const auto resolved = resolve_unit(node->unit_syntax);
         if (!resolved) {
             throw_error(ErrorType::Analysis,
                         "UnitInvalid: unknown or invalid unit expression `" +
@@ -1645,6 +1517,7 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     }
     case ASTKind::Identifier: {
         auto* node = reinterpret_cast<IdentifierNode*>(expr.get());
+        if (node->type && node->type->kind == TypeKind::Module) break;
         if (node->id == "I") {
             node->type = type_pool.numeric(NumericConstraint::Complex);
             node->shape = ExprNode::MathShape::Scalar;
@@ -1655,6 +1528,14 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
             node->type = (*re)->type;
             node->shape = (*re)->shape;
             node->proven_constraint = (*re)->proven_constraint;
+            if (node->type->kind == TypeKind::Nullable &&
+                std::ranges::find(non_null, *re) != non_null.end()) {
+                node->type = std::static_pointer_cast<NullableType>(node->type)->value_type;
+                if (is_numeric_type(node->type)) {
+                    node->proven_constraint = std::static_pointer_cast<NumericType>(node->type)->constraint;
+                    if (node->proven_constraint != NumericConstraint::Any) node->shape = MathShape::Scalar;
+                }
+            }
             node->constant_value = (*re)->constant_value;
             node->callable_arity = (*re)->callable_arity;
             node->compiled_symbol = (*re)->symbol;
@@ -1674,21 +1555,6 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
             break;
         }
         if (resolved) {
-            if (resolved->type->kind == TypeKind::AdtConstructor) {
-                const auto constructor =
-                    std::static_pointer_cast<AdtConstructorType>(resolved->type);
-                if (!constructor->fields.empty()) {
-                    node->type = resolved->type;
-                    break;
-                }
-                node->is_zero_adt_constructor = true;
-                node->adt_type_name = constructor->type_name;
-                std::vector<std::shared_ptr<Type>> args(
-                    constructor->type_params.size(), type_pool.unknown());
-                node->type = type_pool.named(constructor->type_name,
-                                             std::move(args));
-                break;
-            }
             node->type = resolved->type;
             node->constant_value = resolved->constant_value;
             node->callable_arity = resolved->callable_arity;
@@ -1703,10 +1569,14 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     case ASTKind::Unary: {
         auto* node = static_cast<UnaryNode*>(expr.get());
         check_expr(node->expr);
-        if (node->op == UnaryNode::Op::Neg) {
+        if (errd) break;
+        if (is_named_type(node->expr->type, "tensor") && node->op != UnaryNode::Op::Not)
+            check_numeric_binding(node->expr, type_pool.numeric());
+        if (node->op != UnaryNode::Op::Not) {
             if (!is_numeric_type(node->expr->type) ||
                 node->expr->shape == ExprNode::MathShape::Relation) {
-                throw_error(ErrorType::Analysis, "unary `-` requires numeric scalar", node->line, node->col);
+                const auto op = node->op == UnaryNode::Op::Pos ? '+' : '-';
+                throw_error(ErrorType::Analysis, "unary `" << op << "` requires numeric scalar", node->line, node->col);
                 break;
             }
         } else if (!is_basic_type(node->expr->type, runtime::ValueKind::Bool) &&
@@ -1722,8 +1592,6 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     }
     case ASTKind::Binary: {
         auto* node = static_cast<BinaryNode*>(expr.get());
-        check_expr(node->lhs);
-        check_expr(node->rhs);
         const auto lty = node->lhs->type;
         const auto rty = node->rhs->type;
         if (Type::is_null_type(lty.get()) || Type::is_null_type(rty.get())) break;
@@ -1766,7 +1634,10 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 if (set->args.size() != 1 || !type_assignable(set->args.front(), lty))
                     goto binary_type_mismatch;
                 convert_numeric_binding(node->lhs, set->args.front());
-                node->type = type_pool.basic(runtime::ValueKind::Bool);
+                if (is_numeric_type(set->args.front()) || is_named_type(set->args.front(), "vector")) {
+                    node->type = type_pool.numeric();
+                    node->shape = ExprNode::MathShape::Relation;
+                } else node->type = type_pool.basic(runtime::ValueKind::Bool);
             } else if (is_named_type(rty, "interval") && is_numeric_type(lty)) {
                 const auto interval = std::static_pointer_cast<NamedType>(rty);
                 if (interval->args.size() != 1 || !type_assignable(interval->args.front(), lty))
@@ -1816,6 +1687,12 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 node->type = type_pool.numeric();
                 node->shape = ExprNode::MathShape::Relation;
             } else goto binary_type_mismatch;
+            break;
+        }
+        if (is_named_type(lty, "tensor") && is_named_type(rty, "tensor") && lty->equals(rty.get()) &&
+            (node->op == BinaryNode::Op::Add || node->op == BinaryNode::Op::Sub ||
+             node->op == BinaryNode::Op::Mul || node->op == BinaryNode::Op::Div)) {
+            node->type = lty;
             break;
         }
         if (is_numeric_type(lty) && is_numeric_type(rty)) {
@@ -1883,11 +1760,19 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
             break;
         }
         if (equality) {
+            if ((lty->kind == TypeKind::Nullable && is_basic_type(rty, runtime::ValueKind::Null)) ||
+                (rty->kind == TypeKind::Nullable && is_basic_type(lty, runtime::ValueKind::Null))) {
+                node->type = type_pool.basic(runtime::ValueKind::Bool);
+                break;
+            }
             auto unified = unify_types(lty, rty);
             if (unified && is_equality_comparable(unified)) {
                 if (contains_unknown_type(lty)) node->lhs->type = unified;
                 if (contains_unknown_type(rty)) node->rhs->type = unified;
                 const bool mathematical = is_named_type(unified, "interval") ||
+                    (is_named_type(unified, "set") &&
+                     (is_numeric_type(std::static_pointer_cast<NamedType>(unified)->args.front()) ||
+                      is_named_type(std::static_pointer_cast<NamedType>(unified)->args.front(), "vector"))) ||
                     is_named_type(unified, "vector") ||
                     is_named_type(unified, "matrix") ||
                     is_named_type(unified, "quantity") ||
@@ -1943,14 +1828,15 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
         const auto node = reinterpret_cast<BlockExprNode*>(expr.get());
         scope_stack.emplace_back(Scope::ScopeType::Block);
         for (auto& s : node->stmts) check_stmt(s);
-        expr->type = scope_stack.back().return_type;
+        expr->type = scope_stack.back().return_type ? scope_stack.back().return_type : type_pool.none();
         scope_stack.pop_back();
         break;
     }
     case ASTKind::SuffixParen: {
         const auto node = static_cast<SuffixParenNode*>(expr.get());
         if (const auto bounds = interval_constructor_bounds(node->expr.get())) {
-            const auto standard_module = find_global("std");
+            auto standard_module = find_var("std");
+            if (!standard_module) standard_module = find_global("std");
             if (standard_module.has_value() &&
                 (*standard_module)->type->kind == TypeKind::Module) {
                 if (!node->suffix || node->suffix->exprs.size() != 2 ||
@@ -1967,164 +1853,69 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 break;
             }
         }
-        if (node->expr->kind == ASTKind::DotExpr) {
-            const auto* dot = static_cast<const DotExprNode*>(node->expr.get());
-            if (dot->expr->kind == ASTKind::Identifier &&
-                static_cast<const IdentifierNode*>(dot->expr.get())->id == "std" &&
-                dot->rhs->id == "approximate") {
-                const auto standard_module = find_global("std");
-                if (!standard_module || (*standard_module)->type->kind != TypeKind::Module) {
-                    throw_error(ErrorType::Analysis, "expected module `std`", node->line, node->col);
-                    break;
-                }
-                if (node->suffix->exprs.size() != 2) {
-                    throw_error(ErrorType::Analysis, dot->rhs->id + " requires two arguments",
-                                node->line, node->col);
-                    break;
-                }
-                constexpr std::string_view first_name = "value";
-                constexpr std::string_view second_name = "precision";
-                size_t positions[2]{2, 2};
-                bool named = false;
-                bool valid = true;
-                for (size_t i = 0; i < 2; ++i) {
-                    const auto name = i < node->argument_names.size()
-                        ? std::string_view(node->argument_names[i]) : std::string_view{};
-                    size_t position = i;
-                    if (!name.empty()) {
-                        named = true;
-                        if (name == first_name) position = 0;
-                        else if (name == second_name) position = 1;
-                        else { valid = false; break; }
-                    } else if (named) { valid = false; break; }
-                    if (positions[position] != 2) { valid = false; break; }
-                    positions[position] = i;
-                }
-                if (!valid || positions[0] == 2 || positions[1] == 2) {
-                    throw_error(ErrorType::Analysis, "invalid or duplicate named argument", node->line, node->col);
-                    break;
-                }
-                node->intrinsic_value_index = positions[0];
-                for (auto& arg : node->suffix->exprs) check_expr(arg);
-                auto& first = node->suffix->exprs[positions[0]];
-                auto& second = node->suffix->exprs[positions[1]];
-                if (!type_assignable(type_pool.numeric(NumericConstraint::Integer), second->type)) {
-                    throw_error(ErrorType::Analysis, "expected numeric control argument", node->line, node->col);
-                    break;
-                }
-                check_numeric_binding(second, type_pool.numeric(NumericConstraint::Integer), false);
-                if (!is_numeric_type(first->type) &&
-                    !is_named_type(first->type, "vector") && !is_named_type(first->type, "matrix") &&
-                    !is_named_type(first->type, "quantity") && !is_named_type(first->type, "tensor")) {
-                    throw_error(ErrorType::Analysis, "approximate requires mathematical value", node->line, node->col);
-                    break;
-                }
-                node->intrinsic = SuffixParenNode::Intrinsic::Approximate;
-                node->type = first->type;
-                if (is_numeric_type(first->type)) {
-                    const auto numeric = std::static_pointer_cast<NumericType>(first->type);
-                    node->type = numeric->has_unit ? type_pool.numeric(numeric->unit) : type_pool.numeric();
-                }
-                node->shape = first->shape;
-                break;
-            }
-        }
-        if (node->expr->kind == ASTKind::Identifier) {
-            const auto id = reinterpret_cast<IdentifierNode*>(node->expr.get());
-            if (const auto found = find_global(id->id);
-                found.has_value() && (*found)->type->kind == TypeKind::AdtConstructor) {
-                if (std::ranges::any_of(node->argument_names, [](const std::string& name) { return !name.empty(); })) {
-                    throw_error(ErrorType::Analysis, "constructor fields have no declared parameter names", node->line, node->col);
-                    break;
-                }
-                const auto constructor = std::static_pointer_cast<AdtConstructorType>((*found)->type);
-                if (constructor->fields.size() != node->suffix->exprs.size()) {
-                    throw_error(ErrorType::Analysis, "constructor `" + constructor->constructor + "` expects " +
-                                std::to_string(constructor->fields.size()) + " field(s)", node->line, node->col);
-                    break;
-                }
-                const std::unordered_set<std::string> params(constructor->type_params.begin(), constructor->type_params.end());
-                TypeBindings bindings;
-                for (size_t i = 0; i < node->suffix->exprs.size(); ++i) {
-                    check_expr(node->suffix->exprs[i]);
-                    if (!bind_adt_type(constructor->fields[i], node->suffix->exprs[i]->type, params, bindings)) {
-                        throw_error(ErrorType::Analysis, "constructor field type mismatch", node->line, node->col);
-                    }
-                }
-                for (const auto& parameter : constructor->type_params)
-                    bindings.try_emplace(parameter, type_pool.unknown());
-                for (size_t i = 0; i < constructor->fields.size(); ++i) {
-                    auto contract = instantiate_adt_type(constructor->fields[i], bindings);
-                    check_numeric_binding(node->suffix->exprs[i], contract, false);
-                    node->argument_contracts.push_back(std::move(contract));
-                }
-                std::vector<std::shared_ptr<Type>> args;
-                for (const auto& param : constructor->type_params) {
-                    const auto it = bindings.find(param);
-                    args.push_back(it == bindings.end() ? type_pool.unknown() : it->second);
-                }
-                node->is_adt_constructor = true;
-                node->adt_type_name = constructor->type_name;
-                node->adt_constructor = constructor->constructor;
-                node->type = type_pool.named(constructor->type_name, std::move(args));
-                break;
-            }
-        }
+        qualify_import(node->expr);
+        if (errd) break;
         node->can_fast = false;
         bool selected_callable = false;
         for (auto& argument : node->suffix->exprs) {
-            check_expr(argument);
+            if (!binary) check_expr(argument);
             if (errd) break;
-            if (argument->type->kind == TypeKind::None)
+            if (!argument->have_ret_value())
                 throw_error(ErrorType::Analysis, "call argument has no value", argument->line, argument->col);
         }
         if (errd) break;
-        if (node->suffix->exprs.size() > std::numeric_limits<std::uint8_t>::max()) {
-            throw_error(ErrorType::Analysis, "call argument count exceeds bytecode capacity", node->line, node->col);
-            break;
-        }
-        const auto parameters_match = [&](const auto& params, const auto& names) {
+        const auto match_cost = [&](const auto& params, const auto& names,
+                                    KernelNativeTask task) -> std::optional<size_t> {
+            if (task == KernelNativeTask::Print) return 0;
             const bool variadic = !params.empty() &&
                 is_basic_type(params.back(), runtime::ValueKind::C_VaList);
-            const size_t fixed = params.size() - (variadic ? 1 : 0);
-            if ((!variadic && params.size() != node->suffix->exprs.size()) ||
-                (variadic && node->suffix->exprs.size() < fixed)) return false;
+            const auto count = node->suffix->exprs.size();
+            const auto fixed = params.size() - (variadic ? 1 : 0);
+            const bool default_mode = task == KernelNativeTask::Evalf && count == 2;
+            if (variadic ? count < fixed : count + default_mode != fixed) return std::nullopt;
             const auto order = bind_arguments(names, *node);
-            if (!order) return false;
-            for (std::size_t index = 0; index < fixed; ++index) {
-                const auto parameter = order->empty() ? index : (*order)[index];
-                const auto& argument = node->suffix->exprs[index]->type;
-                if (!contains_unknown_type(argument) &&
-                    !same_basic_type(params[parameter], argument) &&
-                    !type_assignable(params[parameter], argument))
-                    return false;
+            if (!order) return std::nullopt;
+            size_t cost = variadic ? 1 : 0;
+            for (size_t i = 0; i < count; ++i) {
+                const auto parameter = order->empty() ? i : (*order)[i];
+                if (parameter >= fixed) continue;
+                const auto& actual = node->suffix->exprs[i]->type;
+                const auto& expected = params[parameter];
+                if (expected->kind == TypeKind::ErasedValue) continue;
+                if (task == KernelNativeTask::Evalf && parameter == 0 &&
+                    is_numeric_type(expected) && is_numeric_type(actual)) continue;
+                if (!type_assignable(expected, actual)) return std::nullopt;
+                if (!same_basic_type(expected, actual)) ++cost;
             }
-            return true;
+            return cost;
         };
         const auto choose_candidate = [&](auto& scope, const std::string& name) -> Scope::Var* {
             Scope::Var* chosen = nullptr;
+            size_t best = std::numeric_limits<size_t>::max();
+            bool ambiguous = false;
             bool callable_name = false;
             for (auto& candidate : scope) {
                 if (candidate.name != name) continue;
-                bool matches = false;
+                std::optional<size_t> cost;
                 if (candidate.type->kind == TypeKind::Function) {
                     callable_name = true;
                     const auto function = std::static_pointer_cast<FunctionType>(candidate.type);
-                    matches = parameters_match(function->params_ty, function->parameter_names);
+                    cost = match_cost(function->params_ty, function->parameter_names, KernelNativeTask::None);
                 } else if (candidate.type->kind == TypeKind::NativeFunction) {
                     callable_name = true;
                     const auto function = std::static_pointer_cast<NativeFunctionType>(candidate.type);
-                    matches = parameters_match(function->params_ty, function->parameter_names);
+                    cost = match_cost(function->params_ty, function->parameter_names, function->kernel_task);
                 }
-                if (!matches) continue;
-                if (chosen) {
-                    throw_error(ErrorType::Analysis, "ambiguous overloaded function", node->line, node->col);
-                    return nullptr;
-                }
+                if (!cost || *cost > best) continue;
+                ambiguous = *cost == best;
+                best = *cost;
                 chosen = &candidate;
             }
-            if (!chosen && callable_name)
+            if (ambiguous) {
+                throw_error(ErrorType::Analysis, "ambiguous overloaded function", node->line, node->col);
+            } else if (!chosen && callable_name) {
                 throw_error(ErrorType::Analysis, "no matching overload", node->line, node->col);
+            }
             return chosen;
         };
         if (node->expr->kind == ASTKind::Identifier) {
@@ -2140,6 +1931,8 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
             }
         } else if (node->expr->kind == ASTKind::DotExpr) {
             auto* dot = static_cast<DotExprNode*>(node->expr.get());
+            qualify_import(dot->expr);
+            if (errd) break;
             const auto owner_type = inference_type(dot->expr.get());
             if (owner_type && owner_type->kind == TypeKind::Module) {
                 dot->expr->type = owner_type;
@@ -2149,8 +1942,6 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                     dot->type = chosen->type;
                     dot->compiled_symbol = chosen->symbol;
                     dot->callable_arity = chosen->callable_arity;
-                    if (chosen->type->kind == TypeKind::NativeFunction)
-                        node->adt_constructor = std::static_pointer_cast<NativeFunctionType>(chosen->type)->name;
                     selected_callable = true;
                 }
             }
@@ -2159,7 +1950,14 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
         if (!selected_callable) check_expr(node->expr);
         const auto left = node->expr->type;
         if (Type::is_null_type(left.get())) break;
-        if (left->kind == TypeKind::Function || left->kind == TypeKind::NativeFunction) {
+        const auto task = left->kind == TypeKind::NativeFunction
+            ? std::static_pointer_cast<NativeFunctionType>(left)->kernel_task : KernelNativeTask::None;
+        if (task == KernelNativeTask::Print) {
+            if (!bind_print_arguments(*node)) {
+                throw_error(ErrorType::Analysis, "invalid or duplicate print argument", node->line, node->col);
+                break;
+            }
+        } else if (left->kind == TypeKind::Function || left->kind == TypeKind::NativeFunction) {
             const auto& names = left->kind == TypeKind::Function
                 ? std::static_pointer_cast<FunctionType>(left)->parameter_names
                 : std::static_pointer_cast<NativeFunctionType>(left)->parameter_names;
@@ -2169,39 +1967,19 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 break;
             }
             node->argument_order = std::move(*order);
+            if (task == KernelNativeTask::Evalf && node->suffix->exprs.size() == 2) {
+                append_text_argument(*node, "final");
+                if (!node->argument_order.empty()) node->argument_order.push_back(2);
+            }
         } else if (std::ranges::any_of(node->argument_names, [](const std::string& name) { return !name.empty(); })) {
             throw_error(ErrorType::Analysis, "named argument has no declared parameter", node->line, node->col);
             break;
         }
-        if (left->kind == TypeKind::AdtConstructor) {
-            const auto constructor = std::static_pointer_cast<AdtConstructorType>(left);
-            if (constructor->fields.size() != node->suffix->exprs.size()) {
-                throw_error(ErrorType::Analysis, "constructor field count mismatch", node->line, node->col);
-                break;
-            }
-            const std::unordered_set<std::string> params(constructor->type_params.begin(), constructor->type_params.end());
-            TypeBindings bindings;
-            for (size_t i = 0; i < node->suffix->exprs.size(); ++i) {
-                if (!bind_adt_type(constructor->fields[i], node->suffix->exprs[i]->type, params, bindings))
-                    throw_error(ErrorType::Analysis, "constructor field type mismatch", node->line, node->col);
-            }
-            for (const auto& parameter : constructor->type_params)
-                bindings.try_emplace(parameter, type_pool.unknown());
-            for (size_t i = 0; i < constructor->fields.size(); ++i) {
-                auto contract = instantiate_adt_type(constructor->fields[i], bindings);
-                check_numeric_binding(node->suffix->exprs[i], contract, false);
-                node->argument_contracts.push_back(std::move(contract));
-            }
-            std::vector<std::shared_ptr<Type>> args;
-            for (const auto& param : constructor->type_params) {
-                const auto it = bindings.find(param);
-                args.push_back(it == bindings.end() ? type_pool.unknown() : it->second);
-            }
-            node->is_adt_constructor = true;
-            node->adt_type_name = constructor->type_name;
-            node->adt_constructor = constructor->constructor;
-            node->type = type_pool.named(constructor->type_name, std::move(args));
-        } else if (left->kind == TypeKind::Function) {
+        if (node->suffix->exprs.size() > std::numeric_limits<std::uint8_t>::max()) {
+            throw_error(ErrorType::Analysis, "call argument count exceeds bytecode capacity", node->line, node->col);
+            break;
+        }
+        if (left->kind == TypeKind::Function) {
             const auto func_ty = std::reinterpret_pointer_cast<FunctionType>(left);
             if (node->expr->callable_arity && *node->expr->callable_arity != node->suffix->exprs.size()) {
                 throw_error(ErrorType::Analysis, "symbolic function argument count mismatch", node->line, node->col);
@@ -2281,10 +2059,20 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                     );
                 break;
             }
-            for (size_t i = 0; i < fixed_arg_cnt; ++i) {
+            node->type = func_ty->ret_ty;
+            for (size_t i = 0; i < node->suffix->exprs.size(); ++i) {
                 const auto parameter = node->argument_order.empty() ? i : node->argument_order[i];
+                if (parameter >= fixed_arg_cnt) continue;
                 const auto param = func_ty->params_ty[parameter];
                 auto& argument = node->suffix->exprs[i];
+                if (param->kind == TypeKind::ErasedValue) continue;
+                if (task == KernelNativeTask::Evalf && parameter == 0 &&
+                    is_numeric_type(param) && is_numeric_type(argument->type)) {
+                    const auto numeric = std::static_pointer_cast<NumericType>(argument->type);
+                    if (numeric->has_unit) node->type = type_pool.numeric(numeric->unit);
+                    node->shape = argument->shape;
+                    continue;
+                }
                 if (!type_assignable(param, argument->type)) {
                     throw_error(
                         ErrorType::Analysis,
@@ -2299,7 +2087,6 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 check_numeric_binding(argument, param, false);
             }
 
-            node->type = std::reinterpret_pointer_cast<NativeFunctionType>(left)->ret_ty;
             if (owned_call && func_ty->kernel_task == KernelNativeTask::SymbolicFunction) {
                 node->type = type_pool.function({}, type_pool.numeric(), true);
                 for (size_t i = 0; i < node->suffix->exprs.size(); ++i) {
@@ -2343,7 +2130,9 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     case ASTKind::SuffixBracket: {
         const auto node = reinterpret_cast<SuffixBracketNode*>(expr.get());
         check_expr(node->expr);
+        if (errd) break;
         check_expr(node->suffix);
+        if (errd) break;
         const auto left = node->expr->type;
         if (is_named_type(left, "table")) {
             const auto& arguments = std::static_pointer_cast<NamedType>(left)->args;
@@ -2377,9 +2166,18 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
         const auto node = reinterpret_cast<IfExprNode*>(expr.get());
         check_expr(node->cond);
         check_condition(node->cond);
-        check_expr(node->then);
+        if (errd) break;
+        const auto [narrowed, then_non_null] = null_test(node->cond.get());
+        const auto check_branch = [&](std::shared_ptr<ExprNode>& branch, bool non_null_branch) {
+            if (narrowed && non_null_branch) non_null.push_back(narrowed);
+            check_expr(branch);
+            if (narrowed && non_null_branch) non_null.pop_back();
+        };
+        check_branch(node->then, then_non_null);
+        if (errd) break;
         if (node->els) {
-            check_expr(node->els);
+            check_branch(node->els, !then_non_null);
+            if (errd) break;
             if (node->then->have_ret_value() && node->els->have_ret_value()) {
                 auto unified = unify_types(node->then->type, node->els->type);
                 if (!unified) {
@@ -2405,7 +2203,7 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 throw_error(ErrorType::Analysis, "UnitTypeMismatch", node->line, node->col);
                 break;
             }
-            const auto target = unit_system.resolve(node->unit_syntax);
+            const auto target = resolve_unit(node->unit_syntax);
             if (!target) {
                 throw_error(ErrorType::Analysis, "UnitInvalid", node->line, node->col);
                 break;
@@ -2475,27 +2273,9 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
                 expr->type = type_pool.equivalence();
                 break;
             }
-            const auto type_it = adt_types.find(lhs->id);
-            const auto constructor_it = adt_constructors.find(node->rhs->id);
-            if (type_it != adt_types.end() && constructor_it != adt_constructors.end() &&
-                constructor_it->second.first == type_it->second) {
-                auto* declaration = type_it->second;
-                auto* constructor = constructor_it->second.second;
-                node->expr->type = type_pool.named(declaration->qualified_name);
-                node->rhs->type = type_pool.adt_constructor(declaration->qualified_name, constructor->name,
-                                                            declaration->type_params, constructor->fields);
-                if (constructor->fields.empty()) {
-                    node->is_zero_adt_constructor = true;
-                    node->adt_type_name = declaration->qualified_name;
-                    std::vector<std::shared_ptr<Type>> args(declaration->type_params.size(), type_pool.unknown());
-                    node->type = type_pool.named(declaration->qualified_name, std::move(args));
-                } else {
-                    node->type = node->rhs->type;
-                }
-                break;
-            }
         }
         check_expr(node->expr);
+        if (errd) break;
         if (node->expr->type->kind == TypeKind::Array && node->rhs->id == "length") {
             node->type = type_pool.numeric(NumericConstraint::Integer);
             node->proven_constraint = NumericConstraint::Integer;
@@ -2517,324 +2297,31 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
             expr->type = type_pool.equivalence();
             break;
         }
-        if (const auto [declaration, constructor] = find_module_constructor(left_ty.get(), node->rhs->id);
-            declaration && constructor) {
-            node->rhs->type = type_pool.adt_constructor(
-                declaration->qualified_name, constructor->name,
-                declaration->type_params, constructor->fields);
-            if (constructor->fields.empty()) {
-                node->is_zero_adt_constructor = true;
-                node->adt_type_name = declaration->qualified_name;
-                std::vector<std::shared_ptr<Type>> args(
-                    declaration->type_params.size(), type_pool.unknown());
-                node->type = type_pool.named(declaration->qualified_name, std::move(args));
-            } else {
-                node->type = node->rhs->type;
-            }
-        } else {
-            Scope::Var* resolved = nullptr;
-            size_t regular_function_count = 0;
-            for (auto& exported : left_ty->exports) {
-                if (exported.name != node->rhs->id) continue;
-                if (!resolved) resolved = &exported;
-                if (exported.type->kind == TypeKind::Function || exported.type->kind == TypeKind::NativeFunction)
-                    ++regular_function_count;
-            }
-            if (regular_function_count > 1) {
-                throw_error(ErrorType::Analysis, "ambiguous overloaded function",
-                            node->line, node->col);
-                break;
-            }
-            if (resolved) {
-                node->rhs->type = resolved->type;
-                node->type = resolved->type;
-                node->compiled_symbol = resolved->symbol;
-                node->constant_value = resolved->constant_value;
-                node->callable_arity = resolved->callable_arity;
-                node->shape = resolved->shape;
-                node->proven_constraint = resolved->proven_constraint;
-                break;
-            }
-            throw_error(ErrorType::Analysis, "module not have var `" +
-                        node->rhs->id + "`", node->line, node->col);
+        Scope::Var* resolved = nullptr;
+        size_t regular_function_count = 0;
+        for (auto& exported : left_ty->exports) {
+            if (exported.name != node->rhs->id) continue;
+            if (!resolved) resolved = &exported;
+            if (exported.type->kind == TypeKind::Function || exported.type->kind == TypeKind::NativeFunction)
+                ++regular_function_count;
+        }
+        if (regular_function_count > 1) {
+            throw_error(ErrorType::Analysis, "ambiguous overloaded function",
+                        node->line, node->col);
             break;
         }
-        break;
-    }
-    case ASTKind::MatchExpr: {
-        auto* node = reinterpret_cast<MatchExprNode*>(expr.get());
-        check_expr(node->target);
-        if (errd) break;
-        bool catch_all = false;
-        bool null_excluded = false;
-        std::vector<Pattern> unguarded_patterns;
-        std::shared_ptr<Type> result_type;
-        auto target_named = node->target->type && node->target->type->kind == TypeKind::Named
-            ? std::static_pointer_cast<NamedType>(node->target->type) : nullptr;
-
-        for (auto& arm : node->arms) {
-            if (catch_all) {
-                throw_error(ErrorType::Analysis, "UnreachablePattern", arm.pattern.line, arm.pattern.col);
-                break;
-            }
-            scope_stack.emplace_back(Scope::ScopeType::Block);
-            std::function<void(Pattern&, const std::shared_ptr<Type>&)> check_pattern;
-            check_pattern = [&](Pattern& pattern, const std::shared_ptr<Type>& expected) {
-                pattern.type = expected;
-                if (pattern.kind == Pattern::Kind::Wildcard) return;
-                if (expected && expected->kind == TypeKind::Equivalence &&
-                    (pattern.kind == Pattern::Kind::Binding || pattern.kind == Pattern::Kind::Constructor) &&
-                    (pattern.name == "Equivalent" || pattern.name == "Different" ||
-                     pattern.name == "Unknown") && pattern.fields.empty()) {
-                    if (!pattern.adt_type_name.empty() && pattern.adt_type_name != "Equivalence" &&
-                        !is_cas_module(find_module_type(pattern.adt_type_name))) {
-                        throw_error(ErrorType::Analysis, "unknown equivalence state",
-                                    pattern.line, pattern.col);
-                        return;
-                    }
-                    pattern.kind = Pattern::Kind::Constructor;
-                    pattern.adt_type_name = "Equivalence";
-                    return;
-                }
-                if (pattern.kind == Pattern::Kind::Binding) {
-                    if (const auto constructor_it = adt_constructors.find(pattern.name);
-                        constructor_it != adt_constructors.end() && constructor_it->second.second->fields.empty()) {
-                        pattern.kind = Pattern::Kind::Constructor;
-                        pattern.adt_type_name = constructor_it->second.first->qualified_name;
-                        return;
-                    }
-                    new_cur_scope_var(pattern.name, expected);
-                    pattern.compiled_symbol = scope_stack.back().vars.back().symbol;
-                    return;
-                }
-                if (pattern.kind == Pattern::Kind::Literal) {
-                    std::shared_ptr<ExprNode> literal = pattern.literal;
-                    check_expr(literal);
-                    if (errd) return;
-                    if (!type_assignable(expected, literal->type)) {
-                        throw_error(ErrorType::Analysis, "PatternTypeMismatch", pattern.line, pattern.col);
-                    }
-                    return;
-                }
-                TypeDeclNode* declaration = nullptr;
-                AdtConstructorDecl* constructor = nullptr;
-                if (!pattern.adt_type_name.empty()) {
-                    if (auto module = find_module_type(pattern.adt_type_name)) {
-                        std::tie(declaration, constructor) = find_module_constructor(module.get(), pattern.name);
-                        if (declaration && constructor) pattern.adt_type_name = declaration->qualified_name;
-                    }
-                }
-                if (!declaration || !constructor) {
-                    const auto it = adt_constructors.find(pattern.name);
-                    if (it != adt_constructors.end()) {
-                        declaration = it->second.first;
-                        constructor = it->second.second;
-                    }
-                }
-                if (!declaration || !constructor) {
-                    throw_error(ErrorType::Analysis, "unknown constructor `" + pattern.name + "`", pattern.line, pattern.col);
-                    return;
-                }
-                if (!pattern.adt_type_name.empty() && pattern.adt_type_name != declaration->name &&
-                    pattern.adt_type_name != declaration->qualified_name) {
-                    throw_error(ErrorType::Analysis, "PatternTypeMismatch", pattern.line, pattern.col);
-                    return;
-                }
-                pattern.adt_type_name = declaration->qualified_name;
-                if (!expected || expected->kind != TypeKind::Named ||
-                    std::static_pointer_cast<NamedType>(expected)->name != declaration->qualified_name) {
-                    throw_error(ErrorType::Analysis, "PatternTypeMismatch", pattern.line, pattern.col);
-                    return;
-                }
-                if (constructor->fields.size() != pattern.fields.size()) {
-                    throw_error(ErrorType::Analysis, "constructor pattern field count mismatch", pattern.line, pattern.col);
-                    return;
-                }
-                TypeBindings bindings;
-                const auto expected_named = std::static_pointer_cast<NamedType>(expected);
-                for (size_t i = 0; i < declaration->type_params.size() && i < expected_named->args.size(); ++i) {
-                    bindings[declaration->type_params[i]] = expected_named->args[i];
-                }
-                for (size_t i = 0; i < pattern.fields.size(); ++i) {
-                    check_pattern(pattern.fields[i], instantiate_adt_type(constructor->fields[i], bindings));
-                    if (errd) return;
-                }
-
-            };
-            const auto pattern_type = null_excluded && node->target->type->kind == TypeKind::Nullable
-                ? std::static_pointer_cast<NullableType>(node->target->type)->value_type
-                : node->target->type;
-            check_pattern(arm.pattern, pattern_type);
-            if (errd) {
-                scope_stack.pop_back();
-                break;
-            }
-
-            std::function<bool(const Pattern&, const Pattern&)> subsumes;
-            subsumes = [&](const Pattern& previous, const Pattern& current) {
-                if (previous.kind == Pattern::Kind::Wildcard || previous.kind == Pattern::Kind::Binding) return true;
-                if (previous.kind != current.kind) return false;
-                if (previous.kind == Pattern::Kind::Literal) {
-                    return previous.literal && current.literal &&
-                           previous.literal->kind == current.literal->kind &&
-                           previous.literal->val == current.literal->val;
-                }
-                if (previous.kind != Pattern::Kind::Constructor ||
-                    previous.adt_type_name != current.adt_type_name ||
-                    previous.name != current.name ||
-                    previous.fields.size() != current.fields.size()) return false;
-                for (size_t i = 0; i < previous.fields.size(); ++i) {
-                    if (!subsumes(previous.fields[i], current.fields[i])) return false;
-                }
-                return true;
-            };
-            if (std::any_of(unguarded_patterns.begin(), unguarded_patterns.end(),
-                            [&](const Pattern& previous) { return subsumes(previous, arm.pattern); })) {
-                throw_error(ErrorType::Analysis, "UnreachablePattern", arm.pattern.line, arm.pattern.col);
-            }
-            if (!arm.guard) unguarded_patterns.push_back(arm.pattern);
-            if (!arm.guard && arm.pattern.kind == Pattern::Kind::Literal &&
-                arm.pattern.literal && arm.pattern.literal->kind == LiteralNode::Kind::Null)
-                null_excluded = true;
-            if ((arm.pattern.kind == Pattern::Kind::Wildcard || arm.pattern.kind == Pattern::Kind::Binding) && !arm.guard) catch_all = true;
-            if (arm.guard) {
-                check_expr(arm.guard);
-                if (errd) {
-                    scope_stack.pop_back();
-                    break;
-                }
-                check_condition(arm.guard);
-            }
-            if (errd) {
-                scope_stack.pop_back();
-                break;
-            }
-            check_expr(arm.value);
-            if (errd) {
-                scope_stack.pop_back();
-                break;
-            }
-            const auto arm_type = !arm.value->type || arm.value->type->kind == TypeKind::None
-                ? type_pool.basic(runtime::ValueKind::Null) : arm.value->type;
-            if (!result_type) {
-                result_type = arm_type;
-            } else if (auto unified = unify_types(result_type, arm_type)) {
-                result_type = std::move(unified);
-            } else {
-                throw_error(ErrorType::Analysis, "MatchBranchTypeMismatch", arm.value->line, arm.value->col);
-            }
-            scope_stack.pop_back();
-            if (errd) break;
+        if (resolved) {
+            node->rhs->type = resolved->type;
+            node->type = resolved->type;
+            node->compiled_symbol = resolved->symbol;
+            node->constant_value = resolved->constant_value;
+            node->callable_arity = resolved->callable_arity;
+            node->shape = resolved->shape;
+            node->proven_constraint = resolved->proven_constraint;
+            break;
         }
-        if (errd) break;
-        if (!catch_all) {
-            using PatternRow = std::vector<Pattern>;
-            using PatternMatrix = std::vector<PatternRow>;
-            std::function<bool(const PatternMatrix&, const std::vector<std::shared_ptr<Type>>&)> exhaustive;
-            exhaustive = [&](const PatternMatrix& matrix, const std::vector<std::shared_ptr<Type>>& types) -> bool {
-                if (types.empty()) return !matrix.empty();
-                const auto& head_type = types.front();
-                auto tail_types = std::vector<std::shared_ptr<Type>>(types.begin() + 1, types.end());
-                const auto make_wildcards = [](size_t count) {
-                    PatternRow row;
-                    row.reserve(count);
-                    for (size_t i = 0; i < count; ++i)
-                        row.emplace_back(Pattern::Kind::Wildcard, 0, 0);
-                    return row;
-                };
-                const auto specialize_default = [&] {
-                    PatternMatrix specialized;
-                    for (const auto& row : matrix) {
-                        if (row.empty()) continue;
-                        if (row.front().kind != Pattern::Kind::Wildcard && row.front().kind != Pattern::Kind::Binding) continue;
-                        specialized.emplace_back(row.begin() + 1, row.end());
-                    }
-                    return specialized;
-                };
-
-                auto default_matrix = specialize_default();
-                if (!default_matrix.empty() && exhaustive(default_matrix, tail_types)) return true;
-
-                if (head_type && head_type->kind == TypeKind::Equivalence) {
-                    for (const auto state : {"Equivalent", "Different", "Unknown"}) {
-                        PatternMatrix specialized;
-                        for (const auto& row : matrix) {
-                            if (row.empty()) continue;
-                            const auto& head = row.front();
-                            if (head.kind == Pattern::Kind::Wildcard || head.kind == Pattern::Kind::Binding ||
-                                (head.kind == Pattern::Kind::Constructor &&
-                                 head.adt_type_name == "Equivalence" && head.name == state))
-                                specialized.emplace_back(row.begin() + 1, row.end());
-                        }
-                        if (!exhaustive(specialized, tail_types)) return false;
-                    }
-                    return true;
-                }
-                if (head_type && head_type->kind == TypeKind::Named) {
-                    const auto named = std::static_pointer_cast<NamedType>(head_type);
-                    if (const auto declaration_it = adt_types.find(named->name); declaration_it != adt_types.end()) {
-                        auto* declaration = declaration_it->second;
-                        TypeBindings bindings;
-                        for (size_t i = 0; i < declaration->type_params.size() && i < named->args.size(); ++i)
-                            bindings[declaration->type_params[i]] = named->args[i];
-                        for (const auto& constructor : declaration->constructors) {
-                            PatternMatrix specialized;
-                            for (const auto& row : matrix) {
-                                if (row.empty()) continue;
-                                PatternRow next;
-                                const auto& head = row.front();
-                                if (head.kind == Pattern::Kind::Wildcard || head.kind == Pattern::Kind::Binding) {
-                                    next = make_wildcards(constructor.fields.size());
-                                } else if (head.kind == Pattern::Kind::Constructor && head.name == constructor.name) {
-                                    next = head.fields;
-                                } else {
-                                    continue;
-                                }
-                                next.insert(next.end(), row.begin() + 1, row.end());
-                                specialized.push_back(std::move(next));
-                            }
-                            std::vector<std::shared_ptr<Type>> specialized_types;
-                            specialized_types.reserve(constructor.fields.size() + tail_types.size());
-                            for (const auto& field : constructor.fields)
-                                specialized_types.push_back(instantiate_adt_type(field, bindings));
-                            specialized_types.insert(specialized_types.end(), tail_types.begin(), tail_types.end());
-                            if (!exhaustive(specialized, specialized_types)) return false;
-                        }
-                        return true;
-                    }
-                }
-
-                if (is_basic_type(head_type, runtime::ValueKind::Bool)) {
-                    for (const auto value : {"true", "false"}) {
-                        PatternMatrix specialized;
-                        for (const auto& row : matrix) {
-                            if (row.empty()) continue;
-                            const auto& head = row.front();
-                            if (head.kind == Pattern::Kind::Wildcard || head.kind == Pattern::Kind::Binding ||
-                                (head.kind == Pattern::Kind::Literal && head.literal && head.literal->val == value)) {
-                                specialized.emplace_back(row.begin() + 1, row.end());
-                            }
-                        }
-                        if (!exhaustive(specialized, tail_types)) return false;
-                    }
-                    return true;
-                }
-
-                return false;
-            };
-
-            PatternMatrix matrix;
-            for (const auto& arm : node->arms) {
-                if (!arm.guard) matrix.push_back({arm.pattern});
-            }
-            if (!exhaustive(matrix, {node->target->type}))
-                throw_error(ErrorType::Analysis, "MissingWildcard", node->line, node->col);
-        }
-        node->type = result_type ? result_type : type_pool.none();
-        if (result_type)
-            for (auto& arm : node->arms)
-                if (arm.value->type && arm.value->type->kind != TypeKind::None)
-                    convert_numeric_binding(arm.value, result_type);
+        throw_error(ErrorType::Analysis, "module not have var `" +
+                    node->rhs->id + "`", node->line, node->col);
         break;
     }
     case ASTKind::ArrayLiteral: {
@@ -2880,6 +2367,10 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     }
     case ASTKind::TupleLiteral: {
         const auto node = reinterpret_cast<TupleLiteralNode*>(expr.get());
+        if (node->exprs.size() > std::numeric_limits<std::uint8_t>::max()) {
+            throw_error(ErrorType::Analysis, "tuple exceeds bytecode operand capacity", node->line, node->col);
+            break;
+        }
         decltype(TupleType::tys) tys;
         for (auto& e : node->exprs) {
             check_expr(e);
@@ -2891,6 +2382,7 @@ void TypeCkContext::check_expr(std::shared_ptr<ExprNode>& expr) {
     case ASTKind::TupleGetExpr: {
         auto* node = reinterpret_cast<TupleGetExprNode*>(expr.get());
         check_expr(node->tup);
+        if (errd) break;
         if (node->tup->type->kind != TypeKind::Tuple) {
             throw_error(ErrorType::Analysis,
                         "TupleTypeMismatch: position access requires a tuple",
@@ -2946,46 +2438,47 @@ bool TypeCkContext::check_writable_path(const ExprNode* expr) noexcept {
 
 void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
     switch (stmt->kind) {
-    case ASTKind::TypeDecl:
-        break;
     case ASTKind::ExprStmt: {
         auto* node = reinterpret_cast<ExprStmtNode*>(stmt.get());
         check_expr(node->expr);
         if (node->expr && contains_unknown_type(node->expr->type))
-            throw_error(ErrorType::Analysis, "cannot infer ADT type arguments", node->line, node->col);
+            throw_error(ErrorType::Analysis, "cannot infer type arguments", node->line, node->col);
         break;
     }
     case ASTKind::ImportStmt: {
         const auto* node = reinterpret_cast<ImportStmtNode*>(stmt.get());
-        if (!module_resolver) {
-            throw_error(ErrorType::Analysis, "module resolver is unavailable for `" + node->name + "`", node->line, node->col);
+        const auto module = import_module(node->name, *node);
+        if (!module) break;
+        if (node->members.empty()) {
+            const auto& binding = node->alias.empty() ? module->binding_name : node->alias;
+            const auto* previous = current_binding(binding);
+            if (node->alias.empty() && previous && previous->type == module &&
+                previous->imported_member.empty() && previous->symbol.empty()) break;
+            if (!check_binding(binding, *node)) break;
+            if (is_global_scope()) new_global_var(binding, module);
+            else scope_stack.back().vars.emplace_back(binding, module, false);
             break;
         }
-        const auto resolved = module_resolver->resolve_module({
-            node->name,
-            cur_module->name,
-            node->line,
-            node->col,
-        });
-        if (!resolved || errd) break;
-        if (cur_module->module_is_imported(resolved->source_path)) break;
-
-        std::unordered_set<std::string> declarations;
-        for (const auto& declaration : cur_module->contract_declarations)
-            declarations.insert(declaration->qualified_name);
-        for (const auto& declaration : resolved->type->contract_declarations) {
-            adt_types[declaration->qualified_name] = declaration.get();
-            if (declarations.insert(declaration->qualified_name).second)
-                cur_module->contract_declarations.push_back(declaration);
+        for (const auto& [name, alias] : node->members) {
+            const auto& binding = alias.empty() ? name : alias;
+            const bool state = (name == "Equivalent" || name == "Different" || name == "Unknown") &&
+                is_cas_module(module);
+            if (!module->find_var(name) && !state) {
+                throw_error(ErrorType::Analysis, "module `" + node->name + "` has no member `" + name + "`",
+                            node->line, node->col);
+                break;
+            }
+            // std.math exports the predefined I; importing it introduces no binding.
+            if (name == "I" && alias.empty() && node->name == "std.math") continue;
+            if (!check_binding(binding, *node)) break;
+            auto& imported = scope_stack.back().vars.emplace_back(binding, module, false);
+            imported.imported_member = name;
         }
-        for (const auto& [name, definition] : resolved->type->unit_exports)
-            unit_system.import_unit(resolved->binding_name + "." + name, definition);
-        new_global_var(resolved->binding_name, resolved->type);
-        cur_module->imports[resolved->source_path] = resolved->type;
         break;
     }
     case ASTKind::UnitDecl: {
         auto* node = static_cast<UnitDeclNode*>(stmt.get());
+        if (!check_binding(node->name, *node)) break;
         if (!is_global_scope()) {
             throw_error(ErrorType::Analysis, "unit declarations must be module scoped",
                         node->line, node->col);
@@ -3035,30 +2528,22 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
     case ASTKind::SymDecl: {
         const auto* node = reinterpret_cast<SymDeclNode*>(stmt.get());
         for (const auto& id : node->ids) {
-            if (id == "I") {
-                throw_error(ErrorType::Analysis, "ImaginaryUnitReserved", node->line, node->col);
-                break;
-            }
-            if (is_global_scope()) {
-                new_global_var(id, type_pool.numeric(), false, {}, false);
-            } else {
-                new_cur_scope_var(id, type_pool.numeric());
-            }
-            auto var = is_global_scope() ? find_global(id) : find_var(id);
-            if (var) {
-                runtime::MathScope scope;
-                (*var)->shape = MathShape::Scalar;
-                (*var)->constant_value = compiler_math(lmcas::symbol(id, scope.context()));
-            }
+            if (!check_binding(id, *node)) break;
+            new_cur_scope_var(id, type_pool.numeric());
+            auto& binding = scope_stack.back().vars.back();
+            runtime::MathScope scope;
+            binding.shape = MathShape::Scalar;
+            binding.constant_value = compiler_math(lmcas::symbol(id, scope.context()));
         }
         break;
     }
     case ASTKind::FuncImpl: {
         auto* node = reinterpret_cast<FuncImplNode*>(stmt.get());
-        if (!is_global_scope()) throw_error(ErrorType::Analysis, "function only define in GlobalScope", stmt->line, stmt->col);
-
-        for (auto& [name, type] : node->params->stmts) type = resolve_type(type);
-        node->return_type = resolve_type(node->return_type);
+        if (!is_global_scope()) {
+            throw_error(ErrorType::Analysis, "function only define in GlobalScope", stmt->line, stmt->col);
+            break;
+        }
+        if (!check_binding(node->func_id, *node)) break;
         for (const auto& existing : global_scope) {
             if (existing.name != node->func_id || existing.type->kind != TypeKind::NativeFunction) continue;
             const auto native = std::static_pointer_cast<NativeFunctionType>(existing.type);
@@ -3076,15 +2561,9 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
         Scope scope;
         scope.name = node->func_id;
         scope.return_type = node->return_type;
-        for (const auto& [name, type] : node->params->stmts) {
-            scope.vars.emplace_back(name, type, false);
-            if (is_numeric_type(type)) {
-                scope.vars.back().proven_constraint = std::static_pointer_cast<NumericType>(type)->constraint;
-                scope.vars.back().shape = scope.vars.back().proven_constraint == NumericConstraint::Any
-                    ? MathShape::None : MathShape::Scalar;
-            }
-        }
-        scope_stack.push_back(scope);
+        for (const auto& [name, type] : node->params->stmts)
+            new_var(name, type, &scope);
+        scope_stack.push_back(std::move(scope));
 
         if (node->block->kind == ASTKind::Block) {
             for (auto* block = reinterpret_cast<BlockExprNode*>(node->block.get());
@@ -3098,6 +2577,8 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
             scope_stack.pop_back();
             break;
         }
+        if (Type::is_null_type(scope_stack.back().return_type.get()))
+            scope_stack.back().return_type = type_pool.basic(runtime::ValueKind::Null);
         if (!node->return_type->equals(scope_stack.back().return_type.get())) {
             node->return_type = scope_stack.back().return_type;
         }
@@ -3149,17 +2630,37 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
         }
         break;
     }
-    case ASTKind::VarDecl: {
-        const auto node = reinterpret_cast<VarDeclNode*>(stmt.get());
-        if (node->id == "I") {
-            auto module_path = cur_module->name;
-            std::ranges::replace(module_path, '\\', '/');
-            if (!node->is_constant || !is_global_scope() ||
-                !module_path.ends_with("modules/std/math/module.lm")) {
-                throw_error(ErrorType::Analysis, "ImaginaryUnitReserved", node->line, node->col);
+    case ASTKind::TupleDecl: {
+        auto* node = static_cast<TupleDeclNode*>(stmt.get());
+        check_expr(node->init_value);
+        if (errd) break;
+        const auto& type = node->init_value->type;
+        if (!type || type->kind != TypeKind::Tuple) {
+            throw_error(ErrorType::Analysis, "destructuring requires a tuple", node->line, node->col);
+            break;
+        }
+        const auto& elements = static_cast<const TupleType*>(type.get())->tys;
+        if (elements.size() != node->bindings.size()) {
+            throw_error(ErrorType::Analysis, "tuple binding count mismatch", node->line, node->col);
+            break;
+        }
+        for (size_t i = 0; i < elements.size(); ++i) {
+            auto& binding = *node->bindings[i];
+            binding.type = elements[i];
+            if (binding.id == "_") continue;
+            if (!check_binding(binding.id, binding)) break;
+            if (contains_unknown_type(binding.type)) {
+                throw_error(ErrorType::Analysis, "cannot infer type of `" + binding.id + "`", binding.line, binding.col);
                 break;
             }
+            new_cur_scope_var(binding.id, binding.type);
+            binding.compiled_symbol = scope_stack.back().vars.back().symbol;
         }
+        break;
+    }
+    case ASTKind::VarDecl: {
+        const auto node = reinterpret_cast<VarDeclNode*>(stmt.get());
+        if (!check_binding(node->id, *node)) break;
         if (!Type::is_null_type(node->type.get())) node->type = resolve_type(node->type);
         check_expr(node->init_value);
         if (errd) break;
@@ -3191,7 +2692,7 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
                     node->type = number->has_unit ? type_pool.numeric(number->unit) : type_pool.numeric();
                 }
                 if (contains_unknown_type(node->type)) {
-                    throw_error(ErrorType::Analysis, "cannot infer ADT type arguments for `" + node->id + "`", node->line, node->col);
+                    throw_error(ErrorType::Analysis, "cannot infer type arguments for `" + node->id + "`", node->line, node->col);
                     break;
                 }
             }
@@ -3236,6 +2737,13 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
         check_expr(node->lhs);
         check_expr(node->rhs);
         if (!check_writable_path(node->lhs.get())) break;
+        if (node->lhs->kind == ASTKind::Identifier && !non_null.empty()) {
+            const auto* id = static_cast<const IdentifierNode*>(node->lhs.get());
+            const auto* target = *find_var(id->id);
+            node->lhs->type = target->type;
+            for (auto& known : non_null)
+                if (known == target) known = nullptr;
+        }
         if (!type_assignable(node->lhs->type, node->rhs->type)) {
             throw_error(ErrorType::Analysis, "assignment type mismatch", node->line, node->col);
         }
@@ -3258,20 +2766,35 @@ void TypeCkContext::check_stmt(std::shared_ptr<StmtNode>& stmt) {
         break;
     }
     case ASTKind::LoopStmt: {
-        auto node = std::reinterpret_pointer_cast<LoopStmtNode>(stmt);
-        if (node->expr) {
+        auto* node = static_cast<LoopStmtNode*>(stmt.get());
+        if (node->expr && !node->conditional) {
             check_expr(node->expr);
+            if (errd) break;
             if (!is_numeric_type(node->expr->type) ||
                 !type_assignable(type_pool.numeric(), node->expr->type)) {
                 throw_error(ErrorType::Analysis, "loop count must be int", node->line, node->col);
                 break;
             }
         }
+        // An assignment on one iteration can invalidate a test outside the loop.
+        for (auto& known : non_null)
+            if (known && known->is_mut) known = nullptr;
+        if (node->conditional) {
+            check_expr(node->expr);
+            if (errd) break;
+            check_condition(node->expr);
+            if (errd) break;
+        }
+        const auto [narrowed, when_true] = node->conditional
+            ? null_test(node->expr.get()) : std::pair<const Scope::Var*, bool>{};
+        if (narrowed && when_true) non_null.push_back(narrowed);
         scope_stack.emplace_back(Scope::ScopeType::Loop);
         for (auto& s : node->body) {
             check_stmt(s);
+            if (errd) break;
         }
         scope_stack.pop_back();
+        if (narrowed && when_true) non_null.pop_back();
         break;
     }
     default: std::unreachable();

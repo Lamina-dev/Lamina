@@ -1,79 +1,13 @@
-import std.mathematics_error
-import std.units.raw
+static "liblamina"
 
-func quantity(value num, unit_name text) -> quantity<num> {
-    match raw.quantity(value, unit_name) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func convert(value quantity<num>, unit_name text) -> quantity<num> {
-    match raw.convert(value, unit_name) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func value(value quantity<num>) -> num {
-    match raw.value(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func strip(value quantity<num>) -> num {
-    match raw.strip(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func unit_text(value quantity<num>) -> text {
-    match raw.unit_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func is_dimensionless(value quantity<num>) -> bool {
-    match raw.is_dimensionless(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func add(lhs quantity<num>, rhs quantity<num>) -> quantity<num> {
-    match raw.add(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func subtract(lhs quantity<num>, rhs quantity<num>) -> quantity<num> {
-    match raw.subtract(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func multiply(lhs quantity<num>, rhs quantity<num>) -> quantity<num> {
-    match raw.multiply(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func divide(lhs quantity<num>, rhs quantity<num>) -> quantity<num> {
-    match raw.divide(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func power(value quantity<num>, exponent int) -> quantity<num> {
-    match raw.power(value, exponent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func quantity(value num, unit_name text) -> quantity<num> = "@units.units_from_cartesian" # Inherit
+func convert(value quantity<num>, unit_name text) -> quantity<num> = "@units.units_convert" # Inherit
+func value(value quantity<num>) -> num = "@units.units_value" # Inherit
+func strip(value quantity<num>) -> num = "@units.units_strip" # Inherit
+func unit_text(value quantity<num>) -> text = "@units.units_unit" # Inherit
+func is_dimensionless(value quantity<num>) -> bool = "@units.units_is_dimensionless" # Inherit
+func add(lhs quantity<num>, rhs quantity<num>) -> quantity<num> = "@units.units_add" # Inherit
+func subtract(lhs quantity<num>, rhs quantity<num>) -> quantity<num> = "@units.units_subtract" # Inherit
+func multiply(lhs quantity<num>, rhs quantity<num>) -> quantity<num> = "@units.units_multiply" # Inherit
+func divide(lhs quantity<num>, rhs quantity<num>) -> quantity<num> = "@units.units_divide" # Inherit
+func pow(value quantity<num>, exponent int) -> quantity<num> = "@units.units_power" # Inherit

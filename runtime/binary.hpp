@@ -5,22 +5,13 @@
 namespace lmx::runtime {
 
 enum class ConstantId : uint8_t {
-    Str, Arr, AdtConstructor, ExactNumber, NumericContract, NumericConversion, MathConstant,
+    Str, Arr, ExactNumber, NumericContract, NumericConversion, MathConstant,
     NativeArgumentKinds
 };
 struct ConstantPoolInfo;
 #pragma pack(push, 1)
 struct StringInfo {
     uint32_t length;
-
-    [[nodiscard]] const char* data() const noexcept {
-        return reinterpret_cast<const char*>(this) + sizeof(*this);
-    }
-};
-struct AdtConstructorInfo {
-    uint16_t type_name_length;
-    uint16_t constructor_length;
-    uint8_t field_count;
 
     [[nodiscard]] const char* data() const noexcept {
         return reinterpret_cast<const char*>(this) + sizeof(*this);
@@ -48,12 +39,10 @@ struct ConstantPoolInfo {
         const StringInfo* numeric_conversion;
         // One NativeAbiKind byte per argument at an explicit call boundary.
         const StringInfo* native_argument_kinds;
-        const AdtConstructorInfo* adt_constructor;
     };
 
     explicit ConstantPoolInfo(decltype(str) str) noexcept;
     explicit ConstantPoolInfo(decltype(arr) arr) noexcept;
-    explicit ConstantPoolInfo(decltype(adt_constructor) adt_constructor) noexcept;
     ConstantPoolInfo(ConstantId id, const StringInfo* text) noexcept;
 
 };

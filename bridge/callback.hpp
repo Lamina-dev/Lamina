@@ -6,34 +6,25 @@
 #include <lmcas/numeric_optimization.hpp>
 #include <lmcas/numeric_ode.hpp>
 #include <exception>
-#include <optional>
 #include <span>
 
 namespace lmx::bridge {
 
-runtime::Value invoke_callback(const runtime::Value& function,
-                              std::span<const runtime::Value> arguments,
-                              const char* operation);
-
 // Lives outside the SDK request and restores the original failure after unwinding.
 class NumericalCallbacks {
     const char* operation_;
-    std::optional<runtime::MathError> error_;
     std::exception_ptr exception_;
+    std::size_t residual_count_ = 0;
+    std::vector<lmcas::semantics::Condition> conditions_;
+
+    lmcas::Expression evaluate(const runtime::Value& function,
+                               std::span<const runtime::Value> arguments);
 
     template<class T, class Call>
     lmcas::Outcome<T> invoke(Call&& call) {
-        if (!error_ && !exception_) {
+        if (!exception_) {
             try {
                 return call();
-            } catch (const runtime::VmFault& fault) {
-                const auto original = std::current_exception();
-                try {
-                    if (fault.math_error()) error_ = *fault.math_error();
-                    else exception_ = std::current_exception();
-                } catch (...) {
-                    exception_ = original;
-                }
             } catch (...) {
                 exception_ = std::current_exception();
             }
@@ -45,11 +36,30 @@ public:
     explicit NumericalCallbacks(const char* operation) noexcept : operation_(operation) {}
     NumericalCallbacks(const NumericalCallbacks&) = delete;
     NumericalCallbacks& operator=(const NumericalCallbacks&) = delete;
-    void rethrow() const;
+
+    runtime::Value result(runtime::Value value) const {
+        return runtime::with_conditions(std::move(value), conditions_);
+    }
+
+    template<class T>
+    void rethrow(const lmcas::Outcome<T>& result) const {
+        if (!exception_) return;
+        try {
+            std::rethrow_exception(exception_);
+        } catch (runtime::VmFault& fault) {
+            if (!result) fault.add_numeric_status(result.error().numeric_status);
+            throw;
+        }
+    }
+
+    lmcas::Outcome<lmcas::Expression> apply(const runtime::Value& function,
+                                            const lmcas::Expression& input);
     lmcas::numeric::Callback scalar(runtime::Value function);
     lmcas::optimization::ScalarCallback objective(runtime::Value function);
-    lmcas::optimization::VectorCallback vector(runtime::Value function, bool matrix = false);
+    lmcas::optimization::VectorCallback vector(runtime::Value function, bool matrix = false,
+                                               bool least_squares = false);
     lmcas::ode::Callback ode(runtime::Value function, bool matrix = false);
+    lmcas::ode::Callback ode_event(runtime::Value function);
 };
 
 } // namespace lmx::bridge

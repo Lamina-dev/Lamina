@@ -1,7 +1,10 @@
 #include "numeric.hpp"
+#include "builtin.hpp"
+#include "../bridge/adt_types.hpp"
 
 #include "error.hpp"
 #include "math_context.hpp"
+#include "math_set.hpp"
 #include "object/code_module.hpp"
 #include "object/StringObj.hpp"
 #include "object/math_error.hpp"
@@ -111,7 +114,17 @@ MathErrorCode math_error_code(const lmcas::Failure& error) noexcept {
 }
 
 MathError math_error(const lmcas::Failure& error, const char* operation) {
-    return {math_error_code(error), operation, error.message};
+    return {math_error_code(error), operation, error.message, {}, {}, error.offset, error.numeric_status};
+}
+
+std::string MathError::to_string() const {
+    std::string text = std::string(math_error_name(code)) + ": " + operation + ": ";
+    if (cause) {
+        text += error_str[static_cast<std::size_t>(*cause)];
+        text += "Error: ";
+    }
+    text += message;
+    return text;
 }
 
 namespace {
@@ -124,25 +137,21 @@ template<class T> T checked(lmcas::Outcome<T> result, const char* operation) {
     return std::move(result).value();
 }
 
-bool premises_proven(const lmcas::semantics::Proof& proof, const char* operation,
-                     const size_t depth = 0) {
-    if (proof.conditions().empty()) return true;
-    if (depth >= math_context().budget().max_depth)
-        fail(MathErrorCode::ResourceLimit, operation, "condition depth limit exceeded");
-    for (const auto& condition : proof.conditions()) {
-        const auto premise = checked(lmcas::semantics::query(condition, math_context()), operation);
-        if (!premises_proven(premise, operation, depth + 1)) return false;
-        if (premise.verdict() != lmcas::semantics::Verdict::Proven) return false;
-    }
-    return true;
-}
-
-void require_proof(const lmcas::semantics::Proof& proof, const char* operation) {
-    const auto verdict = numeric_verdict(proof, operation);
+void require_verdict(lmcas::semantics::Verdict verdict, const char* operation) {
     if (verdict == lmcas::semantics::Verdict::Disproven)
         fail(MathErrorCode::DomainError, operation, "numeric constraint is false");
     if (verdict == lmcas::semantics::Verdict::Undetermined)
         fail(MathErrorCode::Inconclusive, operation, "numeric constraint is unknown");
+}
+
+void require_proof(const lmcas::semantics::Proof& proof, const char* operation) {
+    require_verdict(numeric_verdict(proof, operation), operation);
+}
+
+void require_premises(const Value& value, const char* operation) {
+    if (!value.math_info) return;
+    require_verdict(checked(lmcas::semantics::check_conditions(value.math_info->conditions,
+        math_context()), operation), operation);
 }
 
 lmcas::Expression scalar_expression(const Value& value, const char* operation) {
@@ -323,7 +332,7 @@ ParsedContract parse_contract(const uint8_t*& p, const uint8_t* end, size_t& nod
             fail(MathErrorCode::InvalidArgument, "contract", "truncated kind contract");
         result.value_kind = static_cast<ValueKind>(*p++);
         result.object_kind = *p++;
-        if (result.value_kind > ValueKind::Function ||
+        if (result.value_kind > ValueKind::Basis ||
             (result.object_kind != 255 &&
              (!is_object_value_kind(result.value_kind) || result.object_kind > ObjectKind::Rule)))
             fail(MathErrorCode::InvalidArgument, "contract", "invalid kind contract");
@@ -575,6 +584,8 @@ bool compatible_identity(const ParsedContract& expected_node, const ParsedContra
         return compatible_identity(*expected.children.front(), actual, depth + 1, steps, structural);
     if (actual.tag == 4)
         return compatible_identity(expected, *actual.children.front(), depth + 1, steps, structural);
+    if (expected.tag == 7 && actual.tag == 7 && expected.name == "matrix" && actual.name == "tensor")
+        return compatible_parameter(*expected.children.front(), *actual.children.front(), depth + 1, *steps);
     if (expected.tag == 7 || actual.tag == 7)
         return compatible_parameter(expected, actual, depth + 1, *steps);
     if (expected.tag == 2 || expected.tag == 3 || actual.tag == 2 || actual.tag == 3) {
@@ -780,9 +791,16 @@ void check_named_contract(const Value& value, const ContractPtr& node, ContractS
         const auto shape = expression.shape();
         if (!shape)
             fail(MathErrorCode::Inconclusive, "contract", "mathematical shape is unknown");
+        // Rank-zero and rank-two reductions retain their native scalar and
+        // matrix representations. Validate their entries just as for tensors.
+        if (name == "tensor" && shape->kind == lmcas::ShapeKind::Scalar && !expression.quantity()) {
+            check_contract(value, contract.children.front(), state, nullptr, depth + 1);
+            return;
+        }
         const bool matches = name == "vector" ? shape->kind == lmcas::ShapeKind::Vector && !expression.quantity() :
             name == "matrix" ? shape->kind == lmcas::ShapeKind::Matrix && !expression.quantity() :
-            name == "tensor" ? shape->kind == lmcas::ShapeKind::Tensor && !expression.quantity() :
+            name == "tensor" ? (shape->kind == lmcas::ShapeKind::Tensor ||
+                                 shape->kind == lmcas::ShapeKind::Matrix) && !expression.quantity() :
             name == "interval" ? expression.kind() == lmcas::ExpressionKind::Interval :
             shape->kind == lmcas::ShapeKind::Set && !expression.quantity();
         if (!matches)
@@ -791,6 +809,9 @@ void check_named_contract(const Value& value, const ContractPtr& node, ContractS
         while (element->tag == 4 || element->tag == 5)
             element = &resolved_contract(*element->children.front());
         if (element->tag == 0 || element->tag == 13) return;
+        if (expression.kind() == lmcas::ExpressionKind::IntervalUnion &&
+            element->tag == 1 && element->constraint == NumericConstraint::Any)
+            return;
         if (name == "vector" || name == "matrix" || name == "tensor") {
             if (element->tag == 1) {
                 lmcas::NumberDomain domain;
@@ -822,6 +843,11 @@ void check_named_contract(const Value& value, const ContractPtr& node, ContractS
                                contract.children.front(), state, nullptr, depth + 1);
             state.allow_missing = allow_missing;
             return;
+        }
+        if (name == "set" && element->name == "vector" && element->children.size() == 1) {
+            const auto& scalar = resolved_contract(*element->children.front());
+            const auto* data = solution_data(value);
+            if (data && data->system && scalar.tag == 1 && scalar.constraint == NumericConstraint::Any) return;
         }
         auto domain = contract.element_domain;
         if (!domain && element->tag == 1) {
@@ -1074,6 +1100,7 @@ ConvertedValue convert_contract(const Value& value, const NumericConversion& con
         auto converted = checked(lmcas::multiply(expression, *conversion.scale, math_context()), "conversion");
         result.changed = !lmcas::same_structure(expression, converted);
         result.value = numeric_value(std::move(converted));
+        result.value.math_info = value.math_info;
         return result;
     }
     case NumericConversion::Kind::Nullable:
@@ -1092,6 +1119,7 @@ ConvertedValue convert_contract(const Value& value, const NumericConversion& con
             if (!result.changed) {
                 state.allocate(values.size());
                 result.value = Value(array->clone());
+                result.value.math_info = value.math_info;
                 result.changed = true;
             }
             static_cast<ArrayObj*>(result.value.obj)->store(static_cast<LmInt>(i), std::move(item.value));
@@ -1134,6 +1162,7 @@ ConvertedValue convert_contract(const Value& value, const NumericConversion& con
         }
         if (literal && result.changed)
             result.value = Value(new LiteralObj(LiteralObj::Kind::Tuple, std::move(elements)), value.kind);
+        if (result.changed) result.value.math_info = value.math_info;
         return result;
     }
     default: fail(MathErrorCode::InternalError, "conversion", "invalid parsed numeric conversion");
@@ -1175,6 +1204,7 @@ void declare_value_type(Value& value, const NativeContract& contract) {
         state.step(depth);
         if (!plan.children.empty() || plan.nominal) {
             const auto metadata = target.declared_type;
+            const auto math_info = target.math_info;
             switch (target.obj->get_kind()) {
             case ObjectKind::Array: {
                 auto* array = static_cast<ArrayObj*>(target.obj);
@@ -1243,12 +1273,75 @@ void declare_value_type(Value& value, const NativeContract& contract) {
                 fail(MathErrorCode::InternalError, "contract", "invalid identity container");
             }
             target.declared_type = metadata;
+            target.math_info = math_info;
         }
         if (plan.type) target.declared_type = plan.type;
     };
     Value result = value;
     apply(apply, result, stamp, 0);
     value = std::move(result);
+}
+
+bool builtin_signature_matches(std::span<const NativeContract> contracts, std::string_view signature) {
+    const auto consume = [&](std::string_view token) {
+        if (!signature.starts_with(token)) return false;
+        signature.remove_prefix(token.size());
+        return true;
+    };
+    const auto match = [&](const auto& self, const ParsedContract& type, bool result = false) -> bool {
+        const auto children = [&](size_t count) {
+            for (size_t i = 0; i < count; ++i)
+                if ((i && !consume(",")) || !self(self, *type.children[i])) return false;
+            return true;
+        };
+        switch (type.tag) {
+        case 1:
+            switch (type.constraint) {
+            case NumericConstraint::Any: return consume("num");
+            case NumericConstraint::Integer: return consume("int");
+            case NumericConstraint::Rational: return consume("frac");
+            case NumericConstraint::Real: return consume("real");
+            case NumericConstraint::Complex: return consume("complex");
+            }
+            return false;
+        case 2: return consume("array<") && self(self, *type.children.front()) && consume(">");
+        case 3: return consume("(") && children(type.children.size()) && consume(")");
+        case 4: return self(self, *type.children.front()) && consume("?");
+        case 6:
+            if (type.value_kind == ValueKind::Obj && type.object_kind == ObjectKind::String) return consume("text");
+            if (type.value_kind == ValueKind::Rule && type.object_kind == ObjectKind::Rule) return consume("rule");
+            if (type.object_kind != UINT8_MAX) return false;
+            switch (type.value_kind) {
+            case ValueKind::Basis: return consume("basis");
+            case ValueKind::Bool: return consume("bool");
+            case ValueKind::Assumptions: return consume("assumptions");
+            case ValueKind::Equivalence: return consume("Equivalence");
+            case ValueKind::Random: return consume("rng");
+            case ValueKind::Sparse: return consume("sparse");
+            case ValueKind::Table: return consume("table");
+            default: return false;
+            }
+        case 7:
+            if (type.name == bridge::adt_type::Condition)
+                return type.children.empty() && consume("condition");
+            return builtin_contract(type.name) && consume(type.name) && consume("<") &&
+                   children(type.children.size()) && consume(">");
+        case 8:
+            // Bare func accepts any callable as input, but symbolic_function returns a numeric callable.
+            if (type.mode != 0) return type.mode == (result ? 1 : 2) && consume("func");
+            return consume("func(") && children(type.children.size() - 1) &&
+                   consume(")->") && self(self, *type.children.back());
+        case 13: return consume("T");
+        default: return false;
+        }
+    };
+    if (contracts.empty()) return false;
+    for (size_t i = 0; i + 1 < contracts.size(); ++i) {
+        if (i && !consume(",")) return false;
+        if (!contracts[i].parsed || !match(match, *contracts[i].parsed)) return false;
+    }
+    return consume("->") && contracts.back().parsed &&
+           match(match, *contracts.back().parsed, true) && signature.empty();
 }
 
 bool function_contract_matches_arity(const NativeContract& contract, const uint8_t arity) {
@@ -1372,6 +1465,7 @@ void require_numeric_constraint(const Value& value, const NumericConstraint cons
 
 void require_native_numeric_constraint(const Value& value, const NumericConstraint constraint) {
     MathScope scope;
+    require_premises(value, "native");
     if (constraint != NumericConstraint::Rational && constraint != NumericConstraint::Complex)
         fail(MathErrorCode::InvalidArgument, "native", "invalid materialization constraint");
     require_numeric_constraint(value, constraint);
@@ -1387,6 +1481,7 @@ void require_native_numeric_constraint(const Value& value, const NumericConstrai
 
 LmInt concrete_integer(const Value& value, const char* operation) {
     MathScope scope;
+    require_premises(value, operation);
     auto expression = scalar_expression(value, operation);
     const auto integer = checked(lmcas::numbers::to_int64(std::move(expression), scope.context()), operation);
     if (!integer) fail(MathErrorCode::Inconclusive, operation, "integer value is not concrete");
@@ -1395,11 +1490,32 @@ LmInt concrete_integer(const Value& value, const char* operation) {
 
 lmcas::semantics::Verdict numeric_verdict(const lmcas::semantics::Proof& proof, const char* operation) {
     MathScope scope;
-    return premises_proven(proof, operation) ? proof.verdict() : lmcas::semantics::Verdict::Undetermined;
+    return checked(lmcas::semantics::resolve(proof, scope.context()), operation);
+}
+
+Value equivalence_status(const Value& lhs, const Value& rhs, const lmcas::semantics::Proof& proof) {
+    using lmcas::semantics::Verdict;
+    if (!same_conditions(lhs, rhs)) {
+        for (const auto* value : {&lhs, &rhs}) {
+            if (value->math_info && checked(lmcas::semantics::check_conditions(
+                    value->math_info->conditions, math_context()), "equivalent") != Verdict::Proven)
+                return Value(Verdict::Undetermined);
+        }
+    }
+    // Identical expressions have identical domains, even for a partial function.
+    if (lhs == rhs) return with_conditions(Value(Verdict::Proven), proof.conditions());
+    if (lhs.kind == ValueKind::Math && rhs.kind == ValueKind::Math) {
+        const auto a = lhs.math_val.shape();
+        const auto b = rhs.math_val.shape();
+        if (a && b && a->kind == lmcas::ShapeKind::Set && b->kind == lmcas::ShapeKind::Set)
+            return Value(math_set_equivalence(lhs, rhs));
+    }
+    return Value(numeric_verdict(proof, "equivalent"));
 }
 
 bool condition_value(const Value& value) {
     MathScope scope;
+    require_premises(value, "condition");
     if (value.kind == ValueKind::Bool) return value.bool_val;
     const auto answer = checked(lmcas::relations::truth(numeric_expression(value), scope.context()), "condition");
     const auto verdict = numeric_verdict(answer, "condition");
@@ -1410,6 +1526,7 @@ bool condition_value(const Value& value) {
 
 double numeric_real(const Value& value, const char* operation) {
     MathScope scope;
+    require_premises(value, operation);
     require_numeric_constraint(value, NumericConstraint::Real);
     auto expression = numeric_expression(value);
     if (!checked(lmcas::numbers::is_concrete_scalar(expression, scope.context()), operation))
@@ -1439,15 +1556,17 @@ Value numeric_approximate(const Value& value, const Value& precision) {
     }
     if (requested <= 0)
         fail(MathErrorCode::InvalidArgument, "approximate", "precision must be positive");
-    return numeric_value(checked(lmcas::approximate(numeric_expression(value), requested,
-        scope.context()), "approximate"));
+    return inherit_math_info(numeric_value(checked(lmcas::approximate(numeric_expression(value),
+        requested, scope.context()), "approximate")), value, precision);
 }
 
 Value numeric_unary(const Opcode::Opcode opcode, const Value& value) {
     MathScope scope;
     if (arithmetic_opcode(opcode) != Opcode::INeg)
         fail(MathErrorCode::InternalError, "numeric", "invalid unary opcode");
-    return numeric_value(checked(lmcas::negate(numeric_expression(value), scope.context()), "negate"));
+    auto expression = checked(lmcas::negate(numeric_expression(value), scope.context()), "negate");
+    return inherit_math_info(numeric_value(checked(lmcas::semantics::normalize(
+        std::move(expression), scope.context()), "negate")), value);
 }
 
 Value numeric_binary(const Opcode::Opcode opcode, const Value& lhs, const Value& rhs) {
@@ -1456,8 +1575,20 @@ Value numeric_binary(const Opcode::Opcode opcode, const Value& lhs, const Value&
     if (lhs.kind == ValueKind::MathError) (void)numeric_expression(lhs);
     if (rhs.kind == ValueKind::MathError) (void)numeric_expression(rhs);
     const auto op = arithmetic_opcode(opcode);
+    const auto result = [&](lmcas::Outcome<lmcas::Expression> expression, const char* operation) {
+        auto output = checked(std::move(expression), operation);
+        if (op < Opcode::ICmpEq || op > Opcode::ICmpGe)
+            output = checked(lmcas::semantics::normalize(std::move(output), context), operation);
+        return inherit_math_info(numeric_value(std::move(output)), lhs, rhs);
+    };
     if (op >= Opcode::ICmpEq && op <= Opcode::ICmpGe) {
         if (lhs.kind != ValueKind::Math && rhs.kind != ValueKind::Math) {
+            if (lhs.kind == ValueKind::Bool && rhs.kind == ValueKind::Bool &&
+                (op == Opcode::ICmpEq || op == Opcode::ICmpNe))
+                return inherit_math_info(Value((lhs.bool_val == rhs.bool_val) == (op == Opcode::ICmpEq)), lhs, rhs);
+            if (lhs.kind == ValueKind::Equivalence && rhs.kind == ValueKind::Equivalence &&
+                (op == Opcode::ICmpEq || op == Opcode::ICmpNe))
+                return Value((lhs.equivalence_val == rhs.equivalence_val) == (op == Opcode::ICmpEq));
             if (op == Opcode::ICmpEq) return Value(lhs == rhs);
             if (op == Opcode::ICmpNe) return Value(lhs != rhs);
             fail(MathErrorCode::DomainError, "compare", "ordered comparison requires numbers");
@@ -1466,6 +1597,11 @@ Value numeric_binary(const Opcode::Opcode opcode, const Value& lhs, const Value&
             if (op == Opcode::ICmpEq) return Value(false);
             if (op == Opcode::ICmpNe) return Value(true);
         }
+        if ((op == Opcode::ICmpEq || op == Opcode::ICmpNe) &&
+            lhs.kind == ValueKind::Math && rhs.kind == ValueKind::Math &&
+            lhs.math_val.shape() && lhs.math_val.shape()->kind == lmcas::ShapeKind::Set &&
+            rhs.math_val.shape() && rhs.math_val.shape()->kind == lmcas::ShapeKind::Set)
+            return math_set_equal(lhs, rhs, op == Opcode::ICmpNe);
         lmcas::RelationOp relation;
         switch (op) {
         case Opcode::ICmpEq: relation = lmcas::RelationOp::Equal; break;
@@ -1475,25 +1611,26 @@ Value numeric_binary(const Opcode::Opcode opcode, const Value& lhs, const Value&
         case Opcode::ICmpGt: relation = lmcas::RelationOp::Greater; break;
         default: relation = lmcas::RelationOp::GreaterEqual; break;
         }
-        return numeric_value(checked(lmcas::relations::relation(relation,
-            numeric_expression(lhs), numeric_expression(rhs), context), "compare"));
+        return result(lmcas::relations::relation(relation,
+            numeric_expression(lhs), numeric_expression(rhs), context), "compare");
     }
     if (op == Opcode::And || op == Opcode::Or) {
         if (lhs.kind == ValueKind::Bool && rhs.kind == ValueKind::Bool)
-            return Value(op == Opcode::And ? lhs.bool_val && rhs.bool_val : lhs.bool_val || rhs.bool_val);
+            return inherit_math_info(Value(op == Opcode::And ? lhs.bool_val && rhs.bool_val :
+                                           lhs.bool_val || rhs.bool_val), lhs, rhs);
         auto a = logical_expression(lhs), b = logical_expression(rhs);
-        return numeric_value(checked(op == Opcode::And
+        return result(op == Opcode::And
             ? lmcas::relations::logical_and(std::move(a), std::move(b), context)
-            : lmcas::relations::logical_or(std::move(a), std::move(b), context), "condition"));
+            : lmcas::relations::logical_or(std::move(a), std::move(b), context), "condition");
     }
     auto a = numeric_expression(lhs), b = numeric_expression(rhs);
     switch (op) {
-    case Opcode::IAdd: return numeric_value(checked(lmcas::add(std::move(a), std::move(b), context), "add"));
-    case Opcode::ISub: return numeric_value(checked(lmcas::subtract(std::move(a), std::move(b), context), "subtract"));
-    case Opcode::IMul: return numeric_value(checked(lmcas::multiply(std::move(a), std::move(b), context), "multiply"));
-    case Opcode::IDiv: return numeric_value(checked(lmcas::divide(std::move(a), std::move(b), context), "divide"));
-    case Opcode::IPow: return numeric_value(checked(lmcas::power(std::move(a), std::move(b), context), "power"));
-    case Opcode::IMod: return numeric_value(checked(lmcas::remainder(std::move(a), std::move(b), context), "remainder"));
+    case Opcode::IAdd: return result(lmcas::add(std::move(a), std::move(b), context), "add");
+    case Opcode::ISub: return result(lmcas::subtract(std::move(a), std::move(b), context), "subtract");
+    case Opcode::IMul: return result(lmcas::multiply(std::move(a), std::move(b), context), "multiply");
+    case Opcode::IDiv: return result(lmcas::divide(std::move(a), std::move(b), context), "divide");
+    case Opcode::IPow: return result(lmcas::power(std::move(a), std::move(b), context), "power");
+    case Opcode::IMod: return result(lmcas::remainder(std::move(a), std::move(b), context), "remainder");
     default: fail(MathErrorCode::InternalError, "numeric", "invalid binary opcode");
     }
 }
@@ -1514,7 +1651,8 @@ Value symbolic_call(const Value& target, const Value* arguments_end, const size_
         require_numeric_constraint(argument, NumericConstraint::Complex);
         arguments.push_back(numeric_expression(argument));
     }
-    return numeric_value(checked(lmcas::apply(function, std::move(arguments), scope.context()), "symbolic_call"));
+    return inherit_math_info(numeric_value(checked(lmcas::apply(function, std::move(arguments),
+        scope.context()), "symbolic_call")), arguments_end, count);
 }
 
 }

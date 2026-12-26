@@ -1,51 +1,9 @@
-import std.mathematics_error
-import std.interpolate.raw
+static "liblamina"
 
-func linear(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
-    match raw.linear(x, y, query, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func lagrange(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
-    match raw.lagrange(x, y, query, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cubic_spline(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
-    match raw.cubic_spline(x, y, query, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func piecewise_cubic_hermite(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
-    match raw.piecewise_cubic_hermite(x, y, query, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func akima(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> {
-    match raw.akima(x, y, query, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func bilinear(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> {
-    match raw.bilinear(x, y, values, query_x, query_y, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func bicubic(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> {
-    match raw.bicubic(x, y, values, query_x, query_y, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func linear(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_linear" # Inherit
+func lagrange(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_lagrange" # Inherit
+func cubic_spline(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_cubic_spline" # Inherit
+func pchip(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_piecewise_cubic_hermite" # Inherit
+func akima(x vector<num>, y vector<num>, query vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_akima" # Inherit
+func bilinear(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_bilinear" # Inherit
+func bicubic(x vector<num>, y vector<num>, values matrix<num>, query_x vector<num>, query_y vector<num>, precision int) -> vector<num> = "@interpolate.interpolation_bicubic" # Inherit

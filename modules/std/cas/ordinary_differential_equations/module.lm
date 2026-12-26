@@ -1,324 +1,104 @@
-import std.mathematics_error
-import std.cas.raw.ordinary_differential_equations
+static "liblamina"
 
-func linear_equation(context assumptions, coefficients array<num>, forcing num, independent num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.linear_equation(context, coefficients, forcing, independent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func linear_equation(context assumptions, coefficients array<num>, forcing num, independent num) -> num = "@cas.ordinary_differential_equations.cas_ode_linear_equation" # Inherit
+func linear_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, point num, data array<num>) -> num = "@cas.ordinary_differential_equations.cas_ode_linear_initial_value" # Inherit
+func fit_linear(context assumptions, family num, independent num, point num, data array<num>, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_fit_linear" # BindSecond
+func fit_first_integral(context assumptions, family num, independent num, dependent num, point num, initial num, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_fit_first_integral" # BindSecond
+func constant_system(context assumptions, coefficients matrix<num>, independent num) -> array<num> = "@cas.ordinary_differential_equations.cas_ode_constant_system" # Inherit
+func constant_system(context assumptions, coefficients matrix<num>, independent num, point num, state array<num>) -> array<num> = "@cas.ordinary_differential_equations.cas_ode_constant_system_ivp" # Inherit
+func laplace_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, spectral num, point num, state array<num>) -> num = "@cas.ordinary_differential_equations.cas_ode_laplace_initial_value" # Inherit
+func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num) -> num = "@cas.ordinary_differential_equations.cas_ode_reduce_autonomous" # Inherit
+func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num, point num, data array<num>) -> num = "@cas.ordinary_differential_equations.cas_ode_reduce_autonomous_ivp" # Inherit
+func integral_curves(context assumptions, m num, n num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_integral_curves" # Inherit
+func integral_curves(context assumptions, m num, n num, independent num, dependent num, point num, initial num, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_integral_curves_ivp" # Inherit
+func bernoulli(context assumptions, p num, q num, exponent int, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_bernoulli" # Inherit
+func integrating_factor(context assumptions, m num, n num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.cas_ode_integrating_factor" # Inherit
 
-func linear_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, point num, data array<num>) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.linear_initial_value(context, coefficients, forcing, independent, point, data) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func recognize_exact(context assumptions, m num, n num, independent num, dependent num, domain text) -> (text, array<num>) = "@cas.ordinary_differential_equations.cas_ode_recognize_exact" # Inherit
+func recognize_first_order(context assumptions, kind text, rhs num, independent num, dependent num, domain text) -> (text, array<num>) = "@cas.ordinary_differential_equations.cas_ode_recognize_first_order" # Inherit
+func recognize_higher_order(context assumptions, kind text, coefficients array<num>, independent num) -> (text, array<num>) = "@cas.ordinary_differential_equations.cas_ode_recognize_higher_order" # Inherit
 
-func fit_linear(context assumptions, family ordinary_differential_equations.ODESolution, independent num, point num, data array<num>, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.fit_linear(context, family, independent, point, data, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func solve_separable(rhs num, independent text, dependent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_separable_by_names" # Inherit
+func solve_separable(rhs num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_separable_by_symbols" # Inherit
+func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_names" # Inherit
+func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_first_order_linear_by_symbols" # Inherit
+func solve_second_order_linear(a num, b num, c num, forcing num, independent text, dependent text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_names" # Inherit
+func solve_second_order_linear(a num, b num, c num, forcing num, independent num, dependent num) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_second_order_linear_by_symbols" # Inherit
+func solve_bernoulli(p num, q num, power int, independent text, dependent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_bernoulli_by_names" # Inherit
+func solve_bernoulli(p num, q num, power int, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_bernoulli_by_symbols" # Inherit
+func solve_exact(m num, n num, independent text, dependent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_exact_by_names" # Inherit
+func solve_exact(m num, n num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_exact_by_symbols" # Inherit
+func solve_homogeneous(rhs num, independent text, dependent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_homogeneous_by_names" # Inherit
+func solve_homogeneous(rhs num, independent num, dependent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_homogeneous_by_symbols" # Inherit
+func solve_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_higher_order_by_names" # Inherit
+func solve_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_higher_order_by_symbols" # Inherit
+func solve_euler(coefficients array<num>, forcing num, independent text, dependent text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_euler_by_names" # Inherit
+func solve_euler(coefficients array<num>, forcing num, independent num, dependent num) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_euler_by_symbols" # Inherit
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_name" # Inherit
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num, domain text) -> num = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_solve_variation_of_parameters_by_symbol" # Inherit
 
-func fit_first_integral(context assumptions, family ordinary_differential_equations.ODESolution, independent num, dependent num, point num, initial num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.fit_first_integral(context, family, independent, dependent, point, initial, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func classify_first_order(rhs num, independent text, dependent text, domain text) -> (text, array<num>) = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_classify_first_order_by_names" # Inherit
+func classify_first_order(rhs num, independent num, dependent num, domain text) -> (text, array<num>) = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_classify_first_order_by_symbols" # Inherit
+func classify_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> (text, array<num>) = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_classify_higher_order_by_names" # Inherit
+func classify_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> (text, array<num>) = "@cas.ordinary_differential_equations.computer_algebra_ordinary_differential_equations_classify_higher_order_by_symbols" # Inherit
 
-func constant_system(context assumptions, coefficients matrix<num>, independent num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.constant_system(context, coefficients, independent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func curves(solution num, dependent num) -> array<(num, array<num>, array<condition>, bool)> = "@cas.ordinary_differential_equations.cas_ode_curves" # Consume
+func linear_parts(solution num) -> (array<num>, num, array<num>) = "@cas.ordinary_differential_equations.cas_ode_linear_parts" # Consume
+func system_parts(solution array<num>) -> (array<array<num>>, array<num>, array<num>) = "@cas.ordinary_differential_equations.cas_ode_system_parts" # Consume
+func laplace_parts(solution num) -> (num, array<condition>, array<condition>, num) = "@cas.ordinary_differential_equations.cas_ode_laplace_parts" # Consume
 
-func constant_system(context assumptions, coefficients matrix<num>, independent num, point num, state array<num>) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.constant_system(context, coefficients, independent, point, state) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func laplace_initial_value(context assumptions, coefficients array<num>, forcing num, independent num, spectral num, point num, state array<num>) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.laplace_initial_value(context, coefficients, forcing, independent, spectral, point, state) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.reduce_autonomous(context, rhs, independent, dependent, velocity) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reduce_autonomous(context assumptions, rhs num, independent num, dependent num, velocity num, point num, data array<num>) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.reduce_autonomous(context, rhs, independent, dependent, velocity, point, data) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integral_curves(context assumptions, m num, n num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.integral_curves(context, m, n, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integral_curves(context assumptions, m num, n num, independent num, dependent num, point num, initial num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.integral_curves(context, m, n, independent, dependent, point, initial, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func bernoulli(context assumptions, p num, q num, exponent int, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.bernoulli(context, p, q, exponent, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrating_factor(context assumptions, m num, n num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.integrating_factor(context, m, n, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func recognize_exact(context assumptions, m num, n num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.recognize_exact(context, m, n, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func recognize_first_order(context assumptions, kind text, rhs num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.recognize_first_order(context, kind, rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func recognize_higher_order(context assumptions, kind text, coefficients array<num>, independent num) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.recognize_higher_order(context, kind, coefficients, independent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_separable(rhs num, independent text, dependent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_separable(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_separable(rhs num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
+func solve_separable(rhs num, independent text, dependent text) -> num {
     solve_separable(rhs, independent, dependent, "real")
 }
 
-func solve_separable(rhs num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_separable(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_separable(rhs num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
+func solve_separable(rhs num, independent num, dependent num) -> num {
     solve_separable(rhs, independent, dependent, "real")
 }
 
-func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_first_order_linear(coefficient, forcing, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
+func solve_first_order_linear(coefficient num, forcing num, independent text, dependent text) -> num {
     solve_first_order_linear(coefficient, forcing, independent, dependent, "real")
 }
 
-func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_first_order_linear(coefficient, forcing, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
+func solve_first_order_linear(coefficient num, forcing num, independent num, dependent num) -> num {
     solve_first_order_linear(coefficient, forcing, independent, dependent, "real")
 }
 
-func solve_second_order_linear(a num, b num, c num, forcing num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_second_order_linear(a, b, c, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_second_order_linear(a num, b num, c num, forcing num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_second_order_linear(a, b, c, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_bernoulli(p num, q num, power int, independent text, dependent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_bernoulli(p, q, power, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_bernoulli(p num, q num, power int, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
+func solve_bernoulli(p num, q num, power int, independent text, dependent text) -> num {
     solve_bernoulli(p, q, power, independent, dependent, "real")
 }
 
-func solve_bernoulli(p num, q num, power int, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_bernoulli(p, q, power, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_bernoulli(p num, q num, power int, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
+func solve_bernoulli(p num, q num, power int, independent num, dependent num) -> num {
     solve_bernoulli(p, q, power, independent, dependent, "real")
 }
 
-func solve_exact(m num, n num, independent text, dependent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_exact(m, n, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_exact(m num, n num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
+func solve_exact(m num, n num, independent text, dependent text) -> num {
     solve_exact(m, n, independent, dependent, "real")
 }
 
-func solve_exact(m num, n num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_exact(m, n, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_exact(m num, n num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
+func solve_exact(m num, n num, independent num, dependent num) -> num {
     solve_exact(m, n, independent, dependent, "real")
 }
 
-func solve_homogeneous(rhs num, independent text, dependent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_homogeneous(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_homogeneous(rhs num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
+func solve_homogeneous(rhs num, independent text, dependent text) -> num {
     solve_homogeneous(rhs, independent, dependent, "real")
 }
 
-func solve_homogeneous(rhs num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_homogeneous(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_homogeneous(rhs num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
+func solve_homogeneous(rhs num, independent num, dependent num) -> num {
     solve_homogeneous(rhs, independent, dependent, "real")
 }
 
-func solve_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_higher_order(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_higher_order(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_euler(coefficients array<num>, forcing num, independent text, dependent text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_euler(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_euler(coefficients array<num>, forcing num, independent num, dependent num) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_euler(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_variation_of_parameters(y1, y2, forcing, independent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text) -> ordinary_differential_equations.ODESolution {
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent text) -> num {
     solve_variation_of_parameters(y1, y2, forcing, independent, "real")
 }
 
-func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num, domain text) -> ordinary_differential_equations.ODESolution {
-    match ordinary_differential_equations.solve_variation_of_parameters(y1, y2, forcing, independent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num) -> ordinary_differential_equations.ODESolution {
+func solve_variation_of_parameters(y1 num, y2 num, forcing num, independent num) -> num {
     solve_variation_of_parameters(y1, y2, forcing, independent, "real")
 }
 
-func classify_first_order(rhs num, independent text, dependent text, domain text) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.classify_first_order(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func classify_first_order(rhs num, independent text, dependent text) -> ordinary_differential_equations.ODEClassification {
+func classify_first_order(rhs num, independent text, dependent text) -> (text, array<num>) {
     classify_first_order(rhs, independent, dependent, "real")
 }
 
-func classify_first_order(rhs num, independent num, dependent num, domain text) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.classify_first_order(rhs, independent, dependent, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func classify_first_order(rhs num, independent num, dependent num) -> ordinary_differential_equations.ODEClassification {
+func classify_first_order(rhs num, independent num, dependent num) -> (text, array<num>) {
     classify_first_order(rhs, independent, dependent, "real")
-}
-
-func classify_higher_order(coefficients array<num>, forcing num, independent text, dependent text) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.classify_higher_order(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func classify_higher_order(coefficients array<num>, forcing num, independent num, dependent num) -> ordinary_differential_equations.ODEClassification {
-    match ordinary_differential_equations.classify_higher_order(coefficients, forcing, independent, dependent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
 }

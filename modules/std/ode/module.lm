@@ -1,87 +1,24 @@
-import std.mathematics_error
-import std.ode.types
-import std.ode.raw
+static "liblamina"
 
-func euler(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.euler(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+# Use a solver name below. Only the last time clips steps; samples follow the requested grid.
+# Returns (states, (time, state) events, last solver result). A terminal hit succeeds with "event".
+# A continuous event is scanned in traversal order. Terminal stops at the first matching hit.
+# Direction -1/+1 selects falling/rising; 0 also searches for touches. Outer endpoints use
+# one-sided signs; directed hits at shared steps need a probe on the next accepted step.
+# Events cost up to two extra RHS calls and 16 probes per full step, plus root/extremum
+# refinement. Reduce step for clustered or rapid events. Detection is not exhaustive;
+# interpolation and rounding may hide a touch or make a near miss look like one.
+func solve_ivp(method text, rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, times array<num>, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (array<vector<num>>, array<(num, vector<num>)>, (vector<num>, bool, int, int, num, text)) = "@ode.ordinary_differential_equations_solve_ivp" # Inherit
+func solve_ivp(method text, rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, times array<num>, step num, abs_tol num, rel_tol num, max_steps int, precision int, event func(num, vector<num>) -> num, direction int, terminal bool) -> (array<vector<num>>, array<(num, vector<num>)>, (vector<num>, bool, int, int, num, text)) = "@ode.ordinary_differential_equations_solve_ivp_with_event" # Inherit
 
-func runge_kutta_fourth_order(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.runge_kutta_fourth_order(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func runge_kutta_fourth_fifth_order(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.runge_kutta_fourth_fifth_order(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func implicit_euler(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.implicit_euler(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func implicit_euler_with_jacobian(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.implicit_euler_with_jacobian(rhs, jacobian, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func trapezoidal(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.trapezoidal(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func trapezoidal_with_jacobian(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.trapezoidal_with_jacobian(rhs, jacobian, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func singly_diagonally_implicit_runge_kutta_fourth_order(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.singly_diagonally_implicit_runge_kutta_fourth_order(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sdirk4_with_jacobian(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.sdirk4_with_jacobian(rhs, jacobian, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rosenbrock_generalized_runge_kutta_fourth_order(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.rosenbrock_generalized_runge_kutta_fourth_order(rhs, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rosenbrock_grk4t_with_jacobian(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> types.OdeResult {
-    match raw.rosenbrock_grk4t_with_jacobian(rhs, jacobian, initial, start, end, step, abs_tol, rel_tol, max_steps, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func final_state(result types.OdeResult) -> vector<num> {
-    match raw.final_state(result) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func euler(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_euler" # Inherit
+func rk4(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_runge_kutta_fourth_order" # Inherit
+func rk45(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_runge_kutta_fourth_fifth_order" # Inherit
+func implicit_euler(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_implicit_euler" # Inherit
+func implicit_euler(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_implicit_euler_with_jacobian" # Inherit
+func trapezoidal(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_trapezoidal" # Inherit
+func trapezoidal(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_trapezoidal_with_jacobian" # Inherit
+func sdirk4(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_singly_diagonally_implicit_runge_kutta_fourth_order" # Inherit
+func sdirk4(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_singly_diagonally_implicit_runge_kutta_fourth_order_with_jacobian" # Inherit
+func rosenbrock_grk4t(rhs func(num, vector<num>) -> vector<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_rosenbrock_generalized_runge_kutta_fourth_order" # Inherit
+func rosenbrock_grk4t(rhs func(num, vector<num>) -> vector<num>, jacobian func(num, vector<num>) -> matrix<num>, initial vector<num>, start num, end num, step num, abs_tol num, rel_tol num, max_steps int, precision int) -> (vector<num>, bool, int, int, num, text) = "@ode.ordinary_differential_equations_rosenbrock_generalized_runge_kutta_fourth_order_with_jacobian" # Inherit

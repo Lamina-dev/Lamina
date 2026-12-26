@@ -1,127 +1,142 @@
-#include "bridge/result.hpp"
+#include "bridge/cas/solutions.hpp"
 #include "bridge/conversions.hpp"
+#include "runtime/builtin.hpp"
 #include <lmcas/collections.hpp>
 #include <lmcas/ideals.hpp>
 
-using namespace lmx::bridge;
-using lmx::runtime::math_context;
-
+namespace lmx::runtime::builtins {
 namespace {
-std::vector<lmcas::Expression> symbols(const LmValue* input, bool names, const char* operation) {
-    if (!names) {
-        const auto* array = checked_object<ArrayObj>(input);
-        for (const auto& value : array->values()) {
-            if (value.kind != ValueKind::Math || value.math_val.kind() != lmcas::ExpressionKind::Symbol)
-                throw lmx::runtime::VmFault({MathErrorCode::InvalidArgument, operation, "expected a single symbol"});
-        }
-        return array_expressions(array, operation);
-    }
-    auto text = array_strings(checked_object<ArrayObj>(input), operation);
-    std::vector<lmcas::Expression> values;
-    values.reserve(text.size());
-    for (const auto& name : text)
-        values.push_back(kernel_take(lmcas::symbol(name, math_context()), operation));
-    return values;
+using namespace lmx::bridge;
+using lmcas::algebra::GroebnerBasis;
+using lmcas::algebra::MonomialOrder;
+using lmcas::semantics::Verdict;
+
+MonomialOrder monomial_order(const Value& input, const char* operation) {
+    const auto& name = static_cast<const StringObj*>(input.obj)->value();
+    if (name == "Lex") return MonomialOrder::Lex;
+    if (name == "GradedLex") return MonomialOrder::GradedLex;
+    if (name == "GradedReverseLex") return MonomialOrder::GradedReverseLex;
+    throw VmFault({MathErrorCode::InvalidArgument, operation, "unknown monomial order"});
 }
 
-lmcas::algebra::GroebnerBasis basis(const LmValue* values, const LmValue* variables,
-    bool names, const char* operation) {
-    std::vector<lmcas::Expression> generators, unknowns;
-    if (names) generators = array_expressions(checked_object<ArrayObj>(values), operation);
-    unknowns = symbols(variables, names, operation);
-    if (!names) generators = array_expressions(checked_object<ArrayObj>(values), operation);
+GroebnerBasis build(const Value& generators, std::vector<lmcas::Expression> unknowns,
+    const char* operation, MonomialOrder order = MonomialOrder::Lex) {
+    auto polynomials = array_expressions(static_cast<const ArrayObj*>(generators.obj), operation);
     return require_value(kernel_take(lmcas::algebra::groebner_basis(
-        std::move(generators), std::move(unknowns), lmcas::algebra::MonomialOrder::Lex,
-        math_context()), operation), operation);
+        std::move(polynomials), std::move(unknowns), order, math_context()), operation), operation);
 }
 
-AdtObj* basis_result(const lmcas::algebra::GroebnerBasis& value, const char* operation) {
-    return result_ok(Value(kernel_take(lmcas::collections::finite_set(value.polynomials(), math_context()), operation)));
+Value groebner(BuiltinArgs args, bool names, const Value* order = nullptr) {
+    constexpr auto operation = "groebner_basis";
+    return Value(build(args[0], cas::symbols(&args[1], names, operation), operation,
+        order ? monomial_order(*order, operation) : MonomialOrder::Lex));
+}
+
+Value reduced(BuiltinArgs args, bool names, const Value* order = nullptr) {
+    constexpr auto operation = "reduced_groebner_basis";
+    auto basis = build(args[0], cas::symbols(&args[1], names, operation), operation,
+        order ? monomial_order(*order, operation) : MonomialOrder::Lex);
+    return Value(kernel_take(lmcas::algebra::reduce_basis(basis, math_context()), operation));
+}
+
+Value polynomials(const GroebnerBasis& basis, const char* operation) {
+    return Value(kernel_take(lmcas::collections::finite_set(basis.polynomials(), math_context()), operation));
+}
+
+Value fglm(BuiltinArgs args, bool names) {
+    constexpr auto operation = "fglm";
+    auto target = monomial_order(args[2], operation);
+    auto unknowns = cas::symbols(&args[1], names, operation);
+    return Value(kernel_take(lmcas::algebra::fglm_convert(
+        args[0].as_basis(), target, unknowns, math_context()), operation));
+}
+
+Value membership(BuiltinArgs args, size_t count, const GroebnerBasis& basis) {
+    constexpr auto operation = "ideal_membership";
+    cas::Conditions premises;
+    for (size_t i = 0; i < count; ++i) collect_conditions(args[i], premises);
+    if (!premises.empty()) {
+        const auto valid = kernel_take(lmcas::semantics::check_conditions(premises, math_context()), operation);
+        if (valid != Verdict::Proven)
+            throw VmFault({valid == Verdict::Disproven ? MathErrorCode::DomainError : MathErrorCode::Inconclusive,
+                operation, "ideal membership requires valid operands"});
+    }
+    auto proof = require_value(kernel_take(lmcas::algebra::ideal_membership(
+        numeric_expression(args[0]), basis, math_context()), operation), operation);
+    const auto verdict = numeric_verdict(proof, operation);
+    if (verdict == Verdict::Undetermined)
+        throw VmFault({MathErrorCode::Inconclusive, operation, "ideal membership is unresolved"});
+    return Value(verdict == Verdict::Proven);
+}
+
+Value membership_from_generators(BuiltinArgs args, bool names) {
+    constexpr auto operation = "ideal_membership";
+    auto unknowns = cas::symbols(&args[2], names, operation);
+    return membership(args, 3, build(args[1], std::move(unknowns), operation));
+}
+
+size_t elimination_count(const Value& value, size_t size) {
+    const auto count = concrete_integer(value, "elimination_ideal");
+    if (count < 0 || static_cast<std::uint64_t>(count) > size)
+        throw VmFault({MathErrorCode::InvalidArgument, "elimination_ideal", "invalid elimination count"});
+    return static_cast<size_t>(count);
+}
+
+Value eliminate(const GroebnerBasis& basis, size_t count) {
+    constexpr auto operation = "elimination_ideal";
+    return polynomials(kernel_take(lmcas::algebra::eliminate(basis, count, math_context()), operation), operation);
+}
+
+Value eliminate_from_generators(BuiltinArgs args, bool names) {
+    constexpr auto operation = "elimination_ideal";
+    auto unknowns = cas::symbols(&args[1], names, operation);
+    const auto count = elimination_count(args[2], unknowns.size());
+    return eliminate(build(args[0], std::move(unknowns), operation), count);
 }
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_groebner_basis_by_names(const LmValue* polynomials, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(polynomials, variables, true, operation);
-        return basis_result(value, operation);
-    });
+Value cas_equation_solving_groebner_names(BuiltinArgs args) { return groebner(args, true); }
+Value cas_equation_solving_groebner_symbols(BuiltinArgs args) { return groebner(args, false); }
+Value cas_equation_solving_groebner_order_names(BuiltinArgs args) { return groebner(args, true, &args[2]); }
+Value cas_equation_solving_groebner_order_symbols(BuiltinArgs args) { return groebner(args, false, &args[2]); }
+Value cas_equation_solving_reduced_names(BuiltinArgs args) { return reduced(args, true); }
+Value cas_equation_solving_reduced_symbols(BuiltinArgs args) { return reduced(args, false); }
+Value cas_equation_solving_reduced_order_names(BuiltinArgs args) { return reduced(args, true, &args[2]); }
+Value cas_equation_solving_reduced_order_symbols(BuiltinArgs args) { return reduced(args, false, &args[2]); }
+
+Value cas_equation_solving_polynomials(BuiltinArgs args) {
+    return polynomials(args[0].as_basis(), "polynomials");
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_reduced_groebner_basis_by_names(const LmValue* polynomials, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(polynomials, variables, true, operation);
-        value = kernel_take(lmcas::algebra::reduce_basis(value, math_context()), operation);
-        return basis_result(value, operation);
-    });
+Value cas_equation_solving_normal_form(BuiltinArgs args) {
+    constexpr auto operation = "normal_form";
+    return Value(require_value(kernel_take(lmcas::algebra::normal_form(
+        numeric_expression(args[0]), args[1].as_basis(), math_context()), operation), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_ideal_membership_by_names(const LmValue* polynomial, const LmValue* generators, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(generators, variables, true, operation);
-        auto proof = require_value(kernel_take(lmcas::algebra::ideal_membership(math_argument(polynomial), value, math_context()), operation), operation);
-        auto verdict = lmx::runtime::numeric_verdict(proof, operation);
-        if (verdict == lmcas::semantics::Verdict::Undetermined)
-            return result_error(MathErrorCode::Inconclusive, operation, "ideal membership is unresolved");
-        return result_ok(verdict == lmcas::semantics::Verdict::Proven);
-    });
+Value cas_equation_solving_quotient_dimension(BuiltinArgs args) {
+    constexpr auto operation = "quotient_dimension";
+    auto dimension = kernel_take(lmcas::algebra::quotient_dimension(args[0].as_basis(), math_context()), operation);
+    if (auto* finite = std::get_if<lmcas::algebra::FiniteQuotientDimension>(&dimension))
+        return Value(std::move(finite->value));
+    return Value(kernel_take(lmcas::infinity(lmcas::InfinitySign::Positive, math_context()), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_elimination_ideal_by_names(const LmValue* generators, const LmValue* variables, LmInt count) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        if (count < 0)
-            return result_error(MathErrorCode::InvalidArgument, operation, "invalid elimination count");
-        auto value = basis(generators, variables, true, operation);
-        if (static_cast<std::uint64_t>(count) > value.variables().size())
-            return result_error(MathErrorCode::InvalidArgument, operation, "invalid elimination count");
-        return basis_result(kernel_take(lmcas::algebra::eliminate(value, static_cast<std::size_t>(count), math_context()), operation), operation);
-    });
+Value cas_equation_solving_fglm_names(BuiltinArgs args) { return fglm(args, true); }
+Value cas_equation_solving_fglm_symbols(BuiltinArgs args) { return fglm(args, false); }
+
+Value cas_equation_solving_membership(BuiltinArgs args) {
+    return membership(args, 2, args[1].as_basis());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_groebner_basis_by_symbols(const LmValue* polynomials, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(polynomials, variables, false, operation);
-        return basis_result(value, operation);
-    });
+Value cas_equation_solving_membership_names(BuiltinArgs args) { return membership_from_generators(args, true); }
+Value cas_equation_solving_membership_symbols(BuiltinArgs args) { return membership_from_generators(args, false); }
+
+Value cas_equation_solving_eliminate(BuiltinArgs args) {
+    const auto& basis = args[0].as_basis();
+    return eliminate(basis, elimination_count(args[1], basis.variables().size()));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_cas_reduced_groebner_basis_by_symbols(const LmValue* polynomials, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(polynomials, variables, false, operation);
-        value = kernel_take(lmcas::algebra::reduce_basis(value, math_context()), operation);
-        return basis_result(value, operation);
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_cas_ideal_membership_by_symbols(const LmValue* polynomial, const LmValue* generators, const LmValue* variables) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto value = basis(generators, variables, false, operation);
-        auto proof = require_value(kernel_take(lmcas::algebra::ideal_membership(math_argument(polynomial), value, math_context()), operation), operation);
-        auto verdict = lmx::runtime::numeric_verdict(proof, operation);
-        if (verdict == lmcas::semantics::Verdict::Undetermined)
-            return result_error(MathErrorCode::Inconclusive, operation, "ideal membership is unresolved");
-        return result_ok(verdict == lmcas::semantics::Verdict::Proven);
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_cas_elimination_ideal_by_symbols(const LmValue* generators, const LmValue* variables, LmInt count) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto unknowns = symbols(variables, false, operation);
-        if (count < 0)
-            return result_error(MathErrorCode::InvalidArgument, operation, "invalid elimination count");
-        auto generators_value = array_expressions(checked_object<ArrayObj>(generators), operation);
-        if (static_cast<std::uint64_t>(count) > unknowns.size())
-            return result_error(MathErrorCode::InvalidArgument, operation, "invalid elimination count");
-        auto value = require_value(kernel_take(lmcas::algebra::groebner_basis(
-            std::move(generators_value), std::move(unknowns), lmcas::algebra::MonomialOrder::Lex,
-            math_context()), operation), operation);
-        return basis_result(kernel_take(lmcas::algebra::eliminate(value, static_cast<std::size_t>(count), math_context()), operation), operation);
-    });
+Value cas_equation_solving_eliminate_names(BuiltinArgs args) { return eliminate_from_generators(args, true); }
+Value cas_equation_solving_eliminate_symbols(BuiltinArgs args) { return eliminate_from_generators(args, false); }
 }

@@ -1,5 +1,3 @@
-import std
+static "liblamina"
 
-func bar() {
-    std.int_to_frac
-}
+func print(sep text, end text, ...) -> null = "lmx_print"

@@ -47,6 +47,7 @@ size_t declared_type_hash(const std::shared_ptr<const ParsedContract>& contract)
 LmInt concrete_integer(const Value& value, const char* operation);
 bool condition_value(const Value& value);
 lmcas::semantics::Verdict numeric_verdict(const lmcas::semantics::Proof& proof, const char* operation);
+Value equivalence_status(const Value& lhs, const Value& rhs, const lmcas::semantics::Proof& proof);
 double numeric_real(const Value& value, const char* operation);
 lmcas::Expression numeric_expression(const Value& value);
 Value numeric_value(lmcas::Expression expression);

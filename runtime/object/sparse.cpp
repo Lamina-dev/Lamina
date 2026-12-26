@@ -17,7 +17,7 @@ std::size_t SparseMatrixObj::hash() const noexcept {
 
 std::string SparseMatrixObj::to_string() const {
     return "sparse(" + std::to_string(matrix_.rows()) + "x" +
-           std::to_string(matrix_.columns()) + ", nnz=" +
+           std::to_string(matrix_.columns()) + ", stored_entries=" +
            std::to_string(matrix_.stored_entries()) + ")";
 }
 

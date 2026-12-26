@@ -1,8 +1,15 @@
 #include "native_format.hpp"
 #include "error.hpp"
 #include "math_context.hpp"
+#include "math_result.hpp"
+#include "math_set.hpp"
 #include "numeric.hpp"
 #include "object/StringObj.hpp"
+#include "object/adt.hpp"
+#include "object/array.hpp"
+#include "object/literal.hpp"
+#include "object/table.hpp"
+#include "object/tuple.hpp"
 #include <lmcas/numbers.hpp>
 
 #include <array>
@@ -12,6 +19,7 @@
 #include <cwchar>
 #include <limits>
 #include <span>
+#include <string_view>
 #include <type_traits>
 
 namespace lmx::runtime {
@@ -220,6 +228,166 @@ T unsigned_integer(const Value& value) {
     return static_cast<T>(number);
 }
 
+void append_quoted(std::string& out, std::string_view text) {
+    constexpr char hex[] = "0123456789abcdef";
+    out += '"';
+    for (const unsigned char c : text) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (c < 0x20 || c == 0x7f) {
+                out += "\\x";
+                out += hex[c >> 4];
+                out += hex[c & 15];
+            } else out += static_cast<char>(c);
+        }
+    }
+    out += '"';
+}
+
+void append_value(std::string& out, const Value& value, bool nested);
+
+void append_sequence(std::string& out, const auto& values, char open, char close) {
+    out += open;
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i) out += ", ";
+        append_value(out, values[i], true);
+    }
+    if (open == '(' && values.size() == 1) out += ',';
+    out += close;
+}
+
+void append_object(std::string& out, const Value& value, bool nested) {
+    switch (value.obj->get_kind()) {
+    case ObjectKind::String: {
+        const auto& text = static_cast<const StringObj*>(value.obj)->value();
+        if (nested) append_quoted(out, text);
+        else out += text;
+        break;
+    }
+    case ObjectKind::Array:
+        append_sequence(out, static_cast<const ArrayObj*>(value.obj)->values(), '[', ']');
+        break;
+    case ObjectKind::Tuple:
+        append_sequence(out, *static_cast<const TupleObj*>(value.obj), '(', ')');
+        break;
+    case ObjectKind::Literal: {
+        const auto& literal = *static_cast<const LiteralObj*>(value.obj);
+        const bool set = literal.literal_kind() == LiteralObj::Kind::Set;
+        append_sequence(out, literal.elements(), set ? '{' : '(', set ? '}' : ')');
+        break;
+    }
+    case ObjectKind::Table: {
+        const auto& entries = static_cast<const TableObj*>(value.obj)->entries();
+        out += '{';
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (i) out += ", ";
+            append_quoted(out, entries[i].first);
+            out += ": ";
+            append_value(out, entries[i].second, true);
+        }
+        out += '}';
+        break;
+    }
+    case ObjectKind::Adt:
+        out += display_math_record(*static_cast<const AdtObj*>(value.obj));
+        break;
+    default: out += value.to_string();
+    }
+}
+
+void append_expression(std::string& out, const Value& value) {
+    const auto& expression = value.math_val;
+    if (const auto relation = expression.relation_op()) {
+        static constexpr std::string_view operators[] = {" == ", " != ", " < ", " <= ", " > ", " >= "};
+        append_value(out, Value(expression.child(0).value()), true);
+        out += operators[static_cast<size_t>(*relation)];
+        append_value(out, Value(expression.child(1).value()), true);
+    } else if (expression.kind() == lmcas::ExpressionKind::Approximate ||
+               expression.kind() == lmcas::ExpressionKind::RoundResult) {
+        out += "evalf(";
+        append_value(out, Value(expression.child(0).value()), true);
+        out += ", ";
+        out += std::to_string(expression.precision());
+        if (expression.kind() == lmcas::ExpressionKind::Approximate) out += ", mode=\"step\"";
+        out += ')';
+    } else out += value.to_string();
+}
+
+void append_value(std::string& out, const Value& value, const bool nested) {
+    const auto shape = value.kind == ValueKind::Math ? value.math_val.shape() : std::nullopt;
+    if (shape && shape->kind == lmcas::ShapeKind::Set)
+        out += display_math_set(value);
+    else if (value.math_info && value.math_info->source)
+        out += display_math_source(value);
+    else if (value.kind == ValueKind::Math) append_expression(out, value);
+    else if (value.kind == ValueKind::Null) out += "null";
+    else if (is_object_value_kind(value.kind) && value.obj)
+        append_object(out, value, nested);
+    else out += value.to_string();
+
+    if (value.math_info) {
+        const auto& conditions = value.math_info->conditions;
+        for (size_t i = 0; i < conditions.size(); ++i) {
+            out += i ? " and " : " where ";
+            out += display_condition(conditions[i]);
+        }
+    }
+}
+
+}
+
+std::string display_condition(const lmcas::semantics::Condition& condition) {
+    using lmcas::semantics::Property;
+    std::string out;
+    if (!condition.truth) out += "not (";
+    const auto subject = display_value(Value(condition.subject));
+    switch (condition.property) {
+    case Property::Truth: out += subject; break;
+    case Property::Nonzero: out += subject + " != 0"; break;
+    case Property::Zero: out += subject + " == 0"; break;
+    case Property::Positive: out += subject + " > 0"; break;
+    case Property::Negative: out += subject + " < 0"; break;
+    case Property::Nonnegative: out += subject + " >= 0"; break;
+    case Property::Nonpositive: out += subject + " <= 0"; break;
+    default:
+        out += lmcas::semantics::property_name(condition.property);
+        out += '(';
+        out += subject;
+        out += ')';
+    }
+    if (condition.scope) {
+        out += " for ";
+        out += display_value(Value(condition.scope->variable));
+        out += " in ";
+        out += display_value(Value(condition.scope->interval));
+    }
+    if (!condition.truth) out += ')';
+    return out;
+}
+
+std::string display_value(const Value& value) {
+    std::string result;
+    append_value(result, value, false);
+    return result;
+}
+
+std::string format_print_args(const Value* arguments_end, const uint8_t argc) {
+    const auto* sep = text_value(arguments_end[-1]);
+    const auto* end = text_value(arguments_end[-2]);
+    if (!sep || !end)
+        throw VmFault(MathError{MathErrorCode::DomainError, "print", "sep and end must be text"});
+    std::string result;
+    for (int i = 2; i < argc; ++i) {
+        if (i > 2) result += sep->value();
+        append_value(result, arguments_end[-1 - i], false);
+    }
+    result += end->value();
+    return result;
 }
 
 void native_format_args(DCCallVM* call_vm, const Value* arguments_end, uint8_t argc,

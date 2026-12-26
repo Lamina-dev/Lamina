@@ -43,15 +43,14 @@ void Compiler::configure_root(const std::filesystem::path& source_name) noexcept
     source_root = absolute_name.has_parent_path()
         ? absolute_name.parent_path() : std::filesystem::current_path();
     cache_root = source_root / module_cache_fold;
-    standard_roots = {normalized_absolute(module_path),
-                      normalized_absolute(std::filesystem::current_path() / "modules"),
-                      normalized_absolute(toolchain_module_path)};
+    if (toolchain_module_path.is_absolute())
+        standard_root = normalized_absolute(toolchain_module_path);
 }
 
 std::string Compiler::standard_module_namespace(const std::filesystem::path& source) const {
-    for (const auto& root : standard_roots) {
-        auto relative = source.lexically_relative(root);
-        if (relative.empty() || *relative.begin() != "std") continue;
+    if (standard_root.empty()) return {};
+    auto relative = source.lexically_relative(standard_root);
+    if (!relative.empty() && *relative.begin() == "std") {
         if (relative.filename() == std::string(file_default_mod) + file_suffix)
             relative = relative.parent_path();
         else
@@ -191,6 +190,12 @@ Compiler::find_module(const std::string& name) const noexcept {
     }
     logical_path /= component;
 
+    if (name == "std" || name.starts_with("std.")) {
+        if (standard_root.empty()) return std::nullopt;
+        if (auto found = find_module_source(standard_root / logical_path))
+            return std::pair{logical_path, normalized_absolute(*found)};
+        return std::nullopt;
+    }
     const std::filesystem::path search_roots[] = {
         source_root,
         module_path,
@@ -282,7 +287,6 @@ std::optional<hir::ResolvedModule> Compiler::resolve_module(
         output_path.string(), load_path.string(), binding_name,
         std::move(compilation.exports),
         std::move(compilation.module->function_slots),
-        std::move(compilation.module->adt_exports),
         std::move(compilation.module->unit_exports)));
     type->contract_declarations = std::move(compilation.module->contract_declarations);
     type->native_slots.clear();

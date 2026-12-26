@@ -1,7 +1,3 @@
-import std.cas.conditions
-import std.mathematics_error
-import std.cas.raw
-
 import std.cas.assumptions
 import std.cas.equation_solving
 import std.cas.algebra
@@ -13,969 +9,172 @@ import std.cas.complex_analysis
 import std.cas.ordinary_differential_equations
 import std.cas.geometry
 
-func symbol(name text) -> num {
-    match raw.symbol(name) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse(source text) -> num {
-    match raw.parse(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize_expr(value num) -> text {
-    match raw.serialize_expr(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_serialized_expr(source text) -> num {
-    match raw.parse_serialized_expr(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func pi() -> num {
-    match raw.pi() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func euler_number() -> num {
-    match raw.euler_number() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func golden_ratio() -> num {
-    match raw.golden_ratio() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func simplify(value num) -> num {
-    match raw.simplify(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func expand(value num) -> num {
-    match raw.expand(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func derivative(value num, variable num, point num, domain text) -> num {
-    match raw.derivative(value, variable, point, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func primitive(value num, variable num, point num, domain text) -> num {
-    match raw.primitive(value, variable, point, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integral(value num, variable num, lower num, upper num) -> num {
-    match raw.integral(value, variable, lower, upper) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limit_expression(value num, variable num, point num, domain text, direction text) -> num {
-    match raw.limit_expression(value, variable, point, domain, direction) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func differentiate(value num, variable text) -> num {
-    match raw.differentiate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func differentiate(value num, variable num) -> num {
-    match raw.differentiate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(value num, variable text) -> conditions.ExpressionResult {
-    match raw.integrate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(value num, variable num) -> conditions.ExpressionResult {
-    match raw.integrate(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-# Context overloads retain conditions and unevaluated results; assumptions remain unchanged.
-# The overloads without a context keep the default complex differentiation domain.
-func differentiate(context assumptions, value num, variable text) -> conditions.ExpressionResult {
-    match raw.differentiate(context, value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func differentiate(context assumptions, value num, variable num) -> conditions.ExpressionResult {
-    match raw.differentiate(context, value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(context assumptions, value num, variable text) -> conditions.ExpressionResult {
-    match raw.integrate(context, value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(context assumptions, value num, variable num) -> conditions.ExpressionResult {
-    match raw.integrate(context, value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(context assumptions, value num, variable text, lower num, upper num) -> conditions.ExpressionResult {
-    match raw.integrate(context, value, variable, lower, upper) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate(context assumptions, value num, variable num, lower num, upper num) -> conditions.ExpressionResult {
-    match raw.integrate(context, value, variable, lower, upper) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_simpson(value num, variable text, lower num, upper num, intervals int, precision int) -> (real, real) {
-    match raw.integrate_simpson(value, variable, lower, upper, intervals, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_simpson(value num, variable num, lower num, upper num, intervals int, precision int) -> (real, real) {
-    match raw.integrate_simpson(value, variable, lower, upper, intervals, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_gaussian(value num, variable text, lower num, upper num, points int, precision int) -> (real, real) {
-    match raw.integrate_gaussian(value, variable, lower, upper, points, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_gaussian(value num, variable num, lower num, upper num, points int, precision int) -> (real, real) {
-    match raw.integrate_gaussian(value, variable, lower, upper, points, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_adaptive(value num, variable text, lower num, upper num, tolerance num, max_depth int, precision int) -> (real, real) {
-    match raw.integrate_adaptive(value, variable, lower, upper, tolerance, max_depth, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func integrate_adaptive(value num, variable num, lower num, upper num, tolerance num, max_depth int, precision int) -> (real, real) {
-    match raw.integrate_adaptive(value, variable, lower, upper, tolerance, max_depth, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limit(value num, variable text, point num, direction text) -> raw.LimitResult {
-    match raw.limit(value, variable, point, direction) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limit(value num, variable num, point num, direction text) -> raw.LimitResult {
-    match raw.limit(value, variable, point, direction) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limit(context assumptions, value num, variable text, point num, direction text) -> raw.LimitResult {
-    match raw.limit(context, value, variable, point, direction) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limit(context assumptions, value num, variable num, point num, direction text) -> raw.LimitResult {
-    match raw.limit(context, value, variable, point, direction) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func series(value num, variable text, point num, order int) -> num {
-    match raw.series(value, variable, point, order) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func series(value num, variable num, point num, order int) -> num {
-    match raw.series(value, variable, point, order) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func substitute(expr num, replacement rule) -> num {
-    match raw.substitute(expr, replacement) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func substitute_named(value num, variable text, replacement num) -> num {
-    match raw.substitute_named(value, variable, replacement) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func substitute_named(value num, variable num, replacement num) -> num {
-    match raw.substitute_named(value, variable, replacement) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func substitute_many(value num, variables array<text>, replacements array<num>) -> num {
-    match raw.substitute_many(value, variables, replacements) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func finite_set(elements array<num>) -> set<num> {
-    match raw.finite_set(elements) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func interval(lower num, upper num, lower_closed bool, upper_closed bool) -> interval<num> {
-    match raw.interval(lower, upper, lower_closed, upper_closed) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func square_root(value num) -> num {
-    match raw.square_root(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sine(value num) -> num {
-    match raw.sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cosine(value num) -> num {
-    match raw.cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func tangent(value num) -> num {
-    match raw.tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_sine(value num) -> num {
-    match raw.inverse_sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_cosine(value num) -> num {
-    match raw.inverse_cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_tangent(value num) -> num {
-    match raw.inverse_tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func exponential(value num) -> num {
-    match raw.exponential(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func natural_logarithm(value num) -> num {
-    match raw.natural_logarithm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func common_logarithm(value num) -> num {
-    match raw.common_logarithm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func floor(value num) -> num {
-    match raw.floor(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func ceil(value num) -> num {
-    match raw.ceil(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func round(value num) -> num {
-    match raw.round(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func clamp(value num, lower num, upper num) -> num {
-    match raw.clamp(value, lower, upper) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func real_part(value num) -> num {
-    match raw.real_part(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func imaginary_part(value num) -> num {
-    match raw.imaginary_part(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func conjugate(value num) -> num {
-    match raw.conjugate(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func absolute_value(value num) -> num {
-    match raw.absolute_value(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func evaluate_real(context assumptions, value num) -> conditions.ExpressionResult {
-    match raw.evaluate_real(context, value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func evaluate_real(value num, precision int) -> real {
-    match raw.evaluate_real(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func evaluate_real_with(value num, variables array<text>, values array<num>, precision int) -> real {
-    match raw.evaluate_real_with(value, variables, values, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func evaluate_complex(value num, precision int) -> complex {
-    match raw.evaluate_complex(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func evaluate_complex_with(value num, variables array<text>, values array<num>, precision int) -> complex {
-    match raw.evaluate_complex_with(value, variables, values, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func same_structure(a num, b num) -> bool {
-    match raw.same_structure(a, b) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs num, rhs num) -> Equivalence {
-    match raw.equivalent(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs num, rhs num, profile text, steps int, depth int, growth int) -> Equivalence {
-    match raw.equivalent(lhs, rhs, profile, steps, depth, growth) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_contains(set array<num>, element num) -> bool {
-    match raw.set_contains(set, element) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_subset(lhs array<num>, rhs array<num>) -> bool {
-    match raw.set_subset(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_union(lhs array<num>, rhs array<num>) -> array<num> {
-    match raw.set_union(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_intersection(lhs array<num>, rhs array<num>) -> array<num> {
-    match raw.set_intersection(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_difference(lhs array<num>, rhs array<num>) -> array<num> {
-    match raw.set_difference(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_symmetric_difference(lhs array<num>, rhs array<num>) -> array<num> {
-    match raw.set_symmetric_difference(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func domain_contains(domain text, element num) -> bool {
-    match raw.domain_contains(domain, element) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func domain_subset(lhs text, rhs text) -> bool {
-    match raw.domain_subset(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_subset_domain(set array<num>, domain text) -> bool {
-    match raw.set_subset_domain(set, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func match_expr(expr num, pattern num, variables set<num>) -> table<text, num>? {
-    match raw.match_expr(expr, pattern, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func table_size(value table) -> int {
-    match raw.table_size(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func table_has(value table, key text) -> bool {
-    match raw.table_has(value, key) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func table_expr(value table, key text) -> num {
-    match raw.table_expr(value, key) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func table_vector(value table, key text) -> vector<num> {
-    match raw.table_vector(value, key) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func table_matrix(value table, key text) -> matrix<num> {
-    match raw.table_matrix(value, key) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve(equation num, variable text) -> set<num> {
-    match raw.solve(equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve(equation num, variable num) -> set<num> {
-    match raw.solve(equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func roots(value num, variable text) -> set<num> {
-    match raw.roots(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func roots(value num, variable num) -> set<num> {
-    match raw.roots(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_set(equation num, variable text) -> raw.SolutionSet {
-    match raw.solve_set(equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_set(equation num, variable num) -> raw.SolutionSet {
-    match raw.solve_set(equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_set(context assumptions, equation num, variable text) -> raw.SolutionSet {
-    match raw.solve_set(context, equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solve_set(context assumptions, equation num, variable num) -> raw.SolutionSet {
-    match raw.solve_set(context, equation, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func roots_set(value num, variable text) -> raw.SolutionSet {
-    match raw.roots_set(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func roots_set(value num, variable num) -> raw.SolutionSet {
-    match raw.roots_set(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func to_text(value num) -> text {
-    match raw.to_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func set_to_array(values set<num>) -> array<num> {
-    match raw.set_to_array(values) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
 static "liblamina"
 
-func symbolic_function(name text, arity int) -> func = "lmx_kernel_cas_symbolic_function"
+func symbol(name text) -> num = "@cas.cas_symbol" # Inherit
+func parse(source text) -> num = "@cas.cas_parse" # Inherit
+func serialize_expr(value num) -> text = "@cas.cas_serialize_expr" # Inherit
+func serialize_expr(value set<num>) -> text = "@cas.cas_serialize_expr_2" # Inherit cas_cas_serialize_expr
+func serialize_expr(value interval<num>) -> text = "@cas.cas_serialize_expr_3" # Inherit cas_cas_serialize_expr
+func serialize_expr(value vector<num>) -> text = "@cas.cas_serialize_expr_4" # Inherit cas_cas_serialize_expr
+func serialize_expr(value matrix<num>) -> text = "@cas.cas_serialize_expr_5" # Inherit cas_cas_serialize_expr
+func serialize_expr(value set<vector<num>>) -> text = "@cas.cas_serialize_expr_6" # Inherit cas_cas_serialize_expr
+func parse_serialized_expr(source text) -> num = "@cas.cas_parse_serialized_expr" # Inherit
+func simplify(value num) -> num = "@cas.simplify" # Inherit
+func expand(value num) -> num = "@cas.computer_algebra_expand" # Inherit
 
-func symbolic_arity(value func) -> int {
-    match raw.symbolic_arity(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func derivative(value num, variable num, point num, domain text) -> num = "@cas.cas_derivative" # Inherit
+func primitive(value num, variable num, point num, domain text) -> num = "@cas.cas_primitive" # Inherit
+func integral(value num, variable num, lower num, upper num) -> num = "@cas.cas_integral" # Substitute
+func principal_value(value num) -> num = "@cas.principal_value" # Inherit
+func elementary_integral(value num, variable num) -> (text, array<num>) = "@cas.elementary_integral" # Inherit
+func integral_convergence(value num, parameter num) -> set<num> = "@cas.integral_convergence" # Consume
+func limit_expression(value num, variable num, point num, domain text, direction text) -> num = "@cas.cas_limit_expression" # Substitute
 
-func simplify_formal(value num) -> num {
-    match raw.simplify_formal(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+# A real coordinate premise selects the real derivative; otherwise diff uses the complex domain.
+func diff(value num, variable text) -> num = "@cas.computer_algebra_differentiate_by_name" # Inherit
+func diff(value num, variable num) -> num = "@cas.computer_algebra_differentiate_by_symbol" # Inherit
+func diff(context assumptions, value num, variable text) -> num = "@cas.computer_algebra_differentiate_with_assumptions_by_name" # Inherit
+func diff(context assumptions, value num, variable num) -> num = "@cas.computer_algebra_differentiate_with_assumptions_by_symbol" # Inherit
+func integrate(value num, variable text) -> num = "@cas.computer_algebra_integrate_by_name" # Inherit
+func integrate(value num, variable num) -> num = "@cas.computer_algebra_integrate_by_symbol" # Inherit
+func integrate(context assumptions, value num, variable text) -> num = "@cas.computer_algebra_integrate_with_assumptions_by_name" # Inherit
+func integrate(context assumptions, value num, variable num) -> num = "@cas.computer_algebra_integrate_with_assumptions_by_symbol" # Inherit
+func integrate(value num, variable text, lower num, upper num) -> num = "@cas.cas_definite_integral_by_name" # Substitute
+func integrate(value num, variable num, lower num, upper num) -> num = "@cas.cas_definite_integral_by_symbol" # Substitute
+func integrate(context assumptions, value num, variable text, lower num, upper num) -> num = "@cas.computer_algebra_definite_integral_by_name" # BindSecond
+func integrate(context assumptions, value num, variable num, lower num, upper num) -> num = "@cas.computer_algebra_definite_integral_by_symbol" # BindSecond
 
-func free_variables(value num) -> array<num> {
-    match raw.free_variables(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func integrate_simpson(value num, variable text, lower num, upper num, intervals int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_simpson_by_name" # Substitute
+func integrate_simpson(value num, variable num, lower num, upper num, intervals int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_simpson_by_symbol" # Substitute
+func integrate_gaussian(value num, variable text, lower num, upper num, points int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_gaussian_by_name" # Substitute
+func integrate_gaussian(value num, variable num, lower num, upper num, points int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_gaussian_by_symbol" # Substitute
+func integrate_adaptive(value num, variable text, lower num, upper num, tolerance num, max_depth int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_adaptive_by_name" # Substitute
+func integrate_adaptive(value num, variable text, lower num, upper num, tolerance num, max_depth int, precision int, breakpoints array<num>) -> (real, real) = "@cas.computer_algebra_integrate_adaptive_by_name_points" # Substitute
+func integrate_adaptive(value num, variable num, lower num, upper num, tolerance num, max_depth int, precision int) -> (real, real) = "@cas.computer_algebra_integrate_adaptive_by_symbol" # Substitute
+func integrate_adaptive(value num, variable num, lower num, upper num, tolerance num, max_depth int, precision int, breakpoints array<num>) -> (real, real) = "@cas.computer_algebra_integrate_adaptive_by_symbol_points" # Substitute
 
-func equivalence_proof(lhs num, rhs num) -> raw.Proof {
-    match raw.equivalence_proof(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func limit(value num, variable text, point num, direction text) -> num = "@cas.computer_algebra_limit_by_name" # Substitute
+func limit(value num, variable num, point num, direction text) -> num = "@cas.computer_algebra_limit_by_symbol" # Substitute
+func limit(context assumptions, value num, variable text, point num, direction text) -> num = "@cas.computer_algebra_limit_with_assumptions_by_name" # BindSecond
+func limit(context assumptions, value num, variable num, point num, direction text) -> num = "@cas.computer_algebra_limit_with_assumptions_by_symbol" # BindSecond
+func series(value num, variable text, point num, order int) -> num = "@cas.computer_algebra_series_by_name" # Inherit
+func series(value num, variable num, point num, order int) -> num = "@cas.computer_algebra_series_symbol" # Inherit
 
-# Retains proof conditions and the supplied assumptions.
-func equivalence_proof(context assumptions, lhs num, rhs num) -> raw.Proof {
-    match raw.equivalence_proof(context, lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func subs(expr num, replacement rule) -> num = "@cas.subs_rule" # Consume
+func subs(value num, variable text, replacement num) -> num = "@cas.subs_name" # Consume
+func subs(value num, variable num, replacement num) -> num = "@cas.subs_symbol" # Consume
+func subs(value num, variables array<text>, replacements array<num>) -> num = "@cas.subs_many" # Consume
+func subs(expr num, replacements set<rule>) -> num = "@cas.subs_rules" # Consume
+func subs(expr set<num>, replacement rule) -> set<num> = "@cas.subs_rule_2" # Consume cas_subs_rule
+func subs(value set<num>, variable text, replacement num) -> set<num> = "@cas.subs_name_2" # Consume cas_subs_name
+func subs(value set<num>, variable num, replacement num) -> set<num> = "@cas.subs_symbol_2" # Consume cas_subs_symbol
+func subs(value set<num>, variables array<text>, replacements array<num>) -> set<num> = "@cas.subs_many_2" # Consume cas_subs_many
+func subs(expr set<num>, replacements set<rule>) -> set<num> = "@cas.subs_rules_2" # Consume cas_subs_rules
+func subs(expr set<vector<num>>, replacement rule) -> set<vector<num>> = "@cas.subs_rule_3" # Consume cas_subs_rule
+func subs(value set<vector<num>>, variable text, replacement num) -> set<vector<num>> = "@cas.subs_name_3" # Consume cas_subs_name
+func subs(value set<vector<num>>, variable num, replacement num) -> set<vector<num>> = "@cas.subs_symbol_3" # Consume cas_subs_symbol
+func subs(value set<vector<num>>, variables array<text>, replacements array<num>) -> set<vector<num>> = "@cas.subs_many_3" # Consume cas_subs_many
+func subs(expr set<vector<num>>, replacements set<rule>) -> set<vector<num>> = "@cas.subs_rules_3" # Consume cas_subs_rules
+func subs(expr vector<num>, replacement rule) -> vector<num> = "@cas.subs_rule_4" # Consume cas_subs_rule
+func subs(expr vector<num>, replacements set<rule>) -> vector<num> = "@cas.subs_rules_4" # Consume cas_subs_rules
 
-func substitute(expr num, replacements set<rule>) -> num {
-    match raw.substitute(expr, replacements) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func finite_set(elements array<num>) -> set<num> = "@cas.computer_algebra_finite_set" # Elementwise
+func interval(lower num, upper num, lower_closed bool, upper_closed bool) -> interval<num> = "@cas.computer_algebra_interval" # Inherit
 
-func rewrite(expr num, replacement rule, variables set<num>) -> num {
-    match raw.rewrite(expr, replacement, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func eval_real(context assumptions, value num) -> num = "@cas.computer_algebra_evaluate_real_with_assumptions" # Inherit
+func eval_real(value num, precision int) -> real = "@cas.computer_algebra_evaluate_real" # Inherit
+func eval_real(value num, variables array<text>, values array<num>, precision int) -> real = "@cas.computer_algebra_evaluate_real_with" # Consume
+func eval_complex(value num, precision int) -> complex = "@cas.computer_algebra_evaluate_complex" # Inherit
+func eval_complex(value num, variables array<text>, values array<num>, precision int) -> complex = "@cas.computer_algebra_evaluate_complex_with" # Consume
 
-func same_structure(a vector<num>, b vector<num>) -> bool {
-    match raw.same_structure(a, b) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func same_structure(a num, b num) -> bool = "@cas.computer_algebra_structurally_equal" # Inherit
+func same_structure(a vector<num>, b vector<num>) -> bool = "@cas.computer_algebra_structurally_equal_2" # Inherit cas_computer_algebra_structurally_equal
+func same_structure(a matrix<num>, b matrix<num>) -> bool = "@cas.computer_algebra_structurally_equal_3" # Inherit cas_computer_algebra_structurally_equal
+func same_structure(a set<num>, b set<num>) -> bool = "@cas.computer_algebra_structurally_equal_4" # Inherit cas_computer_algebra_structurally_equal
+func same_structure(a interval<num>, b interval<num>) -> bool = "@cas.computer_algebra_structurally_equal_5" # Inherit cas_computer_algebra_structurally_equal
+func same_structure(a set<vector<num>>, b set<vector<num>>) -> bool = "@cas.computer_algebra_structurally_equal_6" # Inherit cas_computer_algebra_structurally_equal
+func equivalent(lhs num, rhs num) -> Equivalence = "@cas.computer_algebra_equivalent" # Consume
+func equivalent(lhs num, rhs num, profile text, steps int, depth int, growth int) -> Equivalence = "@cas.computer_algebra_equivalent_with_options" # Consume
+func equivalent(lhs set<num>, rhs set<num>) -> Equivalence = "@cas.computer_algebra_equivalent_2" # Consume cas_computer_algebra_equivalent
+func equivalent(lhs set<vector<num>>, rhs set<vector<num>>) -> Equivalence = "@cas.computer_algebra_equivalent_6" # Consume cas_computer_algebra_equivalent
+func equivalent(lhs set<num>, rhs set<num>, profile text, steps int, depth int, growth int) -> Equivalence = "@cas.computer_algebra_equivalent_with_options_2" # Consume cas_computer_algebra_equivalent_with_options
+func equivalent(lhs interval<num>, rhs interval<num>) -> Equivalence = "@cas.computer_algebra_equivalent_3" # Consume cas_computer_algebra_equivalent
+func equivalent(lhs interval<num>, rhs interval<num>, profile text, steps int, depth int, growth int) -> Equivalence = "@cas.computer_algebra_equivalent_with_options_3" # Consume cas_computer_algebra_equivalent_with_options
+func equivalent(lhs vector<num>, rhs vector<num>) -> Equivalence = "@cas.computer_algebra_equivalent_4" # Consume cas_computer_algebra_equivalent
+func equivalent(lhs vector<num>, rhs vector<num>, profile text, steps int, depth int, growth int) -> Equivalence = "@cas.computer_algebra_equivalent_with_options_4" # Consume cas_computer_algebra_equivalent_with_options
+func equivalent(lhs matrix<num>, rhs matrix<num>) -> Equivalence = "@cas.computer_algebra_equivalent_5" # Consume cas_computer_algebra_equivalent
+func equivalent(lhs matrix<num>, rhs matrix<num>, profile text, steps int, depth int, growth int) -> Equivalence = "@cas.computer_algebra_equivalent_with_options_5" # Consume cas_computer_algebra_equivalent_with_options
+func set_contains(set array<num>, element num) -> bool = "@cas.cas_set_contains" # Elementwise
+func set_subset(lhs array<num>, rhs array<num>) -> bool = "@cas.cas_set_subset" # Elementwise
+func set_union(lhs array<num>, rhs array<num>) -> array<num> = "@cas.cas_set_union" # Elementwise
+func set_intersection(lhs array<num>, rhs array<num>) -> array<num> = "@cas.cas_set_intersection" # Elementwise
+func set_difference(lhs array<num>, rhs array<num>) -> array<num> = "@cas.cas_set_difference" # Elementwise
+func set_symmetric_difference(lhs array<num>, rhs array<num>) -> array<num> = "@cas.cas_set_symmetric_difference" # Elementwise
+func domain_contains(domain text, element num) -> bool = "@cas.cas_domain_contains" # Inherit
+func domain_subset(lhs text, rhs text) -> bool = "@cas.cas_domain_subset" # Inherit
+func set_subset_domain(set array<num>, domain text) -> bool = "@cas.cas_set_subset_domain" # Elementwise
 
-func same_structure(a matrix<num>, b matrix<num>) -> bool {
-    match raw.same_structure(a, b) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func match_expr(expr num, pattern num, variables set<num>) -> table<text, num>? = "@cas.computer_algebra_match" # Inherit
+func table_size(value table) -> int = "@cas.computer_algebra_table_size" # Inherit
+func table_has(value table, key text) -> bool = "@cas.computer_algebra_table_has" # Inherit
+func table_expr(value table, key text) -> num = "@cas.computer_algebra_table_expr" # Inherit
+func table_vector(value table, key text) -> vector<num> = "@cas.computer_algebra_table_vector" # Inherit
+func table_matrix(value table, key text) -> matrix<num> = "@cas.computer_algebra_table_matrix" # Inherit
 
-func same_structure(a set<num>, b set<num>) -> bool {
-    match raw.same_structure(a, b) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func integer_line(constraints array<num>, variables array<num>, parameter num) -> vector<num> = "@cas.integer_line" # Consume
+func integer_line(constraints array<num>, variables array<num>, parameters array<num>) -> vector<num> = "@cas.integer_line_2" # Consume cas_integer_line
+func solve(equation num, variable text) -> set<num> = "@cas.solve_name" # Consume
+func solve(equation num, variable num) -> set<num> = "@cas.solve_symbol" # Consume
+func solve(context assumptions, equation num, variable text) -> set<num> = "@cas.solve_assuming_name" # Consume
+func solve(context assumptions, equation num, variable num) -> set<num> = "@cas.solve_assuming_symbol" # Consume
+func solve(equations array<num>, variables array<text>, domain text) -> set<vector<num>> = "@cas.solve_system_names" # Consume
+func solve(equations array<num>, variables array<num>, domain text) -> set<vector<num>> = "@cas.solve_system_symbols" # Consume
+func roots(value num, variable text) -> set<num> = "@cas.cas_roots_set_by_name" # Consume
+func roots(value num, variable num) -> set<num> = "@cas.cas_roots_set_by_symbol" # Consume
+func roots(context assumptions, value num, variable text) -> set<num> = "@cas.cas_roots_set_with_assumptions_by_name" # Consume
+func roots(context assumptions, value num, variable num) -> set<num> = "@cas.cas_roots_set_with_assumptions_by_symbol" # Consume
+func to_text(value num) -> text = "@cas.computer_algebra_to_text" # Inherit
+func to_text(value set<num>) -> text = "@cas.computer_algebra_to_text_2" # Inherit cas_computer_algebra_to_text
+func to_text(value interval<num>) -> text = "@cas.computer_algebra_to_text_3" # Inherit cas_computer_algebra_to_text
+func to_text(value vector<num>) -> text = "@cas.computer_algebra_to_text_4" # Inherit cas_computer_algebra_to_text
+func to_text(value matrix<num>) -> text = "@cas.computer_algebra_to_text_5" # Inherit cas_computer_algebra_to_text
+func set_to_array(values set<num>) -> array<num> = "@cas.cas_set_to_array" # Elementwise
+func set_to_array(values set<vector<num>>) -> array<vector<num>> = "@cas.cas_set_to_array_2" # Elementwise cas_cas_set_to_array
+func to_text(value set<vector<num>>) -> text = "@cas.computer_algebra_to_text_6" # Inherit cas_computer_algebra_to_text
 
-func same_structure(a interval<num>, b interval<num>) -> bool {
-    match raw.same_structure(a, b) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func symbolic_function(name text, arity int) -> func = "@cas.cas_symbolic_function_result" # Inherit
+func symbolic_arity(value func) -> int = "@cas.cas_symbolic_arity" # Inherit
+func free_variables(value num) -> array<num> = "@cas.cas_free_variables" # Consume
+func free_variables(value set<num>) -> array<num> = "@cas.cas_free_variables_2" # Consume cas_cas_free_variables
+func free_variables(value interval<num>) -> array<num> = "@cas.cas_free_variables_3" # Consume cas_cas_free_variables
+func free_variables(value vector<num>) -> array<num> = "@cas.cas_free_variables_4" # Consume cas_cas_free_variables
+func free_variables(value matrix<num>) -> array<num> = "@cas.cas_free_variables_5" # Consume cas_cas_free_variables
+func free_variables(value set<vector<num>>) -> array<num> = "@cas.cas_free_variables_6" # Consume cas_cas_free_variables
+func equivalence_proof(lhs num, rhs num) -> Equivalence = "@cas.cas_equivalence_proof" # Inherit
+func equivalence_proof(context assumptions, lhs num, rhs num) -> Equivalence = "@cas.cas_equivalence_proof_with_assumptions" # Inherit
+func equivalence_proof(lhs set<num>, rhs set<num>) -> Equivalence = "@cas.cas_equivalence_proof_2" # Inherit cas_cas_equivalence_proof
+func equivalence_proof(lhs interval<num>, rhs interval<num>) -> Equivalence = "@cas.cas_equivalence_proof_3" # Inherit cas_cas_equivalence_proof
+func equivalence_proof(lhs vector<num>, rhs vector<num>) -> Equivalence = "@cas.cas_equivalence_proof_4" # Inherit cas_cas_equivalence_proof
+func equivalence_proof(lhs matrix<num>, rhs matrix<num>) -> Equivalence = "@cas.cas_equivalence_proof_5" # Inherit cas_cas_equivalence_proof
+func rewrite(expr num, replacement rule, variables set<num>) -> num = "@cas.cas_rewrite" # Inherit
+func parse_set(source text) -> set<num> = "@cas.cas_parse_set" # Inherit
+func parse_serialized_set(source text) -> set<num> = "@cas.cas_parse_serialized_set" # Inherit
+func parse_serialized_vector_set(source text) -> set<vector<num>> = "@cas.cas_parse_serialized_vector_set" # Inherit cas_cas_parse_serialized_set
+func parse_interval(source text) -> interval<num> = "@cas.cas_parse_interval" # Inherit
+func parse_serialized_interval(source text) -> interval<num> = "@cas.cas_parse_serialized_interval" # Inherit
+func parse_vector(source text) -> vector<num> = "@cas.cas_parse_vector" # Inherit
+func parse_serialized_vector(source text) -> vector<num> = "@cas.cas_parse_serialized_vector" # Inherit
+func parse_matrix(source text) -> matrix<num> = "@cas.cas_parse_matrix" # Inherit
+func parse_serialized_matrix(source text) -> matrix<num> = "@cas.cas_parse_serialized_matrix" # Inherit
+func multiplicity(s set<num>, root num) -> int = "@cas.cas_multiplicity" # Inherit
+func set_predicate(s set<num>) -> (num, set<num>, num) = "@cas.cas_set_predicate" # Elementwise
+func families(s set<num>) -> array<(num, array<num>, array<condition>)> = "@cas.cas_families" # Inherit
+func multiplicity(s set<vector<num>>, root vector<num>) -> int = "@cas.cas_multiplicity_2" # Inherit cas_cas_multiplicity
+func set_predicate(s set<vector<num>>) -> (array<num>, set<num>, num, array<num>) = "@cas.cas_set_predicate_2" # Elementwise cas_cas_set_predicate
+func families(s set<vector<num>>) -> array<(vector<num>, array<num>, array<condition>)> = "@cas.cas_families_2" # Inherit cas_cas_families
+func branches(s set<num>) -> array<set<num>> = "@cas.cas_branches" # Inherit
 
-
-func parse_set(source text) -> set<num> {
-    match raw.parse_set(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_serialized_set(source text) -> set<num> {
-    match raw.parse_serialized_set(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func to_text(value set<num>) -> text {
-    match raw.to_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize_expr(value set<num>) -> text {
-    match raw.serialize_expr(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func free_variables(value set<num>) -> array<num> {
-    match raw.free_variables(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs set<num>, rhs set<num>) -> Equivalence {
-    match raw.equivalent(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs set<num>, rhs set<num>, profile text, steps int, depth int, growth int) -> Equivalence {
-    match raw.equivalent(lhs, rhs, profile, steps, depth, growth) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalence_proof(lhs set<num>, rhs set<num>) -> raw.Proof {
-    match raw.equivalence_proof(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_interval(source text) -> interval<num> {
-    match raw.parse_interval(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_serialized_interval(source text) -> interval<num> {
-    match raw.parse_serialized_interval(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func to_text(value interval<num>) -> text {
-    match raw.to_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize_expr(value interval<num>) -> text {
-    match raw.serialize_expr(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func free_variables(value interval<num>) -> array<num> {
-    match raw.free_variables(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs interval<num>, rhs interval<num>) -> Equivalence {
-    match raw.equivalent(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs interval<num>, rhs interval<num>, profile text, steps int, depth int, growth int) -> Equivalence {
-    match raw.equivalent(lhs, rhs, profile, steps, depth, growth) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalence_proof(lhs interval<num>, rhs interval<num>) -> raw.Proof {
-    match raw.equivalence_proof(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_vector(source text) -> vector<num> {
-    match raw.parse_vector(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_serialized_vector(source text) -> vector<num> {
-    match raw.parse_serialized_vector(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func to_text(value vector<num>) -> text {
-    match raw.to_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize_expr(value vector<num>) -> text {
-    match raw.serialize_expr(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func free_variables(value vector<num>) -> array<num> {
-    match raw.free_variables(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs vector<num>, rhs vector<num>) -> Equivalence {
-    match raw.equivalent(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs vector<num>, rhs vector<num>, profile text, steps int, depth int, growth int) -> Equivalence {
-    match raw.equivalent(lhs, rhs, profile, steps, depth, growth) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalence_proof(lhs vector<num>, rhs vector<num>) -> raw.Proof {
-    match raw.equivalence_proof(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_matrix(source text) -> matrix<num> {
-    match raw.parse_matrix(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse_serialized_matrix(source text) -> matrix<num> {
-    match raw.parse_serialized_matrix(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func to_text(value matrix<num>) -> text {
-    match raw.to_text(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize_expr(value matrix<num>) -> text {
-    match raw.serialize_expr(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func free_variables(value matrix<num>) -> array<num> {
-    match raw.free_variables(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs matrix<num>, rhs matrix<num>) -> Equivalence {
-    match raw.equivalent(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalent(lhs matrix<num>, rhs matrix<num>, profile text, steps int, depth int, growth int) -> Equivalence {
-    match raw.equivalent(lhs, rhs, profile, steps, depth, growth) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func equivalence_proof(lhs matrix<num>, rhs matrix<num>) -> raw.Proof {
-    match raw.equivalence_proof(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func conditions_of(value T) -> array<condition> = "@cas.cas_conditions_of" # Consume
+func predicates(conditions array<condition>) -> array<num> = "@cas.predicates" # Consume
+func is_unevaluated(value T) -> bool = "@cas.cas_is_unevaluated" # Inherit

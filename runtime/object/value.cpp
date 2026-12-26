@@ -13,8 +13,10 @@
 #include "../numeric.hpp"
 #include "code_module.hpp"
 #include "../math_context.hpp"
+#include "../math_set.hpp"
 #include <lmcas/text.hpp>
 
+#include <algorithm>
 #include <functional>
 #include <array>
 #include <type_traits>
@@ -22,13 +24,14 @@
 using namespace lmx::runtime;
 
 Value::Value(const Value& other) noexcept
-    : kind(other.kind), declared_type(other.declared_type) {
+    : kind(other.kind), declared_type(other.declared_type), math_info(other.math_info) {
     if (is_object_value_kind(kind)) {
         obj = other.obj ? other.obj->get() : nullptr;
     } else {
         switch (kind) {
         case ValueKind::Null: c_ptr = nullptr; break;
         case ValueKind::Math: new (&math_val) lmcas::Expression(other.math_val); break;
+        case ValueKind::Basis: new (&basis_val) lmcas::algebra::GroebnerBasis(other.basis_val); break;
         case ValueKind::Bool: bool_val = other.bool_val; break;
         case ValueKind::Equivalence: equivalence_val = other.equivalence_val; break;
         case ValueKind::LoopCounter: remaining_iterations = other.remaining_iterations; break;
@@ -38,7 +41,8 @@ Value::Value(const Value& other) noexcept
 }
 
 Value::Value(Value&& other) noexcept
-    : kind(other.kind), declared_type(std::move(other.declared_type)) {
+    : kind(other.kind), declared_type(std::move(other.declared_type)),
+      math_info(std::move(other.math_info)) {
     if (is_object_value_kind(kind)) {
         obj = other.obj;
     } else {
@@ -47,6 +51,10 @@ Value::Value(Value&& other) noexcept
         case ValueKind::Math:
             new (&math_val) lmcas::Expression(std::move(other.math_val));
             other.math_val.~Expression();
+            break;
+        case ValueKind::Basis:
+            new (&basis_val) lmcas::algebra::GroebnerBasis(std::move(other.basis_val));
+            other.basis_val.~GroebnerBasis();
             break;
         case ValueKind::Bool: bool_val = other.bool_val; break;
         case ValueKind::Equivalence: equivalence_val = other.equivalence_val; break;
@@ -71,15 +79,18 @@ LMX_INLINE Value& Value::replace_from(Other&& other) noexcept {
     constexpr bool moving = std::is_rvalue_reference_v<Other&&>;
     const auto incoming_kind = other.kind;
     auto incoming_type = std::forward_like<Other>(other.declared_type);
+    auto incoming_info = std::forward_like<Other>(other.math_info);
     const auto replace = [&] {
         if constexpr (moving) {
             if (incoming_kind == ValueKind::Math) other.math_val.~Expression();
+            else if (incoming_kind == ValueKind::Basis) other.basis_val.~GroebnerBasis();
             other.kind = ValueKind::Null;
             other.c_ptr = nullptr;
         }
         this->~Value();
         new (this) Value();
         declared_type = std::move(incoming_type);
+        math_info = std::move(incoming_info);
         kind = incoming_kind;
     };
     // Capture the active payload before releasing an object that may own other.
@@ -95,6 +106,12 @@ LMX_INLINE Value& Value::replace_from(Other&& other) noexcept {
             auto incoming = std::forward_like<Other>(other.math_val);
             replace();
             new (&math_val) lmcas::Expression(std::move(incoming));
+            break;
+        }
+        case ValueKind::Basis: {
+            auto incoming = std::forward_like<Other>(other.basis_val);
+            replace();
+            new (&basis_val) lmcas::algebra::GroebnerBasis(std::move(incoming));
             break;
         }
         case ValueKind::Bool: {
@@ -128,9 +145,22 @@ LMX_INLINE Value& Value::replace_from(Other&& other) noexcept {
 
 Value::~Value() noexcept {
     if (kind == ValueKind::Math) math_val.~Expression();
+    else if (kind == ValueKind::Basis) basis_val.~GroebnerBasis();
     else if (is_object_value_kind(kind) && obj) obj->release();
 }
 
+
+Value::Value(lmcas::algebra::GroebnerBasis value) {
+    if (!value) throw VmFault(MathError{MathErrorCode::InvalidArgument, "basis", "empty basis handle"});
+    new (&basis_val) lmcas::algebra::GroebnerBasis(std::move(value));
+    kind = ValueKind::Basis;
+}
+
+const lmcas::algebra::GroebnerBasis& Value::as_basis() const {
+    if (kind != ValueKind::Basis)
+        throw VmFault(MathError{MathErrorCode::DomainError, "basis", "expected a Groebner basis"});
+    return basis_val;
+}
 
 Value::Value(const LmInt value) {
     MathScope scope;
@@ -203,6 +233,7 @@ void lmx::runtime::store_array_path(
                 : static_cast<Object*>(static_cast<ArrayObj*>(value.obj)->clone());
             Value copy(cloned, value.kind);
             copy.declared_type = value.declared_type;
+            copy.math_info = value.math_info;
             self(self, copy, depth);
             value = std::move(copy);
             return;
@@ -220,8 +251,7 @@ void lmx::runtime::store_array_path(
 }
 
 bool Value::operator==(const Value &other) const {
-    if (kind == other.kind && is_object_value_kind(kind) && obj == other.obj) return true;
-    if (kind != other.kind) return false;
+    if (kind != other.kind || !same_conditions(*this, other)) return false;
     switch (kind) {
     case ValueKind::Function:
     case ValueKind::NativeFunction: return c_ptr == other.c_ptr;
@@ -299,7 +329,14 @@ bool Value::operator==(const Value &other) const {
                 *reinterpret_cast<const AssumptionsObj*>(other.obj));
         }
         return false;
-    case ValueKind::Math: return lmcas::same_structure(math_val, other.math_val);
+    case ValueKind::Math:
+        return lmcas::same_structure(math_val, other.math_val) && same_solution_structure(*this, other);
+    case ValueKind::Basis: {
+        const auto same = [](const auto& a, const auto& b) { return lmcas::same_structure(a, b); };
+        return basis_val.order() == other.basis_val.order() &&
+            std::ranges::equal(basis_val.variables(), other.basis_val.variables(), same) &&
+            std::ranges::equal(basis_val.polynomials(), other.basis_val.polynomials(), same);
+    }
     case ValueKind::Bool: return bool_val == other.bool_val;
     case ValueKind::Equivalence: return equivalence_val == other.equivalence_val;
     case ValueKind::C_VaList:
@@ -316,7 +353,23 @@ std::size_t Value::hash() const {
     case ValueKind::Null: return 0;
     case ValueKind::LoopCounter: return std::hash<LmInt>{}(remaining_iterations);
     case ValueKind::C_Ptr: return std::hash<void*>{}(c_ptr);
-    case ValueKind::Math: return lmcas::structural_hash(math_val);
+    case ValueKind::Math:
+    case ValueKind::Basis: {
+        auto seed = kind == ValueKind::Math ? lmcas::structural_hash(math_val) :
+            static_cast<uint64_t>(basis_val.order());
+        const auto combine = [&](uint64_t hash) {
+            seed ^= hash + 0x9e3779b9U + (seed << 6U) + (seed >> 2U);
+        };
+        if (kind == ValueKind::Basis) {
+            combine(basis_val.variables().size());
+            for (const auto& variable : basis_val.variables()) combine(lmcas::structural_hash(variable));
+            for (const auto& polynomial : basis_val.polynomials()) combine(lmcas::structural_hash(polynomial));
+        }
+        if (math_info)
+            for (const auto& condition : math_info->conditions)
+                combine(lmcas::semantics::structural_hash(condition));
+        return seed;
+    }
     case ValueKind::Bool: return std::hash<bool>{}(bool_val);
     case ValueKind::Equivalence: return std::hash<unsigned>{}(static_cast<unsigned>(equivalence_val));
     case ValueKind::Obj:
@@ -371,6 +424,178 @@ std::size_t Value::hash() const {
 
 namespace lmx::runtime {
 
+lmcas::semantics::Property condition_property(std::string_view name, const char* operation) {
+    const auto parsed = lmcas::semantics::property_from_name(name);
+    if (!parsed)
+        throw VmFault({MathErrorCode::InvalidArgument, operation, "unknown assumption property"});
+    return *parsed;
+}
+
+const char* condition_constructor(const lmcas::semantics::Condition& condition, const char* operation) {
+    const auto shape = condition.subject.shape();
+    if (!shape)
+        throw VmFault({MathErrorCode::Inconclusive, operation, "condition subject shape is unresolved"});
+    if (condition.scope) {
+        if (shape->kind != lmcas::ShapeKind::Scalar ||
+            condition.scope->variable.kind() != lmcas::ExpressionKind::Symbol ||
+            condition.scope->interval.kind() != lmcas::ExpressionKind::Interval)
+            throw VmFault({MathErrorCode::InvalidArgument, operation, "invalid functional condition scope"});
+        return "ScopedCondition";
+    }
+    switch (shape->kind) {
+    case lmcas::ShapeKind::Scalar:
+    case lmcas::ShapeKind::Proposition: return "Condition";
+    case lmcas::ShapeKind::Vector: return "VectorCondition";
+    case lmcas::ShapeKind::Matrix: return "MatrixCondition";
+    case lmcas::ShapeKind::Set: return condition.subject.kind() == lmcas::ExpressionKind::Interval
+        ? "IntervalCondition" : "SetCondition";
+    case lmcas::ShapeKind::Tensor: return "TensorCondition";
+    }
+    throw VmFault({MathErrorCode::InvalidArgument, operation, "invalid condition subject"});
+}
+
+lmcas::semantics::Condition as_condition(const Value& value, const char* operation) {
+    if (value.kind != ValueKind::Obj || !value.obj || value.obj->get_kind() != ObjectKind::Adt)
+        throw VmFault({MathErrorCode::InvalidArgument, operation, "expected mathematical condition"});
+    const auto* object = static_cast<const AdtObj*>(value.obj);
+    const auto& fields = object->fields();
+    const bool scoped = object->constructor() == "ScopedCondition";
+    if (object->type_name() != "std.cas.conditions::Condition" ||
+        fields.size() != (scoped ? 5 : 3) ||
+        fields[1].kind != ValueKind::Obj || !fields[1].obj ||
+        fields[1].obj->get_kind() != ObjectKind::String || fields[2].kind != ValueKind::Bool)
+        throw VmFault({MathErrorCode::InvalidArgument, operation, "invalid mathematical condition fields"});
+    const auto* name = static_cast<const StringObj*>(fields[1].obj);
+    lmcas::semantics::Condition result{
+        numeric_expression(fields[0]), condition_property(name->value(), operation), condition_value(fields[2])};
+    if (scoped)
+        result.scope = lmcas::semantics::FunctionalScope{
+            numeric_expression(fields[3]), numeric_expression(fields[4])};
+    if (object->constructor() != condition_constructor(result, operation))
+        throw VmFault({MathErrorCode::InvalidArgument, operation, "condition subject shape mismatch"});
+    return result;
+}
+
+bool same_conditions(const Value& lhs, const Value& rhs) {
+    if (lhs.math_info == rhs.math_info) return true;
+    if (!lhs.math_info) return rhs.math_info->conditions.empty();
+    if (!rhs.math_info) return lhs.math_info->conditions.empty();
+    return std::ranges::equal(lhs.math_info->conditions, rhs.math_info->conditions,
+        [](const auto& a, const auto& b) { return lmcas::semantics::same_structure(a, b); });
+}
+
+void collect_conditions(const Value& input, std::vector<lmcas::semantics::Condition>& conditions) {
+    if (input.math_info) {
+        for (const auto& condition : input.math_info->conditions)
+            if (std::ranges::none_of(conditions, [&](const auto& item) {
+                    return lmcas::semantics::same_structure(item, condition);
+                }))
+                conditions.push_back(condition);
+    }
+    if (input.kind == ValueKind::Obj && input.obj && input.obj->get_kind() == ObjectKind::Array) {
+        for (const auto& item : static_cast<const ArrayObj*>(input.obj)->values())
+            collect_conditions(item, conditions);
+    } else if (input.kind == ValueKind::Tuple && input.obj) {
+        if (input.obj->get_kind() == ObjectKind::Tuple) {
+            for (const auto& item : static_cast<const TupleObj*>(input.obj)->values())
+                collect_conditions(item, conditions);
+        } else {
+            for (const auto& item : static_cast<const LiteralObj*>(input.obj)->elements())
+                collect_conditions(item, conditions);
+        }
+    }
+}
+
+namespace {
+void merge_conditions(Value& value, const std::vector<lmcas::semantics::Condition>& conditions,
+                      const bool unevaluated) {
+    const auto& current = value.math_info;
+    const auto contains = [](const MathInfo& info, const auto& condition) {
+        return std::ranges::any_of(info.conditions, [&](const auto& existing) {
+            return lmcas::semantics::same_structure(existing, condition);
+        });
+    };
+    auto first = conditions.begin();
+    if (current)
+        while (first != conditions.end() && contains(*current, *first)) ++first;
+    if (first == conditions.end() && (!unevaluated || (current && current->unevaluated)))
+        return;
+    auto info = std::make_shared<MathInfo>();
+    info->conditions.reserve((current ? current->conditions.size() : 0) +
+        static_cast<size_t>(conditions.end() - first));
+    if (current) *info = *current;
+    info->unevaluated |= unevaluated;
+    for (; first != conditions.end(); ++first) {
+        if (!contains(*info, *first)) info->conditions.push_back(*first);
+    }
+    value.math_info = std::move(info);
+}
+
+void inherit(Value& value, const Value& input) {
+    const auto& info = input.math_info;
+    if (!info || info == value.math_info) return;
+    // An operation inherits its operands' premises, not their ODE or set representation.
+    const bool held = info->unevaluated && value.kind == ValueKind::Math &&
+        value.math_val.kind() != lmcas::ExpressionKind::Number &&
+        value.math_val.kind() != lmcas::ExpressionKind::Symbol &&
+        (value.math_val.has_pending_operation() || input.kind != ValueKind::Math ||
+         !input.math_val.has_pending_operation());
+    if (!value.math_info && !info->source && !info->solutions && held == info->unevaluated)
+        value.math_info = info;
+    else
+        merge_conditions(value, info->conditions, held);
+}
+}
+
+Value with_conditions(Value value, const std::vector<lmcas::semantics::Condition>& conditions,
+                      const bool unevaluated) {
+    merge_conditions(value, conditions, unevaluated);
+    return value;
+}
+
+Value inherit_math_info(Value value, const Value& input) {
+    inherit(value, input);
+    return value;
+}
+
+Value inherit_math_info(Value value, const Value& lhs, const Value& rhs) {
+    inherit(value, lhs);
+    inherit(value, rhs);
+    return value;
+}
+
+Value inherit_math_info(Value value, const Value* args_end, const size_t argc,
+                        const ConditionPolicy policy) {
+    if (!argc || policy == ConditionPolicy::Consume || value.kind == ValueKind::Null ||
+        value.kind == ValueKind::Bool || value.kind == ValueKind::Assumptions ||
+        (value.kind == ValueKind::Obj && value.obj && value.obj->get_kind() == ObjectKind::String))
+        return value;
+    const bool aggregate = policy == ConditionPolicy::Aggregate ||
+        (policy != ConditionPolicy::Elementwise && (value.kind == ValueKind::Math ||
+         value.kind == ValueKind::Basis || value.kind == ValueKind::Sparse));
+    if (value.kind == ValueKind::Math && value.math_val.has_pending_operation() &&
+        !(value.math_info && value.math_info->solutions))
+        merge_conditions(value, {}, true);
+    for (size_t i = 0; i < argc; ++i) {
+        if ((i == 0 && (policy == ConditionPolicy::Substitute || policy == ConditionPolicy::BindBoth)) ||
+            (i == 1 && (policy == ConditionPolicy::BindSecond || policy == ConditionPolicy::BindBoth)))
+            continue;
+        const auto& input = args_end[-1 - static_cast<std::ptrdiff_t>(i)];
+        if (policy == ConditionPolicy::Operand) {
+            inherit(value, input);
+            continue;
+        }
+        if (input.math_info) merge_conditions(value, input.math_info->conditions, false);
+        if (aggregate && (input.kind == ValueKind::Tuple ||
+            (input.kind == ValueKind::Obj && input.obj && input.obj->get_kind() == ObjectKind::Array))) {
+            std::vector<lmcas::semantics::Condition> conditions;
+            collect_conditions(input, conditions);
+            merge_conditions(value, conditions, false);
+        }
+    }
+    return value;
+}
+
 Value Value::operator+(const Value& other) const { return numeric_binary(Opcode::IAdd, *this, other); }
 Value Value::operator-(const Value& other) const { return numeric_binary(Opcode::ISub, *this, other); }
 Value Value::operator*(const Value& other) const { return numeric_binary(Opcode::IMul, *this, other); }
@@ -406,6 +631,30 @@ std::string Value::to_string() const {
         auto result = lmcas::display(math_val, scope.context());
         if (!result) throw VmFault(math_error(result.error(), "display"));
         return std::move(result).value();
+    }
+    case ValueKind::Basis: {
+        using lmcas::algebra::MonomialOrder;
+        MathScope scope;
+        std::string out = "basis(";
+        switch (basis_val.order()) {
+        case MonomialOrder::Lex: out += "Lex"; break;
+        case MonomialOrder::GradedLex: out += "GradedLex"; break;
+        case MonomialOrder::GradedReverseLex: out += "GradedReverseLex"; break;
+        }
+        const auto append = [&](const auto& expressions) {
+            out += ", [";
+            for (size_t i = 0; i < expressions.size(); ++i) {
+                if (i) out += ", ";
+                auto result = lmcas::display(expressions[i], scope.context());
+                if (!result) throw VmFault(math_error(result.error(), "display"));
+                out += result.value();
+            }
+            out += ']';
+        };
+        append(basis_val.variables());
+        append(basis_val.polynomials());
+        out += ')';
+        return out;
     }
     case ValueKind::Obj: return Object::to_string(obj);
     case ValueKind::MathError: return Object::to_string(obj);

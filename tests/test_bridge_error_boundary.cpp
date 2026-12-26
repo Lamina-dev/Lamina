@@ -1,10 +1,15 @@
 #include "bridge/conversions.hpp"
 #include "allocation_probe.hpp"
 #include "bridge/callback.hpp"
-#include "bridge/mathematics_error.hpp"
+#include "bridge/adt_types.hpp"
 #include "bridge/result.hpp"
 #include "bridge/value.hpp"
+#include "runtime/builtin.hpp"
+#include "runtime/error.hpp"
+#include "runtime/native_format.hpp"
+#include "runtime/object/adt.hpp"
 #include "runtime/object/assumptions.hpp"
+#include "runtime/object/math_error.hpp"
 #include "runtime/object/tuple.hpp"
 #include "runtime/object/StringObj.hpp"
 #include "runtime/object/code_module.hpp"
@@ -20,6 +25,7 @@
 #include <lmcas/quantity.hpp>
 
 #include <new>
+#include <optional>
 #include <iostream>
 #include <limits>
 #include <string_view>
@@ -30,168 +36,65 @@
 #include <cstdlib>
 #include <thread>
 #include <numeric>
-#include <type_traits>
-#include <tuple>
+#include <initializer_list>
+#include <stdexcept>
 
 namespace lmx::bridge {
-extern "C" LmValue* lmx_kernel_sparse_linear_algebra_iterative_converged(const LmValue*) noexcept;
-
-extern "C" LmValue* lmx_kernel_math_log2(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_complex_numbers_real_part(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_complex_numbers_imaginary_part(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_math_exp2(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_structurally_equal(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_to_text(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_table_has(const LmValue*, const StringObj*) noexcept;
-extern "C" LmValue* lmx_kernel_linear_algebra_vector_size(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_linear_algebra_row_count(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_linear_algebra_column_count(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_table_size(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_sparse_linear_algebra_row_count(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_sparse_linear_algebra_column_count(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_sparse_linear_algebra_nonzero_count(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_integration_value(const LmValue*) noexcept;
-extern "C" StringObj* lmx_kernel_integration_status(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_nonlinear_equations_root(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_units_strip(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_units_unit(const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_math_hypot(const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_system_by_symbols(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_polynomial_system_by_symbols(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_parametric_piecewise_by_symbols(
-    const LmValue*, const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_groebner_basis_by_symbols(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_reduced_groebner_basis_by_symbols(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_ideal_membership_by_symbols(
-    const LmValue*, const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_cas_elimination_ideal_by_symbols(
-    const LmValue*, const LmValue*, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_cas_inequality(
-    const LmValue*, const StringObj*, const StringObj*) noexcept;
-extern "C" LmValue* lmx_kernel_complex_numbers_exponential(
-    const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_fast_fourier_transform_forward(
-    const LmValue*, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_interpolation_linear(
-    const LmValue*, const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_random_gamma(
-    const LmValue*, const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_tensor_add(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_stats_covariance_matrix_sample(
-    const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_ordinary_differential_equations_euler(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*,
-    const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_linalg_numeric_eigendecomposition(const LmValue*, bool, bool, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_linalg_numeric_singular_value_decomposition(const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_random_shuffle(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_simpson_by_name(
-    const LmValue*, const StringObj*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_gaussian_by_name(
-    const LmValue*, const StringObj*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_adaptive_by_name(
-    const LmValue*, const StringObj*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_simpson_by_symbol(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_gaussian_by_symbol(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integrate_adaptive_by_symbol(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integral_transforms_laplace_by_names(
-    const LmValue*, const StringObj*, const StringObj*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integral_transforms_laplace_by_symbols(
-    const LmValue*, const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_integral_transforms_fourier_by_names(
-    const LmValue*, const StringObj*, const StringObj*) noexcept;
-
-extern "C" LmValue* lmx_kernel_cas_parse(const StringObj*) noexcept;
 extern "C" LmInt lmx_printf(const char*, ...);
-extern "C" LmValue* lmx_kernel_computer_algebra_evaluate_real(const LmValue*, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_computer_algebra_evaluate_real_with_assumptions(
-    const LmValue*, const LmValue*) noexcept;
-extern "C" LmValue* lmx_kernel_integration_adaptive(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_integration_romberg(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_integration_tanh_sinh(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_integration_gauss_legendre(
-    const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_optimization_gradient_descent(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_optimization_limited_memory_broyden_fletcher_goldfarb_shanno(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_optimization_levenberg_marquardt_with_jacobian(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
-extern "C" LmValue* lmx_kernel_ordinary_differential_equations_implicit_euler_with_jacobian(
-    const LmValue*, const LmValue*, const LmValue*, const LmValue*, const LmValue*,
-    const LmValue*, const LmValue*, const LmValue*, LmInt, LmInt) noexcept;
 
 namespace {
-using Handle = std::unique_ptr<LmValue, decltype(&lmx_valueRelease)>;
-
-template <typename T>
-struct NativeArgument {
-    T value;
-    template <typename U>
-    explicit NativeArgument(U&& input) : value(std::forward<U>(input)) {}
-    T get() const { return value; }
-};
-
-template <>
-struct NativeArgument<const LmValue*> {
-    Value value;
-    bool is_null;
-
-    explicit NativeArgument(std::nullptr_t) : is_null(true) {}
-    explicit NativeArgument(runtime::Object* input)
-        : value(input ? object_value(input->get()) : Value{}), is_null(!input) {}
-    explicit NativeArgument(const Value& input) : value(input), is_null(false) {}
-
-    const LmValue* get() const {
-        return is_null ? nullptr : reinterpret_cast<const LmValue*>(&value);
-    }
-};
-
-template <typename... Parameters, typename... Arguments>
-LmValue* native_call(LmValue* (*function)(Parameters...) noexcept,
-                     Arguments&&... arguments) {
-    std::tuple<NativeArgument<Parameters>...> converted{
-        std::forward<Arguments>(arguments)...};
-    return std::apply([&](const auto&... values) {
-        return function(values.get()...);
-    }, converted);
-}
-
-template <typename Function, typename... Arguments>
-AdtObj* native_result(Function function, Arguments&&... arguments) {
-    auto* handle = native_call(function, std::forward<Arguments>(arguments)...);
-    if (!handle) return nullptr;
-    auto owner = take_value(handle);
-    auto* result = checked_object<AdtObj>(
-        reinterpret_cast<const LmValue*>(&owner));
-    return static_cast<AdtObj*>(result->get());
-}
-
-template <typename Function, typename... Arguments>
-double native_real(Function function, Arguments&&... arguments) {
-    auto owner = take_value(
-        native_call(function, std::forward<Arguments>(arguments)...));
-    const auto* result = checked_object<AdtObj>(
-        reinterpret_cast<const LmValue*>(&owner));
-    const auto* number = result->constructor() == "Ok" ? result->field(0) : nullptr;
-    if (!number) throw std::runtime_error("numeric native result failed");
-    return runtime::numeric_real(*number, "bridge regression");
-}
-
 using runtime::math_context;
+
+const runtime::Builtin& builtin(std::string_view key) {
+    const auto* entry = runtime::find_builtin(key);
+    if (!entry) throw std::runtime_error("missing builtin " + std::string(key));
+    return *entry;
+}
+
+// The VM stack holds the first argument in the last register.
+Value call(std::string_view key, std::initializer_list<Value> stack) {
+    return runtime::call_builtin(builtin(key), stack.end(), stack.size());
+}
+
+bool rejects(std::string_view key, std::initializer_list<Value> stack,
+             MathErrorCode code, std::string_view message = {}, std::string_view operation = {}) {
+    const auto& entry = builtin(key);
+    try {
+        runtime::call_builtin(entry, stack.end(), stack.size());
+    } catch (const runtime::VmFault& fault) {
+        const auto& error = fault.math_error();
+        if (!error || error->code != code || error->operation.empty()) return false;
+        if (!message.empty() && error->message != message) return false;
+        if (!operation.empty()) return error->operation == operation;
+        return message.empty() || error->operation == entry.name;
+    }
+    return false;
+}
+
+Value builtin_result(std::string_view key, std::initializer_list<Value> stack) {
+    return builtin(key).invoke({stack.end()});
+}
+
+const TupleObj* result_tuple(const Value& value, std::size_t size) {
+    if (value.kind != ValueKind::Tuple || !value.obj ||
+        value.obj->get_kind() != runtime::ObjectKind::Tuple) return nullptr;
+    const auto* tuple = static_cast<const TupleObj*>(value.obj);
+    return tuple->size() == size ? tuple : nullptr;
+}
+
+template<class F>
+std::optional<Value> allocation_result(F invoke, std::string_view operation) {
+    try {
+        return invoke();
+    } catch (const std::bad_alloc&) {
+        if (!test::allocation_probe_failed()) throw;
+    } catch (const runtime::VmFault& fault) {
+        const auto& error = fault.math_error();
+        if (!test::allocation_probe_failed() || !error || error->code != MathErrorCode::AllocationFailure ||
+            error->operation != operation) throw;
+    }
+    return {};
+}
 
 Value parsed(std::string_view text) {
     return Value(kernel_take(lmcas::parse(text, math_context()), "test.parse"));
@@ -213,100 +116,52 @@ const LmValue* borrow(const Value& value) {
     return reinterpret_cast<const LmValue*>(&value);
 }
 
-bool has_number(const runtime::AdtObj* result, double expected) {
-    const auto* value = result && result->type_name() == "Result" &&
-                                result->constructor() == "Ok"
-                            ? result->field(0) : nullptr;
-    return value && std::abs(runtime::numeric_real(
-        runtime::numeric_approximate(*value, Value(LmInt{15})),
-        "bridge regression") - expected) <= 1e-12;
+bool has_number(const Value& value, double expected) {
+    return value.kind == ValueKind::Math &&
+        std::abs(real(runtime::numeric_approximate(value, Value(LmInt{15}))) - expected) <= 1e-12;
 }
 
-bool has_bound_number(const runtime::AdtObj* result, const int point, const double expected) {
-    const auto* value = result && result->type_name() == "Result" &&
-                                result->constructor() == "Ok"
-                            ? result->field(0) : nullptr;
-    if (!value) return false;
+bool has_bound_number(const Value& value, const int point, const double expected) {
+    if (value.kind != ValueKind::Math) return false;
     auto rule = kernel_take(lmcas::rule(parsed("x").math_val,
         Value(LmInt{point}).math_val, math_context()), "test.rule");
-    auto expression = kernel_take(lmcas::substitute(value->math_val, rule, math_context()), "test.substitute");
+    auto expression = kernel_take(lmcas::substitute(value.math_val, rule, math_context()), "test.substitute");
     const auto approximate = runtime::numeric_approximate(Value(expression), Value(LmInt{15}));
     return std::abs(real(approximate) - expected) <= 1e-12;
 }
 
-runtime::AdtObj* allocation_failure_probe() noexcept try {
-    throw std::bad_alloc{};
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-runtime::AdtObj* checked_failure_probe() noexcept try {
-    throw runtime::VmFault(runtime::MathError{
-        MathErrorCode::DomainError, "checked.operation", "checked failure"});
-} catch (...) {
-    return c_abi_current_exception(__func__);
-}
-
-bool has_error(const runtime::AdtObj* result, const char* code,
-               const char* operation = nullptr, const char* message = nullptr) {
-    if (!result || result->type_name() != "Result" ||
-        result->constructor() != "Err") {
+bool abi_failure_probe() {
+    auto* allocation = abi_value_call("allocation_failure_probe", []() -> Value {
+        throw std::bad_alloc{};
+    });
+    try {
+        take_value(allocation);
         return false;
+    } catch (const runtime::VmFault& fault) {
+        const auto& error = fault.math_error();
+        if (!error || error->code != MathErrorCode::AllocationFailure ||
+            error->operation != "native result" || error->message != "value allocation failed") return false;
     }
-    const auto* error_field = result->field(0);
-    const auto* error =
-        error_field && error_field->kind == runtime::ValueKind::Obj &&
-                error_field->obj &&
-                error_field->obj->get_kind() == runtime::ObjectKind::Adt
-            ? static_cast<const runtime::AdtObj*>(error_field->obj)
-            : nullptr;
-    if (!error || error->type_name() != adt_type::MathError) return false;
-    const auto* code_field = error->field(0);
-    const auto* code_value =
-        code_field && code_field->kind == runtime::ValueKind::Obj &&
-                code_field->obj &&
-                code_field->obj->get_kind() == runtime::ObjectKind::Adt
-            ? static_cast<const runtime::AdtObj*>(code_field->obj)
-            : nullptr;
-    const auto* operation_field = error->field(1);
-    const auto* operation_value =
-        operation_field && operation_field->kind == runtime::ValueKind::Obj &&
-                operation_field->obj &&
-                operation_field->obj->get_kind() == runtime::ObjectKind::String
-            ? static_cast<const runtime::StringObj*>(operation_field->obj)
-            : nullptr;
-    const auto* message_field = error->field(2);
-    const auto* message_value =
-        message_field && message_field->kind == runtime::ValueKind::Obj &&
-                message_field->obj &&
-                message_field->obj->get_kind() == runtime::ObjectKind::String
-            ? static_cast<const runtime::StringObj*>(message_field->obj)
-            : nullptr;
-    return code_value && code_value->constructor() == code &&
-           operation_value &&
-           (!operation || std::string_view(operation_value->c_str()) == operation) &&
-           (!message ||
-            (message_value &&
-             std::string_view(message_value->c_str()) == message));
+    auto* checked = abi_value_call("checked_failure_probe", []() -> Value {
+        throw runtime::VmFault(runtime::MathError{
+            MathErrorCode::DomainError, "checked.operation", "checked failure"});
+    });
+    try {
+        take_value(checked);
+    } catch (const runtime::VmFault& fault) {
+        const auto& error = fault.math_error();
+        return error && error->code == MathErrorCode::DomainError &&
+               error->operation == "checked.operation" && error->message == "checked failure";
+    }
+    return false;
 }
 
 bool structural_comparison_probe(bool allocation_failures) {
     const auto invoke = [](const Value& lhs, const Value& rhs) {
-        auto* handle = lmx_kernel_computer_algebra_structurally_equal(
-            reinterpret_cast<const LmValue*>(&lhs),
-            reinterpret_cast<const LmValue*>(&rhs));
-        if (!handle) return OwnedObject<AdtObj>{};
-        auto owner = take_value(handle);
-        auto* result = checked_object<AdtObj>(
-            reinterpret_cast<const LmValue*>(&owner));
-        return adopt_object(static_cast<AdtObj*>(result->get()));
+        return builtin_result("@cas.computer_algebra_structurally_equal", {rhs, lhs});
     };
-    const auto has_bool = [](const AdtObj* result, bool expected) {
-        const auto* value = result && result->type_name() == "Result" &&
-                                     result->constructor() == "Ok"
-            ? result->field(0) : nullptr;
-        return value && value->kind == ValueKind::Bool &&
-               value->bool_val == expected;
+    const auto has_bool = [](const Value& value, bool expected) {
+        return value.kind == ValueKind::Bool && value.bool_val == expected;
     };
     struct Comparison {
         Value lhs;
@@ -326,30 +181,21 @@ bool structural_comparison_probe(bool allocation_failures) {
     };
     for (const auto& comparison : comparisons) {
         auto result = invoke(comparison.lhs, comparison.rhs);
-        if (!has_bool(result.get(), comparison.expected)) return false;
+        if (!has_bool(result, comparison.expected)) return false;
     }
     if (!allocation_failures) return true;
     for (const bool expected : {true, false}) {
         const Value lhs = approximate("0.5", 5);
         const Value rhs = approximate("0.5", expected ? 5 : 15);
-        std::size_t count = 0;
-        for (std::size_t ordinal = 0; ordinal <= count; ++ordinal) {
-            runtime::MathScope invocation({}, {});
-            {
-                test::AllocationProbeScope probe(
-                    ordinal == 0 ? std::numeric_limits<std::size_t>::max() : ordinal);
-                auto result = invoke(lhs, rhs);
-                const bool correct = ordinal == 0
-                    ? has_bool(result.get(), expected)
-                    : probe.failed() && (!result || has_error(result.get(),
-                        "AllocationFailure", "lmx_kernel_computer_algebra_structurally_equal"));
-                if (ordinal == 0) count = probe.count();
-                result.reset();
-                if (!correct || count == 0 || probe.outstanding() != 0) return false;
-            }
-            auto retry = invoke(lhs, rhs);
-            if (!has_bool(retry.get(), expected)) return false;
+        runtime::MathScope invocation({}, {});
+        {
+            test::AllocationProbeScope probe(1);
+            const auto result = invoke(lhs, rhs);
+            test::allocation_probe_stop();
+            if (!has_bool(result, expected) || probe.count() != 0 ||
+                probe.failed() || probe.outstanding() != 0) return false;
         }
+        if (!has_bool(invoke(lhs, rhs), expected)) return false;
     }
     return true;
 }
@@ -361,16 +207,16 @@ bool text_rendering_probe(bool allocation_failures) {
         parsed(long_name)
     };
     const std::string_view expected[] = {"12345", long_name};
-    const auto matches = [](const AdtObj* result, std::string_view text) {
-        const auto* field = result && result->constructor() == "Ok" ? result->field(0) : nullptr;
-        return field && field->kind == ValueKind::Obj && field->obj &&
-            field->obj->get_kind() == runtime::ObjectKind::String &&
-            std::string_view(static_cast<const StringObj*>(field->obj)->c_str()) == text;
+    const auto matches = [](const Value& value, std::string_view text) {
+        return value.kind == ValueKind::Obj && value.obj &&
+            value.obj->get_kind() == runtime::ObjectKind::String &&
+            static_cast<const StringObj*>(value.obj)->value() == text;
     };
     for (std::size_t i = 0; i < std::size(inputs); ++i) {
+        const auto render = [&] { return builtin_result("@cas.computer_algebra_to_text", {inputs[i]}); };
         if (!allocation_failures) {
-            auto result = adopt_object(native_result(lmx_kernel_computer_algebra_to_text, inputs[i]));
-            if (!matches(result.get(), expected[i])) return false;
+            auto result = render();
+            if (!matches(result, expected[i])) return false;
             continue;
         }
         std::size_t count = 0;
@@ -379,40 +225,31 @@ bool text_rendering_probe(bool allocation_failures) {
             {
                 test::AllocationProbeScope probe(
                     ordinal == 0 ? std::numeric_limits<std::size_t>::max() : ordinal);
-                auto result = adopt_object(native_result(lmx_kernel_computer_algebra_to_text, inputs[i]));
-                const bool correct = ordinal == 0 ? matches(result.get(), expected[i])
-                    : probe.failed() && (!result || has_error(result.get(), "AllocationFailure",
-                        "lmx_kernel_computer_algebra_to_text"));
+                auto result = allocation_result(render, "to_text");
+                const bool correct = ordinal == 0 ? result && matches(*result, expected[i])
+                    : probe.failed() && !result;
                 if (ordinal == 0) count = probe.count();
                 result.reset();
                 if (!correct || count == 0 || probe.outstanding() != 0) return false;
             }
-            auto retry = adopt_object(native_result(lmx_kernel_computer_algebra_to_text, inputs[i]));
-            if (!matches(retry.get(), expected[i])) return false;
+            auto retry = render();
+            if (!matches(retry, expected[i])) return false;
         }
     }
     return true;
 }
 
 
-const AdtObj* decomposition_value(const AdtObj* result, const char* type) {
-    const auto* field = result && result->constructor() == "Ok"
-                            ? result->field(0) : nullptr;
-    const auto* value = field && field->kind == ValueKind::Obj && field->obj
-                            ? static_cast<const AdtObj*>(field->obj) : nullptr;
-    return value && value->type_name() == type ? value : nullptr;
-}
-
-const Value* decomposition_field(const AdtObj* value, std::size_t index, lmcas::ExpressionKind kind) {
-    const auto* field = value ? value->field(index) : nullptr;
+const Value* decomposition_field(const TupleObj* value, std::size_t index, lmcas::ExpressionKind kind) {
+    const auto* field = value ? &value->get(index) : nullptr;
     return field && field->kind == ValueKind::Math &&
         field->math_val.kind() == kind ? field : nullptr;
 }
 
-bool eigen_equations(const AdtObj* result, const Value& input,
+bool eigen_equations(const Value& result, const Value& input,
                      const std::span<const double> real,
                      const std::span<const double> imag) {
-    const auto* value = decomposition_value(result, adt_type::EigenResult);
+    const auto* value = result_tuple(result, 2);
     const auto* values = decomposition_field(value, 0, lmcas::ExpressionKind::Vector);
     const auto* vectors = decomposition_field(value, 1, lmcas::ExpressionKind::Matrix);
     const auto n = input.math_val.shape()->rows;
@@ -461,19 +298,38 @@ bool eigen_order_probe() {
     const double repeated_real[] = {2.0, 1.0, 2.0};
     const double zero_imag[] = {0.0, 0.0, 0.0};
     const double complex_imag[] = {0.0, 1.0, -1.0};
-    auto cycle_result = adopt_object(native_result(lmx_kernel_linalg_numeric_eigendecomposition, cycle, false, true, 1000, 15));
-    auto complex_result = adopt_object(native_result(lmx_kernel_linalg_numeric_eigendecomposition, complex, false, true, 1000, 15));
-    auto repeated_result = adopt_object(native_result(lmx_kernel_linalg_numeric_eigendecomposition, repeated, false, true, 1000, 15));
-    if (!eigen_equations(cycle_result.get(), cycle, cycle_real, zero_imag) ||
-        !eigen_equations(complex_result.get(), complex, complex_real, complex_imag) ||
-        !eigen_equations(repeated_result.get(), repeated, repeated_real, zero_imag))
+    const auto eigen = [](const Value& input) {
+        return builtin_result("@linalg.linalg_numeric_eigendecomposition",
+            {Value(LmInt{15}), Value(LmInt{1000}), Value(true), Value(false), input});
+    };
+    auto cycle_result = eigen(cycle);
+    auto complex_result = eigen(complex);
+    auto repeated_result = eigen(repeated);
+    if (!eigen_equations(cycle_result, cycle, cycle_real, zero_imag) ||
+        !eigen_equations(complex_result, complex, complex_real, complex_imag) ||
+        !eigen_equations(repeated_result, repeated, repeated_real, zero_imag))
         return false;
 
-    return true;
+    constexpr auto key = "@linalg.linalg_numeric_eigendecomposition";
+    const auto guarded = runtime::inherit_math_info(cycle, call("@cas.simplify", {parsed("a/a")}));
+    const Value precision(LmInt{15}), iterations(LmInt{1000}), zero(LmInt{0});
+    const std::initializer_list<Value> stack{precision, iterations, Value(false), Value(false), guarded};
+    const auto raw = builtin_result(key, stack);
+    const auto inherited = call(key, stack);
+    const auto* values = result_tuple(raw, 2);
+    const auto* projected = result_tuple(inherited, 2);
+    return values && projected && values->get(1).kind == ValueKind::Null &&
+        values->get(0) == result_tuple(cycle_result, 2)->get(0) && projected->equals(*values) &&
+        guarded.math_info && !guarded.math_info->conditions.empty() &&
+        !runtime::same_conditions(raw, guarded) && runtime::same_conditions(inherited, guarded) &&
+        rejects(key, {precision, zero, Value(true), Value(false), cycle},
+                MathErrorCode::InvalidArgument, "invalid dimension or index", "eig") &&
+        rejects("@linalg.linalg_numeric_singular_value_decomposition", {precision, zero, cycle},
+                MathErrorCode::InvalidArgument, "invalid dimension or index", "svd");
 }
 
-bool svd_equations(const AdtObj* result, const Value& input) {
-    const auto* value = decomposition_value(result, adt_type::SvdResult);
+bool svd_equations(const Value& result, const Value& input) {
+    const auto* value = result_tuple(result, 3);
     const auto* u = decomposition_field(value, 0, lmcas::ExpressionKind::Matrix);
     const auto* s = decomposition_field(value, 1, lmcas::ExpressionKind::Vector);
     const auto* vt = decomposition_field(value, 2, lmcas::ExpressionKind::Matrix);
@@ -502,16 +358,20 @@ bool decomposition_allocation_probe(bool allocation_failures) {
     Value input = parsed("matrix(3,3,3,0,0,0,1,0,0,0,2)");
     const double real[] = {3.0, 1.0, 2.0};
     const double imag[] = {0.0, 0.0, 0.0};
+    const Value precision(LmInt{15}), iterations(LmInt{1000});
     for (const bool eigen : {true, false}) {
         const auto decompose = [&] {
-            return adopt_object(eigen
-                ? native_result(lmx_kernel_linalg_numeric_eigendecomposition, input, false, true, 1000, 15)
-                : native_result(lmx_kernel_linalg_numeric_singular_value_decomposition, input, 1000, 15));
+            return eigen
+                ? builtin_result("@linalg.linalg_numeric_eigendecomposition",
+                    {precision, iterations, Value(true), Value(false), input})
+                : builtin_result("@linalg.linalg_numeric_singular_value_decomposition",
+                    {precision, iterations, input});
+        };
+        const auto matches = [&](const Value& result) {
+            return eigen ? eigen_equations(result, input, real, imag) : svd_equations(result, input);
         };
         if (!allocation_failures) {
-            auto result = decompose();
-            if (!(eigen ? eigen_equations(result.get(), input, real, imag)
-                        : svd_equations(result.get(), input))) return false;
+            if (!matches(decompose())) return false;
             continue;
         }
         std::size_t count = 0;
@@ -520,11 +380,9 @@ bool decomposition_allocation_probe(bool allocation_failures) {
             test::AllocationProbeScope probe;
             auto result = decompose();
             test::allocation_probe_stop();
-            const bool correct = eigen
-                ? eigen_equations(result.get(), input, real, imag)
-                : svd_equations(result.get(), input);
+            const bool correct = matches(result);
             count = probe.count();
-            result.reset();
+            result = Value{};
             if (!correct || count == 0 || probe.outstanding() != 0) {
                 std::cerr << (eigen ? "eigen" : "svd") << " allocation baseline: correct="
                           << correct << ", allocations=" << count
@@ -536,21 +394,9 @@ bool decomposition_allocation_probe(bool allocation_failures) {
             {
                 runtime::MathScope scope({}, {});
                 test::AllocationProbeScope probe(ordinal);
-                auto result = decompose();
+                auto result = allocation_result(decompose, eigen ? "eig" : "svd");
                 test::allocation_probe_stop();
-                const bool correct = result && result->constructor() == "Ok"
-                    ? (eigen ? eigen_equations(result.get(), input, real, imag)
-                             : svd_equations(result.get(), input))
-                    : !result || has_error(result.get(), "AllocationFailure",
-                                eigen ? "lmx_kernel_linalg_numeric_eigendecomposition"
-                                      : "lmx_kernel_linalg_numeric_singular_value_decomposition");
-                if (!correct && result) {
-                    std::cerr << (eigen ? "eigen" : "svd") << " allocation " << ordinal
-                              << ": " << result->constructor();
-                    if (const auto* field = result->field(0))
-                        std::cerr << ' ' << field->to_string();
-                    std::cerr << '\n';
-                }
+                const bool correct = !result || matches(*result);
                 result.reset();
                 if (!probe.failed() || !correct || probe.outstanding() != 0) {
                     std::cerr << (eigen ? "eigen" : "svd") << " allocation " << ordinal
@@ -610,15 +456,15 @@ bool callback_snapshots_probe() {
             const auto run = [&](const std::vector<lmcas::Expression>& input) {
                 if (kind == 1) {
                     auto result = objective(input, context);
-                    callbacks.rethrow();
+                    callbacks.rethrow(result);
                     return result && lmcas::same_structure(result.value(), input[0]);
                 }
                 auto result = kind >= 3 ? ode(parsed("0").math_val, input, context)
                                         : vector(input, context);
-                callbacks.rethrow();
+                callbacks.rethrow(result);
                 if (!result) return false;
                 const auto expected = kind == 2 || kind == 4
-                    ? expression_elements(borrow(callback_matrix), "test") : input;
+                    ? expression_elements(&callback_matrix, "test") : input;
                 if (result.value().size() != expected.size()) return false;
                 for (std::size_t i = 0; i != expected.size(); ++i)
                     if (!lmcas::same_structure(result.value()[i], expected[i])) return false;
@@ -647,7 +493,7 @@ bool callback_snapshots_probe() {
     auto outcome = callback({parsed("1").math_val, parsed("2").math_val}, context);
     callback_failure = false;
     if (outcome) return false;
-    try { failed.rethrow(); }
+    try { failed.rethrow(outcome); }
     catch (const runtime::VmFault& error) {
         callback_matrix = Value{};
         return error.math_error() && error.math_error()->code == MathErrorCode::Cancelled &&
@@ -785,71 +631,84 @@ bool bind_native(runtime::CodeModuleObj& module, std::string_view name,
 bool accumulated_budget_probe() {
     const auto state = std::unique_ptr<LmState, decltype(&lmx_deleteState)>(
         lmx_newState(), &lmx_deleteState);
+    auto* domain = reinterpret_cast<runtime::CodeModuleObj*>(lmx_doString(
+        state.get(), R"(import std.cas
+
+func request() -> real {
+    cas.eval_real(cas.parse("0^0"), 30)
+}
+request()
+raise("missing domain error")
+)", "domain_request.lm"));
+    auto* malformed = reinterpret_cast<runtime::CodeModuleObj*>(lmx_doString(
+        state.get(), R"(import std.cas
+
+func request() -> num {
+    cas.parse("(")
+}
+request()
+raise("missing parse error")
+)", "parse_request.lm"));
+    auto* substitution = reinterpret_cast<runtime::CodeModuleObj*>(lmx_doString(
+        state.get(), R"(import std
+func request() -> num {
+    let values array<num> = [1]
+    std.cas.subs(2 as num, ["x", "y"], values)
+}
+request()
+)", "substitution_request.lm"));
     auto* module = reinterpret_cast<runtime::CodeModuleObj*>(lmx_doString(
         state.get(), R"(
 import std
-import std.cas.raw
 import std.integrate
-import std.mathematics_error
-
-func observe(error mathematics_error.MathError, expected mathematics_error.MathErrorCode) {
-    if mathematics_error.code(error) != expected { raise("wrong error code") }
-    if mathematics_error.operation(error) == "" { raise("missing error operation") }
-    if mathematics_error.message(error) == "" { raise("missing error message") }
-}
 func square(x num) -> num { x * x }
-
-match raw.parse("0^0") {
-    Result.Ok(value) => match raw.evaluate_real(value, 30) {
-        Result.Ok(_) => raise("missing domain error"),
-        Result.Err(error) => observe(error, mathematics_error.DomainError)
-    },
-    Result.Err(error) => observe(error, mathematics_error.DomainError)
-}
-match raw.parse("(") {
-    Result.Ok(_) => raise("missing parse error"),
-    Result.Err(error) => observe(error, mathematics_error.ParseError)
-}
 let values = [41, 42]
 if values[1] != 42 { raise("array indexing after error") }
+if std.cas.simplify(values[1] as num) != 42 { raise("builtin after error") }
 std.printf("%d|%s\n", values[1], "alive")
-let integral = integrate.adaptive(square, 0, 1, 1e-10, 1e-10, 20, 30)
-let value = integrate.value(integral)
+let (value, error, evaluations, status) = integrate.adaptive(square, 0, 1, 1e-10, 1e-10, 20, 30)
+if status != "ok" { raise("invalid integration status") }
+if evaluations <= 0 or error < 0 { raise("invalid integration metadata") }
 if value < 0.3333333333 or value > 0.3333333334 {
     raise("callback after error")
 }
 )", "accumulated_budget.lm"));
-    if (!module) return false;
+    if (!domain || !malformed || !substitution || !module) return false;
     // The test executable owns the VM TLS; do not call the shared library's copy.
-    const std::pair<std::string_view, const void*> natives[] = {
-        {"lmx_printf", reinterpret_cast<const void*>(&lmx_printf)},
-        {"lmx_kernel_cas_parse", reinterpret_cast<const void*>(&lmx_kernel_cas_parse)},
-        {"lmx_kernel_computer_algebra_evaluate_real",
-            reinterpret_cast<const void*>(&lmx_kernel_computer_algebra_evaluate_real)},
-        {"lmx_kernel_integration_adaptive",
-            reinterpret_cast<const void*>(&lmx_kernel_integration_adaptive)},
-        {"lmx_kernel_integration_value",
-            reinterpret_cast<const void*>(&lmx_kernel_integration_value)}
-    };
-    for (const auto& [name, address] : natives)
-        if (!bind_native(*module, name, address)) return false;
+    if (!bind_native(*module, "lmx_printf", reinterpret_cast<const void*>(&lmx_printf))) return false;
     runtime::MathScope scope({}, {});
-    const StringObj symbol(std::string(4096, 'x'));
+    constexpr auto parse = "@cas.cas_parse";
+    if (!rejects(parse, {Value(new StringObj("not_registered(1)"))}, MathErrorCode::UnboundSymbol) ||
+        !rejects(parse, {Value(new StringObj("log(1,2,3)"))}, MathErrorCode::ParseError)) return false;
+    const Value symbol(new StringObj(std::string(4096, 'x')));
     for (int i = 0; i != 2442; ++i) {
-        auto result = adopt_object(native_result(lmx_kernel_cas_parse, &symbol));
-        const auto* value = result && result->constructor() == "Ok" ? result->field(0) : nullptr;
-        if (!value || value->kind != ValueKind::Math ||
-            value->math_val.kind() != lmcas::ExpressionKind::Symbol) return false;
+        const auto value = call(parse, {symbol});
+        if (value.kind != ValueKind::Math ||
+            value.math_val.kind() != lmcas::ExpressionKind::Symbol) return false;
     }
     const auto before = scope.context().steps_used();
     if (before <= 10'000'000) return false;
     runtime::LaminaVM vm(0, nullptr);
-    return vm.run(module) == 0 && scope.context().steps_used() > before;
+    const auto fails = [&](runtime::CodeModuleObj* request, MathErrorCode code,
+                           std::string_view operation, std::string_view file) {
+        if (vm.run(request) == 0 || runtime::LaminaVM::current()) return false;
+        const auto& error = vm.last_error();
+        return error && error->code == code && error->operation == operation && !error->message.empty() &&
+               (code != MathErrorCode::ParseError || error->offset == 1) &&
+               error->location && error->location->file.ends_with(file) &&
+               error->location->line == 4 && error->location->column > 0;
+    };
+    return fails(domain, MathErrorCode::DomainError, "parse", "domain_request.lm") &&
+           fails(malformed, MathErrorCode::ParseError, "parse", "parse_request.lm") &&
+           fails(substitution, MathErrorCode::InvalidArgument, "subs", "substitution_request.lm") &&
+           vm.run(module) == 0 && !vm.last_error() && scope.context().steps_used() > before;
 }
 
 thread_local std::array<Value, 9> control_callbacks;
 thread_local std::size_t objective_calls = 0;
 thread_local std::size_t residual_calls = 0;
+thread_local Value last_lm_trial;
+thread_local Value previous_lm_trial;
 thread_local std::size_t jacobian_calls = 0;
 thread_local std::size_t center_calls = 0;
 thread_local bool controls_ok = false;
@@ -886,6 +745,8 @@ LmValue* control_callback(const LmValue* value) noexcept {
             ++residual_calls;
             output = add(add(Value(LmInt{1}), x),
                 multiply(Value(LmInt{1'000'000'000'000'000'000}), multiply(x, x)));
+            previous_lm_trial = last_lm_trial;
+            last_lm_trial = output;
         } else if (Kind == 6) {
             output = add(Value(LmInt{1}),
                 multiply(Value(LmInt{2'000'000'000'000'000'000}), x));
@@ -908,99 +769,119 @@ LmValue* control_callback(const LmValue* value) noexcept {
 
 bool quadrature_controls_probe() {
     const Value zero(LmInt{0}), one(LmInt{1}), tolerance = parsed("1e-10");
-    const auto integral_is = [](const AdtObj* result, double expected) {
-        const auto* value = decomposition_value(result, adt_type::IntegralResult);
-        return value && value->field(0) && std::abs(real(*value->field(0)) - expected) < 1e-12 &&
-            value->field(3) &&
-            std::string_view(checked_object<StringObj>(borrow(*value->field(3)))->c_str()) == "ok";
+    const auto integral_is = [](const Value& result, double expected) {
+        const auto* value = result_tuple(result, 4);
+        return value && std::abs(real(value->get(0)) - expected) < 1e-12 &&
+            real(value->get(1)) >= 0 && real(value->get(2)) > 0 &&
+            checked_object<StringObj>(&value->get(3))->value() == "ok";
     };
-    auto adaptive = adopt_object(native_result(lmx_kernel_integration_adaptive,
-        control_callbacks[0], zero, one, tolerance, zero, 65, 30));
-    auto romberg = adopt_object(native_result(lmx_kernel_integration_romberg,
-        control_callbacks[0], zero, one, tolerance, 31, 30));
-    auto tanh_sinh = adopt_object(native_result(lmx_kernel_integration_tanh_sinh,
-        control_callbacks[1], zero, one, tolerance, 1'000'001, 30));
-    if (!integral_is(adaptive.get(), 1) || !integral_is(romberg.get(), 1) ||
-        !integral_is(tanh_sinh.get(), 0)) return false;
+    constexpr auto adaptive_key = "@integrate.integration_adaptive";
+    constexpr auto romberg_key = "@integrate.integration_romberg";
+    constexpr auto tanh_key = "@integrate.integration_tanh_sinh";
+    const Value precision(LmInt{30});
+    auto adaptive = builtin_result(adaptive_key,
+        {precision, Value(LmInt{65}), zero, tolerance, one, zero, control_callbacks[0]});
+    auto romberg = builtin_result(romberg_key,
+        {precision, Value(LmInt{31}), tolerance, one, zero, control_callbacks[0]});
+    auto tanh_sinh = builtin_result(tanh_key,
+        {precision, Value(LmInt{1'000'001}), tolerance, one, zero, control_callbacks[1]});
+    if (!integral_is(adaptive, 1) || !integral_is(romberg, 1) ||
+        !integral_is(tanh_sinh, 0)) return false;
+    constexpr auto bad = MathErrorCode::InvalidArgument;
     for (const LmInt count : {0, -1}) {
-        auto bad_adaptive = adopt_object(native_result(lmx_kernel_integration_adaptive,
-            control_callbacks[0], zero, one, tolerance, zero, count, 30));
-        auto bad_romberg = adopt_object(native_result(lmx_kernel_integration_romberg,
-            control_callbacks[0], zero, one, tolerance, count, 30));
-        auto bad_tanh_sinh = adopt_object(native_result(lmx_kernel_integration_tanh_sinh,
-            control_callbacks[1], zero, one, tolerance, count, 30));
-        if (!has_error(bad_adaptive.get(), "InvalidArgument") ||
-            !has_error(bad_romberg.get(), "InvalidArgument") ||
-            !has_error(bad_tanh_sinh.get(), "InvalidArgument")) return false;
+        const Value n(count);
+        if (!rejects(adaptive_key, {precision, n, zero, tolerance, one, zero, control_callbacks[0]},
+                     bad, "integrate: invalid count", "adaptive") ||
+            !rejects(romberg_key, {precision, n, tolerance, one, zero, control_callbacks[0]},
+                     bad, "integrate: invalid count", "romberg") ||
+            !rejects(tanh_key, {precision, n, tolerance, one, zero, control_callbacks[1]},
+                     bad, "integrate: invalid count", "tanh_sinh")) return false;
     }
     for (const LmInt order : {0, -1, 21}) {
-        auto gaussian = adopt_object(native_result(lmx_kernel_integration_gauss_legendre,
-            control_callbacks[0], zero, one, order, 30));
-        if (!has_error(gaussian.get(), "InvalidArgument")) return false;
+        if (!rejects("@integrate.integration_gauss_legendre",
+            {precision, Value(order), one, zero, control_callbacks[0]}, bad, {}, "gauss_legendre")) return false;
     }
     center_calls = 0;
-    auto cancelled = adopt_object(native_result(lmx_kernel_integration_tanh_sinh,
-        control_callbacks[2], zero, one, parsed("1e-30"), 20000, 30));
-    return center_calls == 11 && has_error(cancelled.get(), "Cancelled",
-        "quadrature.center", "eleventh center sample");
+    return rejects(tanh_key, {precision, Value(LmInt{20000}), parsed("1e-30"), one, zero, control_callbacks[2]},
+        MathErrorCode::Cancelled, "eleventh center sample", "quadrature.center") && center_calls == 11;
 }
 
 bool optimizer_controls_probe() {
     const Value zero(LmInt{0}), initial = parsed("vector(1)");
-    const auto check = [](const AdtObj* result, bool converged, const char* status) {
-        const auto* value = decomposition_value(result, adt_type::OptimizeResult);
-        return value && value->field(0) && value->field(1) &&
-            value->field(1)->kind == ValueKind::Bool && value->field(1)->bool_val == converged &&
-            value->field(2) && real(*value->field(2)) == 1 && value->field(4) &&
-            std::string_view(checked_object<StringObj>(borrow(*value->field(4)))->c_str()) == status;
+    const auto check = [](const TupleObj* value, bool converged, const char* status) {
+        const auto* point = decomposition_field(value, 0, lmcas::ExpressionKind::Vector);
+        return point && point->math_val.child_count() == 1 &&
+            value->get(1).kind == ValueKind::Bool && value->get(1).bool_val == converged &&
+            real(value->get(2)) == 1 && value->get(3).kind == ValueKind::Math &&
+            checked_object<StringObj>(&value->get(4))->value() == status;
     };
-    for (const auto optimizer : {lmx_kernel_optimization_gradient_descent,
-            lmx_kernel_optimization_limited_memory_broyden_fletcher_goldfarb_shanno}) {
+    const Value precision(LmInt{80}), iterations(LmInt{1});
+    for (const auto optimizer : {"@optimize.optimization_gradient_descent",
+            "@optimize.optimization_limited_memory_broyden_fletcher_goldfarb_shanno"}) {
         objective_calls = 0;
-        auto result = adopt_object(native_result(optimizer,
-            control_callbacks[3], control_callbacks[4], initial, zero, zero, 1, 80));
-        if (!check(result.get(), true, "none") || objective_calls <= 53) {
-            std::cerr << "minimizer calls=" << objective_calls;
-            if (result && result->field(0)) std::cerr << ' ' << result->field(0)->to_string();
-            std::cerr << '\n';
+        auto result = builtin_result(optimizer,
+            {precision, iterations, zero, zero, initial, control_callbacks[4], control_callbacks[3]});
+        const auto* output = result_tuple(result, 5);
+        if (!check(output, true, "none") || objective_calls <= 53) {
+            std::cerr << "minimizer calls=" << objective_calls << ' ' << result.to_string() << '\n';
             return false;
         }
-        const auto* output = decomposition_value(result.get(), adt_type::OptimizeResult);
-        if (element(*output->field(0), 0) != 0 || real(*output->field(3)) != 0) return false;
+        if (element(output->get(0), 0) != 0 || real(output->get(3)) != 0) return false;
     }
     residual_calls = 0;
-    auto lm = adopt_object(native_result(lmx_kernel_optimization_levenberg_marquardt_with_jacobian,
-        control_callbacks[5], control_callbacks[6], parsed("vector(0)"), zero, zero, 1, 80));
-    if (!check(lm.get(), false, "max_iter") || residual_calls != 23) {
-        std::cerr << "LM calls=" << residual_calls;
-        if (lm && lm->field(0)) std::cerr << ' ' << lm->field(0)->to_string();
-        std::cerr << '\n';
+    auto lm = builtin_result("@optimize.optimization_levenberg_marquardt_with_jacobian",
+        {precision, iterations, zero, zero, parsed("vector(0)"), control_callbacks[6], control_callbacks[5]});
+    const auto accepted = std::move(last_lm_trial);
+    const auto rejected = std::move(previous_lm_trial);
+    const auto* output = result_tuple(lm, 5);
+    if (!check(output, false, "max_iter") || residual_calls <= 20 ||
+        kernel_take(lmcas::numeric_compare(rejected.math_val,
+            Value(LmInt{1}).math_val, math_context()), "test.rejected") < 0) {
+        std::cerr << "LM calls=" << residual_calls << ' ' << lm.to_string() << '\n';
         return false;
     }
-    const auto* output = decomposition_value(lm.get(), adt_type::OptimizeResult);
-    return element(*output->field(0), 0) < 0 &&
-        kernel_take(lmcas::numeric_compare(output->field(3)->math_val,
+    const auto& residual = output->get(3).math_val;
+    return element(output->get(0), 0) < 0 &&
+        kernel_take(lmcas::numeric_compare(residual,
+            accepted.math_val, math_context()), "test.accepted") == 0 &&
+        kernel_take(lmcas::numeric_compare(residual,
             zero.math_val, math_context()), "test.residual") > 0 &&
-        kernel_take(lmcas::numeric_compare(output->field(3)->math_val,
+        kernel_take(lmcas::numeric_compare(residual,
             Value(LmInt{1}).math_val, math_context()), "test.residual") < 0;
 }
 
 bool ode_controls_probe() {
     const Value zero(LmInt{0}), one(LmInt{1});
     jacobian_calls = 0;
-    auto result = adopt_object(native_result(
-        lmx_kernel_ordinary_differential_equations_implicit_euler_with_jacobian,
-        control_callbacks[7], control_callbacks[8], parsed("vector(1)"), zero, one,
-        parsed("0.1"), parsed("1e-15"), zero, 1, 80));
+    auto result = builtin_result("@ode.ordinary_differential_equations_implicit_euler_with_jacobian",
+        {Value(LmInt{80}), one, zero, parsed("1e-15"), parsed("0.1"), one, zero,
+         parsed("vector(1)"), control_callbacks[8], control_callbacks[7]});
+    const auto* value = result_tuple(result, 6);
     return jacobian_calls > 50 && jacobian_calls < 80 &&
-        has_error(result.get(), "ConvergenceFailure",
-            "lmx_kernel_ordinary_differential_equations_implicit_euler_with_jacobian",
-            "max steps reached");
+        decomposition_field(value, 0, lmcas::ExpressionKind::Vector) &&
+        value->get(1).kind == ValueKind::Bool && !value->get(1).bool_val &&
+        real(value->get(2)) == 1 && real(value->get(4)) == 0.1 &&
+        checked_object<StringObj>(&value->get(5))->value() == "step_limit";
+}
+
+bool root_controls_probe() {
+    constexpr auto key = "@nonlinear.nonlinear_equations_bisection";
+    const Value precision(LmInt{30}), zero(LmInt{0}), one(LmInt{1}), tolerance = parsed("1e-10");
+    center_calls = 0;
+    auto result = builtin_result(key, {precision, one, zero, tolerance, one, Value(1, 2), control_callbacks[2]});
+    const auto* fields = result_tuple(result, 6);
+    if (!fields || fields->get(0).kind != ValueKind::Bool || !fields->get(0).bool_val ||
+        real(fields->get(1)) != 0 || real(fields->get(2)) != 0.5 || real(fields->get(3)) != 0 ||
+        real(fields->get(4)) != 0 || checked_object<StringObj>(&fields->get(5))->value() != "residual_tolerance")
+        return false;
+    return rejects(key, {precision, zero, zero, tolerance, one, zero, control_callbacks[1]},
+        MathErrorCode::InvalidArgument, "nonlinear: iteration count must be positive", "bisection");
 }
 
 LmInt controls_entry() noexcept {
     try {
         const std::pair<const char*, bool (*)()> probes[] = {
+            {"root controls", root_controls_probe},
             {"quadrature controls", quadrature_controls_probe},
             {"optimizer controls", optimizer_controls_probe},
             {"ODE controls", ode_controls_probe}
@@ -1090,16 +971,95 @@ bool numerical_controls_probe() {
 
 bool copied_inputs_probe() {
     Value input = parsed("vector(1,2,3,4)");
-    auto rng = make_owned_object<runtime::RandomObj>(kernel_take(
-        lmcas::random::Generator::create(12345, math_context()), "test.random"));
-    auto result = adopt_object(native_result(lmx_kernel_random_shuffle, rng.get(), input));
-    const auto* field = result && result->constructor() == "Ok" ? result->field(0) : nullptr;
-    if (!field || field->kind != ValueKind::Math || field->math_val.child_count() != 4 ||
-        input != parsed("vector(1,2,3,4)")) return false;
+    auto rng = take_object_value(make_owned_object<runtime::RandomObj>(kernel_take(
+        lmcas::random::Generator::create(12345, math_context()), "test.random")), ValueKind::Random);
+    auto result = builtin_result("@random.random_shuffle", {input, rng});
+    if (result.kind != ValueKind::Math || result.math_val.kind() != lmcas::ExpressionKind::Vector ||
+        result.math_val.child_count() != 4 || input != parsed("vector(1,2,3,4)")) return false;
     std::array<double, 4> sorted{};
-    for (std::size_t i = 0; i != sorted.size(); ++i) sorted[i] = element(*field, i);
+    for (std::size_t i = 0; i != sorted.size(); ++i) sorted[i] = element(result, i);
     std::ranges::sort(sorted);
     return sorted == std::array<double, 4>{1, 2, 3, 4};
+}
+
+bool solution_display_probe() {
+    const auto x = parsed("x");
+    const auto solve = [&](const char* left, const char* right) {
+        const Value arguments[] = {
+            x, runtime::numeric_binary(runtime::Opcode::ICmpEq, parsed(left), parsed(right))};
+        return runtime::display_value(runtime::call_builtin(
+            *runtime::find_builtin("@cas.solve_symbol"), arguments + 2, 2));
+    };
+    const auto pair = solve("x^2", "1");
+    const auto periodic = solve("sin(x)", "0");
+    const Value real(new StringObj("Real"));
+    const auto coordinates = expressions_value({x.math_val, parsed("y").math_val});
+    const auto held = call("@cas.solve_system_symbols",
+        {real, coordinates, expressions_value({parsed("sin(x)").math_val})});
+    const auto line = call("@cas.solve_system_symbols",
+        {real, coordinates, expressions_value({parsed("x-y").math_val})});
+    if (!rejects("@cas.cas_set_to_array_2", {held}, MathErrorCode::Inconclusive) ||
+        !rejects("@cas.cas_set_to_array_2", {line}, MathErrorCode::Inconclusive)) return false;
+    return (pair == "{-1, 1}" || pair == "{1, -1}") &&
+           solve("x^2+1", "0") == "{}" && solve("abs(x)", "x") == "[0, +∞)" &&
+           periodic.starts_with('{') && periodic.ends_with('}') &&
+           periodic.find("pi") != std::string::npos && periodic.find(" ∈ Z") != std::string::npos;
+}
+
+bool ideal_error_probe(const Value& symbols, const Value& invalid) {
+    constexpr auto bad = MathErrorCode::InvalidArgument;
+    constexpr auto symbol = "expected a single symbol";
+    const Value missing(static_cast<runtime::Object*>(nullptr));
+    const Value negative(LmInt{-1});
+    for (const auto* key : {"@cas.equation_solving.groebner_symbols", "@cas.equation_solving.reduced_symbols"}) {
+        if (!rejects(key, {invalid, invalid}, bad, symbol) ||
+            !rejects(key, {symbols, invalid}, MathErrorCode::DomainError)) return false;
+    }
+    constexpr auto membership = "@cas.equation_solving.membership_symbols";
+    constexpr auto eliminate = "@cas.equation_solving.eliminate_symbols";
+    if (!rejects(membership, {invalid, missing, missing}, bad, symbol) ||
+        !rejects(membership, {symbols, missing, missing}, bad) ||
+        !rejects(eliminate, {negative, invalid, invalid}, bad, symbol) ||
+        !rejects(eliminate, {negative, symbols, invalid}, bad, "invalid elimination count")) return false;
+
+    const auto* build = runtime::find_builtin("@cas.equation_solving.groebner_symbols");
+    const auto x = parsed("x");
+    const auto y = parsed("y");
+    const auto xy = expressions_value({x.math_val, y.math_val});
+    const Value point_args[] = {symbols, symbols};
+    const Value line_args[] = {xy, symbols};
+    const auto point = runtime::call_builtin(*build, point_args + 2, 2);
+    const auto line = runtime::call_builtin(*build, line_args + 2, 2);
+    const auto lex = take_object_value(make_owned_object<StringObj>("Lex"));
+    const auto unknown = take_object_value(make_owned_object<StringObj>("Lexical"));
+    constexpr auto fglm = "@cas.equation_solving.fglm_symbols";
+    if (!rejects(fglm, {lex, xy, line}, MathErrorCode::DomainError) ||
+        !rejects(fglm, {lex, expressions_value({y.math_val}), point}, bad) ||
+        !rejects(fglm, {unknown, symbols, point}, bad, "unknown monomial order") ||
+        !rejects("@cas.equation_solving.groebner_order_symbols", {unknown, symbols, symbols},
+                 bad, "unknown monomial order") ||
+        !rejects("@cas.equation_solving.eliminate", {Value(LmInt{2}), point},
+                 bad, "invalid elimination count")) return false;
+
+    const auto input = parsed("a/a");
+    const auto one = runtime::call_builtin(*runtime::find_builtin("@cas.simplify"), &input + 1, 1);
+    const Value guarded_args[] = {symbols, runtime::inherit_math_info(symbols, one)};
+    const auto guarded = runtime::call_builtin(*build, guarded_args + 2, 2);
+    return rejects("@cas.equation_solving.membership", {guarded, x}, MathErrorCode::Inconclusive) &&
+           rejects(membership, {symbols, guarded_args[1], x}, MathErrorCode::Inconclusive);
+}
+
+bool conditional_result_probe() {
+    const auto input = parsed("a/a");
+    const auto one = runtime::call_builtin(*runtime::find_builtin("@cas.simplify"), &input + 1, 1);
+    if (one.kind != ValueKind::Math || !one.math_info || one.math_info->conditions.empty() ||
+        one.math_info->unevaluated || !lmcas::same_structure(one.math_val, Value(LmInt{1}).math_val))
+        return false;
+    const auto three = runtime::numeric_binary(runtime::Opcode::IAdd, one, Value(LmInt{2}));
+    if (!three.math_info || three.math_info->conditions.size() != one.math_info->conditions.size() ||
+        !lmcas::same_structure(three.math_val, Value(LmInt{3}).math_val)) return false;
+    return std::ranges::equal(one.math_info->conditions, three.math_info->conditions,
+        [](const auto& a, const auto& b) { return lmcas::semantics::same_structure(a, b); });
 }
 
 bool real_math_probe() {
@@ -1109,39 +1069,27 @@ bool real_math_probe() {
     Value invalid(new runtime::MathErrorObj({MathErrorCode::ParseError,
         "parse_expr", "bad expression"}), ValueKind::MathError);
 
-    auto log_value = adopt_object(native_result(lmx_kernel_math_log2, eight));
-    auto exp_value = adopt_object(native_result(lmx_kernel_math_exp2, three));
-    auto hypot_value = adopt_object(native_result(lmx_kernel_math_hypot, three, four));
-    auto log_unbound = adopt_object(native_result(lmx_kernel_math_log2, symbol));
-    auto exp_unbound = adopt_object(native_result(lmx_kernel_math_exp2, symbol));
-    auto hypot_unbound = adopt_object(native_result(lmx_kernel_math_hypot, three, symbol));
-    auto log_invalid = adopt_object(native_result(lmx_kernel_math_log2, invalid));
-    auto exp_invalid = adopt_object(native_result(lmx_kernel_math_exp2, invalid));
-    auto hypot_invalid = adopt_object(native_result(lmx_kernel_math_hypot, invalid, four));
+    constexpr auto log2 = "@math.math_log2";
+    constexpr auto exp2 = "@math.math_exp2";
+    constexpr auto hypot = "@math.math_hypot";
+    auto log_value = builtin_result(log2, {eight});
+    auto exp_value = builtin_result(exp2, {three});
+    auto hypot_value = builtin_result(hypot, {four, three});
+    auto log_unbound = builtin_result(log2, {symbol});
+    auto exp_unbound = builtin_result(exp2, {symbol});
 
-    return has_number(log_value.get(), 3.0) &&
-           has_number(exp_value.get(), 8.0) &&
-           has_number(hypot_value.get(), 5.0) &&
-           has_bound_number(log_unbound.get(), 8, 3.0) &&
-           has_bound_number(exp_unbound.get(), 3, 8.0) &&
-           has_error(hypot_unbound.get(), "Inconclusive") &&
-           has_error(log_invalid.get(), "ParseError", "parse_expr") &&
-           has_error(exp_invalid.get(), "ParseError", "parse_expr") &&
-           has_error(hypot_invalid.get(), "ParseError", "parse_expr");
+    return has_number(log_value, 3.0) &&
+           has_number(exp_value, 8.0) &&
+           has_number(hypot_value, 5.0) &&
+           has_bound_number(log_unbound, 8, 3.0) &&
+           has_bound_number(exp_unbound, 3, 8.0) &&
+           rejects(hypot, {symbol, three}, MathErrorCode::Inconclusive) &&
+           rejects(log2, {invalid}, MathErrorCode::ParseError, "bad expression", "parse_expr") &&
+           rejects(exp2, {invalid}, MathErrorCode::ParseError, "bad expression", "parse_expr") &&
+           rejects(hypot, {four, invalid}, MathErrorCode::ParseError, "bad expression", "parse_expr");
 }
 
-const runtime::TupleObj* result_tuple(const AdtObj* result,
-                                      std::size_t size) {
-    const auto* field = result && result->type_name() == "Result" &&
-                                 result->constructor() == "Ok"
-                            ? result->field(0) : nullptr;
-    if (!field || field->kind != ValueKind::Tuple || !field->obj ||
-        field->obj->get_kind() != runtime::ObjectKind::Tuple) return nullptr;
-    const auto* tuple = static_cast<const runtime::TupleObj*>(field->obj);
-    return tuple->size() == size ? tuple : nullptr;
-}
-
-bool quadrature_tuple(const AdtObj* result) {
+bool quadrature_tuple(const Value& result) {
     const auto* tuple = result_tuple(result, 2);
     if (!tuple) return false;
     const auto& value = tuple->get(0);
@@ -1152,30 +1100,33 @@ bool quadrature_tuple(const AdtObj* result) {
            real(error) >= 0.0 && real(error) < 1e-12;
 }
 
+constexpr auto simpson_name = "@cas.computer_algebra_integrate_simpson_by_name";
+constexpr auto gaussian_name = "@cas.computer_algebra_integrate_gaussian_by_name";
+constexpr auto adaptive_name = "@cas.computer_algebra_integrate_adaptive_by_name";
+constexpr auto laplace_names = "@cas.integral_transforms.computer_algebra_integral_transforms_laplace_by_names";
+constexpr auto fourier_names = "@cas.integral_transforms.computer_algebra_integral_transforms_fourier_by_names";
+
 bool quadrature_tuple_probe() {
-    const StringObj x_name("x");
+    const Value x_name(new StringObj("x"));
     Value expression = parsed("x^2"), variable = parsed("x");
-    Value lower(LmInt{0}), upper(LmInt{1});
+    Value lower(LmInt{0}), upper(LmInt{1}), precision(LmInt{15});
     Value tolerance = parsed("1e-10");
     for (const bool symbol : {false, true}) {
-        auto simpson = adopt_object(symbol
-            ? native_result(lmx_kernel_computer_algebra_integrate_simpson_by_symbol, expression, variable, lower, upper, 8, 15)
-            : native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name, expression, &x_name, lower, upper, 8, 15));
-        auto gaussian = adopt_object(symbol
-            ? native_result(lmx_kernel_computer_algebra_integrate_gaussian_by_symbol, expression, variable, lower, upper, 3, 15)
-            : native_result(lmx_kernel_computer_algebra_integrate_gaussian_by_name, expression, &x_name, lower, upper, 3, 15));
-        auto adaptive = adopt_object(symbol
-            ? native_result(lmx_kernel_computer_algebra_integrate_adaptive_by_symbol, expression, variable, lower, upper, tolerance, 12, 15)
-            : native_result(lmx_kernel_computer_algebra_integrate_adaptive_by_name, expression, &x_name, lower, upper, tolerance, 12, 15));
-        if (!quadrature_tuple(simpson.get()) ||
-            !quadrature_tuple(gaussian.get()) ||
-            !quadrature_tuple(adaptive.get())) return false;
+        const auto& coordinate = symbol ? variable : x_name;
+        auto simpson = builtin_result(symbol ? "@cas.computer_algebra_integrate_simpson_by_symbol" : simpson_name,
+            {precision, Value(LmInt{8}), upper, lower, coordinate, expression});
+        auto gaussian = builtin_result(symbol ? "@cas.computer_algebra_integrate_gaussian_by_symbol" : gaussian_name,
+            {precision, Value(LmInt{3}), upper, lower, coordinate, expression});
+        auto adaptive = builtin_result(symbol ? "@cas.computer_algebra_integrate_adaptive_by_symbol" : adaptive_name,
+            {precision, Value(LmInt{12}), tolerance, upper, lower, coordinate, expression});
+        if (!quadrature_tuple(simpson) || !quadrature_tuple(gaussian) ||
+            !quadrature_tuple(adaptive)) return false;
     }
     Value fourth_power = parsed("x^4");
-    auto simpson = adopt_object(native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name, fourth_power, &x_name, lower, upper, 4, 15));
-    const auto* simpson_tuple = result_tuple(simpson.get(), 2);
-    auto gaussian = adopt_object(native_result(lmx_kernel_computer_algebra_integrate_gaussian_by_name, expression, &x_name, lower, upper, 1, 15));
-    const auto* gaussian_tuple = result_tuple(gaussian.get(), 2);
+    auto simpson = builtin_result(simpson_name, {precision, Value(LmInt{4}), upper, lower, x_name, fourth_power});
+    const auto* simpson_tuple = result_tuple(simpson, 2);
+    auto gaussian = builtin_result(gaussian_name, {precision, Value(LmInt{1}), upper, lower, x_name, expression});
+    const auto* gaussian_tuple = result_tuple(gaussian, 2);
     if (!simpson_tuple || !gaussian_tuple ||
         simpson_tuple->get(0).kind != ValueKind::Math ||
         simpson_tuple->get(1).kind != ValueKind::Math ||
@@ -1229,7 +1180,7 @@ bool condition_samples_match(const ArrayObj& conditions, const Value& expected) 
     return true;
 }
 
-bool transform_tuple(const AdtObj* result, const Value& expression,
+bool transform_tuple(const Value& result, const Value& expression,
                      const Value* condition, const Value* roc) {
     const auto* tuple = result_tuple(result, 3);
     if (!tuple || !expression_value(tuple->get(0), expression.math_val)) return false;
@@ -1248,25 +1199,25 @@ Value positive(std::string_view variable) {
 }
 
 bool transform_tuple_probe() {
-    const StringObj t_name("t"), s_name("s"), omega_name("omega");
+    const Value t_name(new StringObj("t")), s_name(new StringObj("s")), omega_name(new StringObj("omega"));
     Value one(LmInt{1}), t = parsed("t"), s = parsed("s");
     const auto reciprocal = parsed("1/s");
     const auto roc = positive("s");
-    auto names = adopt_object(native_result(lmx_kernel_computer_algebra_integral_transforms_laplace_by_names, one, &t_name, &s_name));
-    auto symbols = adopt_object(native_result(lmx_kernel_computer_algebra_integral_transforms_laplace_by_symbols, one, t, s));
-    if (!transform_tuple(names.get(), reciprocal, nullptr, &roc) ||
-        !transform_tuple(symbols.get(), reciprocal, nullptr, &roc)) return false;
+    auto names = builtin_result(laplace_names, {s_name, t_name, one});
+    auto symbols = builtin_result("@cas.integral_transforms.computer_algebra_integral_transforms_laplace_by_symbols",
+        {s, t, one});
+    if (!transform_tuple(names, reciprocal, nullptr, &roc) ||
+        !transform_tuple(symbols, reciprocal, nullptr, &roc)) return false;
 
     auto assumptions = kernel_take(lmcas::Assumptions::create({
         {parsed("a").math_val, lmcas::semantics::Property::Real},
         {t.math_val, lmcas::semantics::Property::Real}}, math_context()), "test");
     runtime::MathScope scope({}, {}, assumptions);
     Value input = parsed("3*exp(-2*a*abs(t))");
-    auto fourier = adopt_object(native_result(lmx_kernel_computer_algebra_integral_transforms_fourier_by_names,
-        input, &t_name, &omega_name));
+    auto fourier = builtin_result(fourier_names, {omega_name, t_name, input});
     const auto expected = parsed("12*a/(4*a^2+omega^2)");
     const auto condition = positive("a");
-    const auto* tuple = result_tuple(fourier.get(), 3);
+    const auto* tuple = result_tuple(fourier, 3);
     const auto omega = parsed("omega");
     const std::vector<lmcas::semantics::Condition> region{
         {omega.math_val, lmcas::semantics::Property::Real}};
@@ -1283,7 +1234,9 @@ bool transform_tuple_probe() {
 }
 
 bool tuple_allocation_probe() {
-    const StringObj x_name("x"), t_name("t"), s_name("s"), omega_name("omega");
+    const Value x_name(new StringObj("x")), t_name(new StringObj("t"));
+    const Value s_name(new StringObj("s")), omega_name(new StringObj("omega"));
+    const Value precision(LmInt{15}), intervals(LmInt{8}), points(LmInt{3}), depth(LmInt{12});
     Value expression = parsed("x^2"), lower(LmInt{0}), upper(LmInt{1});
     Value tolerance = parsed("1e-10"), one(LmInt{1});
     auto assumptions = kernel_take(lmcas::Assumptions::create({
@@ -1291,25 +1244,27 @@ bool tuple_allocation_probe() {
         {parsed("t").math_val, lmcas::semantics::Property::Real}}, math_context()), "test");
     runtime::MathScope scope({}, {}, assumptions);
     Value fourier = parsed("3*exp(-2*a*abs(t))");
-    for (int operation = 0; operation != 5; ++operation) {
-        const auto invoke = [&]() -> AdtObj* {
+    constexpr std::string_view operations[] = {
+        "integrate_simpson", "integrate_gaussian", "integrate_adaptive", "laplace", "fourier"};
+    for (std::size_t operation = 0; operation != std::size(operations); ++operation) {
+        const auto invoke = [&] {
             switch (operation) {
-            case 0: return native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name, expression, &x_name, lower, upper, 8, 15);
-            case 1: return native_result(lmx_kernel_computer_algebra_integrate_gaussian_by_name, expression, &x_name, lower, upper, 3, 15);
-            case 2: return native_result(lmx_kernel_computer_algebra_integrate_adaptive_by_name, expression, &x_name, lower, upper, tolerance, 12, 15);
-            case 3: return native_result(lmx_kernel_computer_algebra_integral_transforms_laplace_by_names, one, &t_name, &s_name);
-            default: return native_result(lmx_kernel_computer_algebra_integral_transforms_fourier_by_names, fourier, &t_name, &omega_name);
+            case 0: return builtin_result(simpson_name, {precision, intervals, upper, lower, x_name, expression});
+            case 1: return builtin_result(gaussian_name, {precision, points, upper, lower, x_name, expression});
+            case 2: return builtin_result(adaptive_name, {precision, depth, tolerance, upper, lower, x_name, expression});
+            case 3: return builtin_result(laplace_names, {s_name, t_name, one});
+            default: return builtin_result(fourier_names, {omega_name, t_name, fourier});
             }
         };
         std::size_t count = 0;
         for (std::size_t ordinal = 0; ordinal <= count; ++ordinal) {
             runtime::MathScope invocation({}, {}, assumptions);
             test::AllocationProbeScope probe(ordinal == 0 ? std::numeric_limits<std::size_t>::max() : ordinal);
-            auto result = adopt_object(invoke());
+            auto result = allocation_result(invoke, operations[operation]);
             test::allocation_probe_stop();
             const bool correct = ordinal == 0
-                ? result_tuple(result.get(), operation < 3 ? 2 : 3) != nullptr
-                : probe.failed() && (!result || has_error(result.get(), "AllocationFailure"));
+                ? result && result_tuple(*result, operation < 3 ? 2 : 3)
+                : probe.failed() && !result;
             if (ordinal == 0) count = probe.count();
             result.reset();
             if (!correct || count == 0 || probe.outstanding() != 0) return false;
@@ -1319,49 +1274,35 @@ bool tuple_allocation_probe() {
 }
 
 bool real_evaluation_probe() {
-    constexpr const char* operation = "lmx_kernel_computer_algebra_evaluate_real_with_assumptions";
+    constexpr auto evaluate = "@cas.computer_algebra_evaluate_real_with_assumptions";
     auto snapshot = kernel_take(lmcas::Assumptions::empty(math_context()), "test.assumptions");
-    auto assumptions = make_owned_object<runtime::AssumptionsObj>(snapshot);
+    const auto context = take_object_value(make_owned_object<runtime::AssumptionsObj>(snapshot),
+        ValueKind::Assumptions);
+    const auto* assumptions = checked_object<runtime::AssumptionsObj>(borrow(context));
     const Value request = parsed("derivative(\"real\",q,2,abs(q))");
     const auto* outer = &math_context();
-    auto result = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(), request));
-    if (!result || result->constructor() != "Ok" || !result->field(0)) return false;
-    const auto* value = checked_object<AdtObj>(borrow(*result->field(0)));
-    if (value->type_name() != adt_type::ExpressionResult || value->constructor() != "Value" ||
-        !value->field(0) || !expression_value(*value->field(0), Value(LmInt{1}).math_val) ||
+    auto result = builtin_result(evaluate, {request, context});
+    if ((result.math_info && (result.math_info->unevaluated || !result.math_info->conditions.empty())) ||
+        !expression_value(result, Value(LmInt{1}).math_val) ||
         assumptions->snapshot() != snapshot || &math_context() != outer) return false;
 
-    auto null_context = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, nullptr, request));
-    auto null_expression = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(), nullptr));
-    auto wrong_context = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, Value(LmInt{1}), request));
-    auto wrong_expression = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(), Value(false)));
-    auto complex = adopt_object(native_result(
-        lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(),
-        parsed("derivative(\"complex\",q,2,q^2)")));
-    if (!has_error(null_context.get(), "InvalidArgument") ||
-        !has_error(null_expression.get(), "InvalidArgument") ||
-        !has_error(wrong_context.get(), "DomainError") ||
-        !has_error(wrong_expression.get(), "DomainError") ||
-        !has_error(complex.get(), "InvalidArgument", operation)) return false;
+    const Value missing(static_cast<runtime::Object*>(nullptr));
+    if (!rejects(evaluate, {request, missing}, MathErrorCode::InvalidArgument) ||
+        !rejects(evaluate, {missing, context}, MathErrorCode::InvalidArgument) ||
+        !rejects(evaluate, {request, Value(LmInt{1})}, MathErrorCode::DomainError) ||
+        !rejects(evaluate, {Value(false), context}, MathErrorCode::DomainError) ||
+        !rejects(evaluate, {parsed("derivative(\"complex\",q,2,q^2)"), context},
+                 MathErrorCode::InvalidArgument, {}, "eval_real")) return false;
     {
         lmcas::Budget budget;
         budget.max_steps = 0;
         runtime::MathScope limited(budget, {});
-        auto exhausted = adopt_object(native_result(
-            lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(), request));
-        if (!has_error(exhausted.get(), "ResourceLimit", operation)) return false;
+        if (!rejects(evaluate, {request, context}, MathErrorCode::ResourceLimit, {}, "eval_real")) return false;
     }
     {
         runtime::MathScope cancelled({}, {});
         cancelled.context().cancel();
-        auto stopped = adopt_object(native_result(
-            lmx_kernel_computer_algebra_evaluate_real_with_assumptions, assumptions.get(), request));
-        if (!has_error(stopped.get(), "Cancelled", operation)) return false;
+        if (!rejects(evaluate, {request, context}, MathErrorCode::Cancelled, {}, "eval_real")) return false;
     }
     return assumptions->snapshot() == snapshot && &math_context() == outer;
 }
@@ -1376,82 +1317,94 @@ bool numeric_status_probe() {
         {lmcas::ErrorCode::ConflictingRules, "ConflictingRules"},
         {lmcas::ErrorCode::InvalidPatternVariables, "InvalidPatternVariables"}};
     for (const auto& [code, name] : codes) {
-        auto result = adopt_object(result_error(lmcas::Failure{code, "original failure"}, "original.operation"));
-        if (!has_error(result.get(), name, "original.operation", "original failure")) return false;
+        const lmcas::Failure failure{code, "original failure", 37, 0x12};
+        const runtime::VmFault fault(runtime::math_error(failure, "original.operation"));
+        const auto& error = fault.math_error();
+        if (!error || std::string_view(runtime::math_error_name(error->code)) != name ||
+            error->operation != "original.operation" || error->message != failure.message ||
+            error->offset != failure.offset || error->numeric_status != failure.numeric_status) return false;
     }
     return true;
 }
 
 bool numeric_root_probe() {
-    const auto root = [](Value number) {
-        return take_object_value(make_owned_object<AdtObj>(adt_type::RootResult, "RootResult",
-            std::vector<Value>{Value(true), Value(LmInt{1}), std::move(number)}));
+    const auto root = [](const Value& number) {
+        return runtime::tuple_value({Value(true), Value(LmInt{1}), number,
+            Value(LmInt{0}), Value(LmInt{0}), Value(new StringObj("ok"))});
+    };
+    static constexpr uint8_t descriptor[] = {
+        3, 6, 6, static_cast<uint8_t>(ValueKind::Bool), UINT8_MAX,
+        1, 1, 1, 0, 1, 0, 1, 0,
+        6, static_cast<uint8_t>(ValueKind::Obj), static_cast<uint8_t>(runtime::ObjectKind::String)};
+    const auto contract = runtime::native_numeric_contract(descriptor, sizeof(descriptor));
+    const auto publish = [&](Value tuple) {
+        runtime::declare_value_type(tuple, contract);
+        return tuple;
     };
     for (const Value& number : {Value(LmInt{1}), Value(1, 2), Value(-0.0), parsed("x"), parsed("complex(1,1)")}) {
-        Value owner = root(number);
-        Value extracted = take_value(native_call(lmx_kernel_nonlinear_equations_root, owner));
-        owner = Value{};
+        auto tuple = publish(root(number));
+        const auto* fields = checked_object<runtime::TupleObj>(borrow(tuple));
+        if (fields->size() != 6 || !fields->get(0).bool_val || real(fields->get(1)) != 1 ||
+            real(fields->get(3)) != 0 || real(fields->get(4)) != 0 ||
+            checked_object<StringObj>(borrow(fields->get(5)))->value() != "ok") return false;
+        const Value extracted = fields->get(2);
+        tuple = Value{};
         if (extracted != number) return false;
     }
     const Value failure(new runtime::MathErrorObj({MathErrorCode::DomainError,
-        "root.expression", "invalid root"}), ValueKind::MathError);
-    Value owner = root(failure);
-    const Handle extracted(native_call(lmx_kernel_nonlinear_equations_root, owner), lmx_valueRelease);
-    if (!extracted) return false;
-    const auto& failure_value = borrow_value(extracted.get());
-    if (failure_value.kind != ValueKind::MathError ||
-        static_cast<runtime::MathErrorObj*>(failure_value.obj)->error().operation != "root.expression" ||
-        static_cast<runtime::MathErrorObj*>(failure_value.obj)->error().code != MathErrorCode::DomainError ||
-        static_cast<runtime::MathErrorObj*>(failure_value.obj)->error().message != "invalid root") return false;
-    const Value missing = take_object_value(make_owned_object<AdtObj>(
-        adt_type::RootResult, "RootResult", std::vector<Value>{}));
-    const Value scalar(LmInt{1});
-    const std::pair<const Value*, MathErrorCode> invalid[] = {
-        {nullptr, MathErrorCode::InvalidArgument},
-        {&missing, MathErrorCode::InvalidArgument},
-        {&scalar, MathErrorCode::DomainError}
-    };
-    for (const auto& [input, expected] : invalid) {
-        const Handle output(lmx_kernel_nonlinear_equations_root(input ? borrow(*input) : nullptr), lmx_valueRelease);
-        if (!output) return false;
-        const auto& value = borrow_value(output.get());
-        if (value.kind != ValueKind::MathError ||
-            static_cast<runtime::MathErrorObj*>(value.obj)->error().code != expected) return false;
+        "root.expression", "invalid root", runtime::SourceLocation{"root.lm", 7, 12}}), ValueKind::MathError);
+    try {
+        (void)publish(root(failure));
+        return false;
+    } catch (const runtime::VmFault& fault) {
+        const auto& error = fault.math_error();
+        if (!error || error->operation != "root.expression" ||
+            error->code != MathErrorCode::DomainError || error->message != "invalid root" ||
+            !error->location || error->location->file != "root.lm" ||
+            error->location->line != 7 || error->location->column != 12) return false;
+    }
+    const Value missing = runtime::tuple_value({});
+    for (const auto& invalid : {Value{}, missing, Value(LmInt{1})}) {
+        try {
+            (void)publish(invalid);
+            return false;
+        } catch (const runtime::VmFault& fault) {
+            if (!fault.math_error() || fault.math_error()->code != MathErrorCode::DomainError ||
+                fault.math_error()->operation != "contract" || fault.math_error()->message != "tuple shape mismatch")
+                return false;
+        }
     }
     return true;
 }
 
 bool lifecycle_failure_probe() {
-    const StringObj x_name("x");
     Value expression = parsed("x"), lower(LmInt{0}), upper(LmInt{1});
+    const Value precision(LmInt{15}), intervals(LmInt{10});
     std::array<bool, 2> correct{};
     std::array<std::thread, 2> workers;
     for (std::size_t index = 0; index != workers.size(); ++index) {
         workers[index] = std::thread([&, index] {
             try {
+                const Value x_name(new StringObj("x"));
+                const std::initializer_list<Value> stack{precision, intervals, upper, lower, x_name, expression};
                 {
                     runtime::MathScope cancelled({}, {});
                     std::thread cancel([&] { cancelled.context().cancel(); });
                     cancel.join();
-                    auto result = adopt_object(native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name,
-                        expression, &x_name, lower, upper, 10, 15));
-                    if (!has_error(result.get(), "Cancelled")) return;
+                    if (!rejects(simpson_name, stack, MathErrorCode::Cancelled, {}, "integrate_simpson")) return;
                 }
                 {
                     lmcas::Budget budget;
                     budget.max_steps = 0;
                     runtime::MathScope limited(budget, {});
-                    auto result = adopt_object(native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name,
-                        expression, &x_name, lower, upper, 10, 15));
-                    if (!has_error(result.get(), "ResourceLimit")) return;
+                    if (!rejects(simpson_name, stack, MathErrorCode::ResourceLimit, {}, "integrate_simpson")) return;
                 }
                 {
                     runtime::MathScope scope({}, {});
                     const auto* outer = &scope.context();
                     { runtime::MathScope nested; if (&nested.context() != outer) return; }
-                    auto result = adopt_object(native_result(lmx_kernel_computer_algebra_integrate_simpson_by_name,
-                        expression, &x_name, lower, upper, 10, 15));
-                    const auto* tuple = result_tuple(result.get(), 2);
+                    auto result = builtin_result(simpson_name, stack);
+                    const auto* tuple = result_tuple(result, 2);
                     correct[index] = tuple && std::abs(real(tuple->get(0)) - 0.5) < 1e-12;
                 }
             } catch (...) {}
@@ -1470,53 +1423,53 @@ bool metadata_probe(bool allocation_failures) {
     Value sparse(new runtime::SparseMatrixObj(std::move(*sparse_data)), ValueKind::Sparse);
     std::string key(64, 'k');
     key[32] = '\0';
-    const StringObj key_text(key), missing(key.substr(0, 32));
+    const Value key_text(new StringObj(key)), missing(new StringObj(key.substr(0, 32)));
     Value table(new runtime::TableObj({{key, Value(LmInt{7})}}), ValueKind::Table);
     Value complex = parsed("complex(3,4)");
-    if (native_real(lmx_kernel_complex_numbers_real_part, complex) != 3 ||
-        native_real(lmx_kernel_complex_numbers_imaginary_part, complex) != 4 ||
-        native_real(lmx_kernel_linear_algebra_vector_size, vector) != 3 ||
-        native_real(lmx_kernel_linear_algebra_row_count, matrix) != 2 ||
-        native_real(lmx_kernel_linear_algebra_column_count, matrix) != 3 ||
-        native_real(lmx_kernel_sparse_linear_algebra_row_count, sparse) != 2 ||
-        native_real(lmx_kernel_sparse_linear_algebra_column_count, sparse) != 3 ||
-        native_real(lmx_kernel_sparse_linear_algebra_nonzero_count, sparse) != 1 ||
-        native_real(lmx_kernel_computer_algebra_table_size, table) != 1) return false;
-    Value iterative = take_object_value(make_owned_object<AdtObj>(
-        adt_type::IterativeResult, "IterativeResult", std::vector<Value>{
-            vector, Value(true), Value(LmInt{1}), Value(1.0), Value(0.0)}));
-    auto converged = adopt_object(native_result(
-        lmx_kernel_sparse_linear_algebra_iterative_converged, iterative));
-    const auto* convergence = converged && converged->constructor() == "Ok" ? converged->field(0) : nullptr;
-    if (!convergence || convergence->kind != ValueKind::Bool || !convergence->bool_val) return false;
+    if (real(call("@math.complex_numbers_real_part", {complex})) != 3 ||
+        real(call("@math.complex_numbers_imaginary_part", {complex})) != 4 ||
+        real(call("@linalg.linear_algebra_vector_size", {vector})) != 3 ||
+        real(call("@linalg.linear_algebra_row_count", {matrix})) != 2 ||
+        real(call("@linalg.linear_algebra_column_count", {matrix})) != 3 ||
+        real(call("@sparse.sparse_linear_algebra_row_count", {sparse})) != 2 ||
+        real(call("@sparse.sparse_linear_algebra_column_count", {sparse})) != 3 ||
+        real(call("@sparse.sparse_linear_algebra_nonzero_count", {sparse})) != 1 ||
+        real(call("@cas.computer_algebra_table_size", {table})) != 1) return false;
+    const auto identity = builtin_result("@sparse.sparse_linear_algebra_from_dense",
+        {Value(LmInt{0}), parsed("matrix(3,3,1,0,0,0,1,0,0,0,1)")});
+    const auto options = builtin_result("@sparse.sparse_linear_algebra_default_options", {Value(LmInt{3})});
+    if (!result_tuple(options, 7)) return false;
+    const auto solution = builtin_result("@sparse.sparse_linear_algebra_conjugate_gradient",
+        {Value(LmInt{30}), options, vector, identity});
+    const auto* result = result_tuple(solution, 6);
+    const auto* x = decomposition_field(result, 0, lmcas::ExpressionKind::Vector);
+    if (!x || x->math_val.child_count() != 3 || result->get(1).kind != ValueKind::Bool ||
+        !result->get(1).bool_val || real(result->get(2)) != 1 || real(result->get(4)) != 0) return false;
+    for (std::size_t i = 0; i != 3; ++i)
+        if (element(*x, i) != element(vector, i)) return false;
+    const auto* report = result_tuple(result->get(5), 5);
+    if (!report || report->get(4).kind != ValueKind::Null ||
+        checked_object<StringObj>(&report->get(0))->value() != "residual") return false;
     for (bool present : {true, false}) {
-        auto result = adopt_object(native_result(lmx_kernel_computer_algebra_table_has,
-            table, present ? &key_text : &missing));
-        const auto* field = result && result->constructor() == "Ok" ? result->field(0) : nullptr;
-        if (!field || field->kind != ValueKind::Bool || field->bool_val != present) return false;
+        const auto field = call("@cas.computer_algebra_table_has", {present ? key_text : missing, table});
+        if (field.kind != ValueKind::Bool || field.bool_val != present) return false;
     }
-    Value integral = take_object_value(make_owned_object<AdtObj>(
-        adt_type::IntegralResult, "IntegralResult", std::vector<Value>{
-            Value(-0.0), Value(0.0), Value(LmInt{1}),
-            take_object_value(make_owned_object<StringObj>("ok"))}));
+    Value integral[] = {Value(-0.0), Value(0.0), Value(LmInt{1}), Value(new StringObj("ok"))};
     const std::string unit = "m/m*m/m*m/m*m/m*m/m*m/m*m/m*m/m";
     Value quantity(kernel_take(lmcas::units::display_quantity(
         Value(-0.0).math_val, unit, math_context()), "test.quantity"));
-    auto integral_value = take_value(native_call(lmx_kernel_integration_value, integral));
-    auto status = adopt_object(lmx_kernel_integration_status(borrow(integral)));
-    if (!std::signbit(real(integral_value)) ||
-        !status || std::string_view(status->c_str()) != "ok" ||
-        !std::signbit(native_real(lmx_kernel_units_strip, quantity))) return false;
-    if (status.get() != static_cast<AdtObj*>(integral.obj)->field(3)->obj ||
-        lmx_kernel_integration_status(nullptr)) return false;
-    Value invalid_integral = take_object_value(make_owned_object<AdtObj>(
-        adt_type::IntegralResult, "IntegralResult", std::vector<Value>{}));
+    auto tuple = runtime::tuple_value(integral);
+    const auto* estimate = checked_object<runtime::TupleObj>(borrow(tuple));
+    if (estimate->size() != 4 || !std::signbit(real(estimate->get(0))) ||
+        !std::signbit(real(call("@units.units_strip", {quantity})))) return false;
+    const auto status = estimate->get(3);
+    if (status.obj != integral[3].obj) return false;
     if (allocation_failures) {
         {
             test::AllocationProbeScope probe(1);
-            auto retained = adopt_object(lmx_kernel_integration_status(borrow(integral)));
+            const Value retained = estimate->get(3);
             test::allocation_probe_stop();
-            if (!retained || retained.get() != status.get() ||
+            if (retained.obj != status.obj ||
                 probe.count() != 0 || probe.failed() || probe.outstanding() != 0) return false;
         }
         for (const bool quantity_text : {false, true}) {
@@ -1526,40 +1479,40 @@ bool metadata_probe(bool allocation_failures) {
                 test::AllocationProbeScope probe(
                     ordinal == 0 ? std::numeric_limits<std::size_t>::max() : ordinal);
                 Value output;
-                if (quantity_text) {
-                    auto* handle = native_call(lmx_kernel_units_unit, quantity);
-                    if (handle) output = take_value(handle);
-                } else {
-                    auto text = adopt_object(lmx_kernel_integration_status(borrow(invalid_integral)));
-                    if (text) output = take_object_value(std::move(text));
+                try {
+                    output = quantity_text ? call("@units.units_unit", {quantity})
+                                           : runtime::tuple_value(integral);
+                } catch (const std::bad_alloc&) {
+                    if (!probe.failed()) throw;
+                } catch (const runtime::VmFault& fault) {
+                    if (!probe.failed() || !quantity_text || !fault.math_error() ||
+                        fault.math_error()->code != MathErrorCode::AllocationFailure) throw;
                 }
                 test::allocation_probe_stop();
                 bool correct = false;
                 if (ordinal == 0) {
                     const Value* text = &output;
-                    if (quantity_text) {
-                        const auto* result = checked_object<AdtObj>(borrow(output));
-                        text = result->constructor() == "Ok" ? result->field(0) : nullptr;
+                    if (!quantity_text) {
+                        const auto* fields = checked_object<runtime::TupleObj>(borrow(output));
+                        text = fields->size() == 4 ? &fields->get(3) : nullptr;
                     }
                     correct = text && std::string_view(checked_object<StringObj>(borrow(*text))->c_str()) ==
-                        (quantity_text ? std::string_view(unit) : std::string_view("invalid"));
+                        (quantity_text ? std::string_view(unit) : std::string_view("ok"));
                     count = probe.count();
-                } else if (probe.failed()) {
-                    if (output.kind == ValueKind::Null) correct = true;
-                    else if (quantity_text)
-                        correct = has_error(checked_object<AdtObj>(borrow(output)), "AllocationFailure");
+                } else {
+                    correct = probe.failed() && output.kind == ValueKind::Null;
                 }
                 output = Value{};
                 if (!correct || count == 0 || probe.outstanding() != 0) return false;
             }
         }
     }
-    integral = Value{};
-    if (std::string_view(status->c_str()) != "ok") return false;
-    auto label = adopt_object(native_result(lmx_kernel_units_unit, quantity));
+    integral[3] = Value{};
+    tuple = Value{};
+    if (std::string_view(checked_object<StringObj>(borrow(status))->c_str()) != "ok") return false;
+    auto label = call("@units.units_unit", {quantity});
     quantity = Value{};
-    const auto* field = label && label->constructor() == "Ok" ? label->field(0) : nullptr;
-    return field && std::string_view(checked_object<StringObj>(borrow(*field))->c_str()) == unit;
+    return checked_object<StringObj>(borrow(label))->value() == unit;
 }
 
 } // namespace
@@ -1606,118 +1559,47 @@ extern "C" int lmx_test_c_abi_exception_boundaries(bool allocation_failures) noe
         }
         stage = 1;
         runtime::MathScope scope({}, {});
-        auto allocation = adopt_object(allocation_failure_probe());
-        auto checked = adopt_object(checked_failure_probe());
+        const Value missing(static_cast<runtime::Object*>(nullptr));
+        const Value zero(LmInt{0}), one(LmInt{1}), precision(LmInt{15});
+        const auto variable = parsed("x");
+        const Value x_name(new StringObj("x"));
+        constexpr auto bad = MathErrorCode::InvalidArgument;
+        constexpr auto system = "@cas.equation_solving.cas_system_by_symbols";
+        constexpr auto inequality = "@cas.equation_solving.cas_inequality_result_by_name";
+        if (!rejects(system, {missing, missing}, bad) ||
+            !rejects(system, {expressions_value({one.math_val}), missing}, bad) ||
+            !rejects(system, {expressions_value({parsed("1").math_val}), missing}, bad)) return 1;
+        for (const auto& token : {Value(new StringObj("=")), Value(new StringObj("")),
+                                  Value(new StringObj("<\0", 2))}) {
+            if (!rejects(inequality, {x_name, token, variable}, bad)) return 1;
+        }
+        if (!rejects("@math.math_exp", {missing}, bad) ||
+            !rejects("@fft.fast_fourier_transform_forward", {precision, missing}, bad) ||
+            !rejects("@interpolate.interpolation_linear", {precision, missing, missing, missing}, bad) ||
+            !rejects("@random.random_gamma", {one, one, missing}, bad) ||
+            !rejects("@tensor.tensor_add", {missing, missing}, bad) ||
+            !rejects("@stats.stats_covariance_matrix_sample", {missing}, bad) ||
+            !rejects("@ode.ordinary_differential_equations_euler",
+                {precision, Value(LmInt{10}), parsed("1e-9"), parsed("1e-9"), parsed("0.1"),
+                 one, zero, missing, missing}, bad)) return 1;
 
-        auto null_system =
-            adopt_object(native_result(lmx_kernel_cas_system_by_symbols, nullptr, nullptr));
-
-        auto integer_variables = make_owned_object<ArrayObj>();
-        integer_variables->append(Value{static_cast<LmInt>(1)});
-        auto non_expression_variable = adopt_object(
-            native_result(lmx_kernel_cas_system_by_symbols, nullptr, integer_variables.get()));
-
-        auto numeric_variables = make_owned_object<ArrayObj>();
-        numeric_variables->append(parsed("1"));
-        auto non_symbol_variable = adopt_object(
-            native_result(lmx_kernel_cas_system_by_symbols, nullptr, numeric_variables.get()));
-
-        Value variable = parsed("x");
-        const StringObj x_name("x"), unknown_token("="), empty_token(""), binary_token("<\0", 2);
-        auto unknown_relation =
-            adopt_object(native_result(lmx_kernel_cas_inequality, variable, &unknown_token, &x_name));
-        auto empty_relation =
-            adopt_object(native_result(lmx_kernel_cas_inequality, variable, &empty_token, &x_name));
-        auto binary_relation =
-            adopt_object(native_result(lmx_kernel_cas_inequality, variable, &binary_token, &x_name));
-
-        auto null_complex_exponential =
-            adopt_object(native_result(lmx_kernel_complex_numbers_exponential, nullptr));
-        auto null_fft =
-            adopt_object(native_result(lmx_kernel_fast_fourier_transform_forward, nullptr, 15));
-        auto null_interpolation =
-            adopt_object(native_result(lmx_kernel_interpolation_linear, nullptr, nullptr, nullptr));
-        auto null_random_gamma =
-            adopt_object(native_result(lmx_kernel_random_gamma, nullptr, Value(LmInt{1}), Value(LmInt{1})));
-        auto null_tensor_add =
-            adopt_object(native_result(lmx_kernel_tensor_add, nullptr, nullptr));
-        auto null_matrix_stat =
-            adopt_object(native_result(lmx_kernel_stats_covariance_matrix_sample, nullptr));
-        auto null_ode = adopt_object(
-            native_result(lmx_kernel_ordinary_differential_equations_euler, nullptr, nullptr,
-                Value(LmInt{0}), Value(LmInt{1}), parsed("0.1"), parsed("1e-9"), parsed("1e-9"), 10, 15));
-
-        auto valid_symbols = make_owned_object<ArrayObj>();
-        valid_symbols->append(parsed("x"));
-        auto invalid_values = make_owned_object<ArrayObj>();
-        invalid_values->append(Value(false));
-
-        auto groebner_symbol_first = adopt_object(
-            native_result(lmx_kernel_cas_groebner_basis_by_symbols, invalid_values.get(), invalid_values.get()));
-        auto groebner_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_groebner_basis_by_symbols, invalid_values.get(), valid_symbols.get()));
-        auto reduced_symbol_first = adopt_object(
-            native_result(lmx_kernel_cas_reduced_groebner_basis_by_symbols, invalid_values.get(), invalid_values.get()));
-        auto reduced_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_reduced_groebner_basis_by_symbols, invalid_values.get(), valid_symbols.get()));
-        auto membership_symbol_first = adopt_object(
-            native_result(lmx_kernel_cas_ideal_membership_by_symbols, nullptr, nullptr, invalid_values.get()));
-        auto membership_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_ideal_membership_by_symbols, nullptr, nullptr, valid_symbols.get()));
-        auto elimination_symbol_first = adopt_object(
-            native_result(lmx_kernel_cas_elimination_ideal_by_symbols, invalid_values.get(), invalid_values.get(), -1));
-        auto elimination_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_elimination_ideal_by_symbols, invalid_values.get(), valid_symbols.get(), -1));
-        auto polynomial_system_symbol_first = adopt_object(
-            native_result(lmx_kernel_cas_polynomial_system_by_symbols, invalid_values.get(), invalid_values.get()));
-        auto polynomial_system_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_polynomial_system_by_symbols, invalid_values.get(), valid_symbols.get()));
-        auto piecewise_unknown_first = adopt_object(
-            native_result(lmx_kernel_cas_parametric_piecewise_by_symbols, invalid_values.get(), invalid_values.get(), invalid_values.get()));
-        auto piecewise_parameter_second = adopt_object(
-            native_result(lmx_kernel_cas_parametric_piecewise_by_symbols, invalid_values.get(), valid_symbols.get(), invalid_values.get()));
-        auto piecewise_names_after_symbols = adopt_object(
-            native_result(lmx_kernel_cas_parametric_piecewise_by_symbols, invalid_values.get(), valid_symbols.get(), valid_symbols.get()));
-
+        const auto symbols = expressions_value({variable.math_val});
+        auto values = make_owned_object<ArrayObj>();
+        values->append(Value(false));
+        const auto invalid = take_object_value(std::move(values));
+        constexpr auto polynomial = "@cas.equation_solving.cas_polynomial_system_by_symbols";
+        constexpr auto piecewise = "@cas.equation_solving.cas_parametric_piecewise_by_symbols";
+        constexpr auto symbol = "expected a single symbol";
         return real_math_probe() &&
-               has_error(allocation.get(), "AllocationFailure",
-                         "allocation_failure_probe") &&
-                       has_error(checked.get(), "DomainError",
-                                 "checked.operation", "checked failure") &&
-               has_error(null_system.get(), "InvalidArgument") &&
-               has_error(non_expression_variable.get(), "InvalidArgument") &&
-               has_error(non_symbol_variable.get(), "InvalidArgument") &&
-               has_error(unknown_relation.get(), "InvalidArgument") &&
-               has_error(empty_relation.get(), "InvalidArgument") &&
-               has_error(binary_relation.get(), "InvalidArgument") &&
-               has_error(null_complex_exponential.get(), "InvalidArgument") &&
-               has_error(null_fft.get(), "InvalidArgument") &&
-               has_error(null_interpolation.get(), "InvalidArgument") &&
-               has_error(null_random_gamma.get(), "InvalidArgument") &&
-               has_error(null_tensor_add.get(), "InvalidArgument") &&
-               has_error(null_matrix_stat.get(), "InvalidArgument") &&
-               has_error(null_ode.get(), "InvalidArgument") &&
-               has_error(groebner_symbol_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_groebner_basis_by_symbols", "expected a single symbol") &&
-               has_error(groebner_names_after_symbols.get(), "DomainError") &&
-               has_error(reduced_symbol_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_reduced_groebner_basis_by_symbols", "expected a single symbol") &&
-               has_error(reduced_names_after_symbols.get(), "DomainError") &&
-               has_error(membership_symbol_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_ideal_membership_by_symbols", "expected a single symbol") &&
-               has_error(membership_names_after_symbols.get(), "InvalidArgument") &&
-               has_error(elimination_symbol_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_elimination_ideal_by_symbols", "expected a single symbol") &&
-               has_error(elimination_names_after_symbols.get(), "InvalidArgument",
-                         "lmx_kernel_cas_elimination_ideal_by_symbols", "invalid elimination count") &&
-               has_error(polynomial_system_symbol_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_polynomial_system_by_symbols", "expected a single symbol") &&
-               has_error(polynomial_system_names_after_symbols.get(), "DomainError") &&
-               has_error(piecewise_unknown_first.get(), "InvalidArgument",
-                         "lmx_kernel_cas_parametric_piecewise_by_symbols", "expected a single symbol") &&
-               has_error(piecewise_parameter_second.get(), "InvalidArgument",
-                         "lmx_kernel_cas_parametric_piecewise_by_symbols", "expected a single symbol") &&
-               has_error(piecewise_names_after_symbols.get(), "DomainError")
+               conditional_result_probe() &&
+               solution_display_probe() &&
+               abi_failure_probe() &&
+               ideal_error_probe(symbols, invalid) &&
+               rejects(polynomial, {invalid, invalid}, bad, symbol) &&
+               rejects(polynomial, {symbols, invalid}, MathErrorCode::DomainError) &&
+               rejects(piecewise, {invalid, invalid, invalid}, bad, symbol) &&
+               rejects(piecewise, {invalid, symbols, invalid}, bad, symbol) &&
+               rejects(piecewise, {symbols, symbols, invalid}, MathErrorCode::DomainError)
             ? 0
             : 1;
     } catch (const std::exception& error) {

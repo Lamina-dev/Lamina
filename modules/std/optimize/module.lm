@@ -1,59 +1,20 @@
-import std.mathematics_error
-import std.optimize.types
-import std.optimize.raw
+static "liblamina"
 
-func newton_system(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.newton_system(function, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+# Maximize objective*x subject to constraints*x <= bounds, with unrestricted
+# Real or Integer variables and exact rational data. Returns null if infeasible,
+# (maximum, one maximizer) or (+infinity, a feasible point) if unbounded.
+func maximize_linear(objective vector<num>, constraints matrix<num>, bounds vector<num>, domain text) -> (num, vector<num>)? = "@optimize.maximize_linear_system" # Aggregate
 
-func newton_system_with_jacobian(function func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.newton_system_with_jacobian(function, jacobian, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+# Bounded region, rows (a, b, c) mean a*x + b*y <= c. Returns null if infeasible,
+# otherwise (maximum, vertices of the optimal face for Real or all maximizing points for Integer).
+func maximize_linear(objective (num, num), constraints array<(num, num, num)>, domain text) -> (num, array<(num, num)>)? = "@optimize.maximize_linear" # Aggregate
 
-func broyden(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.broyden(function, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func limited_memory_broyden_fletcher_goldfarb_shanno(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.limited_memory_broyden_fletcher_goldfarb_shanno(objective, gradient, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func levenberg_marquardt(residual func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.levenberg_marquardt(residual, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func levenberg_marquardt_with_jacobian(residual func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.levenberg_marquardt_with_jacobian(residual, jacobian, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gradient_descent(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> types.OptimizeResult {
-    match raw.gradient_descent(objective, gradient, initial, abs_tol, rel_tol, max_iterations, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func solution(result types.OptimizeResult) -> vector<num> {
-    match raw.solution(result) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func newton_system(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_newton_system" # Inherit
+func newton_system(function func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_newton_system_with_jacobian" # Inherit
+func broyden(function func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_broyden" # Inherit
+func lbfgs(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_limited_memory_broyden_fletcher_goldfarb_shanno" # Inherit
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_levenberg_marquardt" # Inherit
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_levenberg_marquardt_with_jacobian" # Inherit
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, initial vector<num>, lower vector<num>, upper vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_levenberg_marquardt_bounded" # Inherit
+func levenberg_marquardt(residual func(vector<num>) -> vector<num>, jacobian func(vector<num>) -> matrix<num>, initial vector<num>, lower vector<num>, upper vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_levenberg_marquardt_bounded_with_jacobian" # Inherit
+func gradient_descent(objective func(vector<num>) -> num, gradient func(vector<num>) -> vector<num>, initial vector<num>, abs_tol num, rel_tol num, max_iterations int, precision int) -> (vector<num>, bool, int, num, text) = "@optimize.optimization_gradient_descent" # Inherit

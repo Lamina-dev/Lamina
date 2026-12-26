@@ -65,6 +65,10 @@ Token Lexer::next(const bool after_dot) {
             advance();
             return {TokenType::OPER_DIV, "/", line, col - 1};
         }
+        case '\\': {
+            advance();
+            return {TokenType::OPER_LDIV, "\\", line, col - 1};
+        }
         case '%': {
             advance();
             return {TokenType::OPER_MOD, "%", line, col - 1};
@@ -209,7 +213,14 @@ Token Lexer::next(const bool after_dot) {
                 advance();
                 return {TokenType::DOT_DOT_DOT, "...", line, col - 3};
             }
-            return {TokenType::DOT, ".", line, col - 1};
+            switch (content[pos]) {
+            case '+': advance(); return {TokenType::DOT_PLUS, ".+", line, col - 2};
+            case '-': advance(); return {TokenType::DOT_MINUS, ".-", line, col - 2};
+            case '*': advance(); return {TokenType::DOT_MUL, ".*", line, col - 2};
+            case '/': advance(); return {TokenType::DOT_DIV, "./", line, col - 2};
+            case '^': advance(); return {TokenType::DOT_POW, ".^", line, col - 2};
+            default: return {TokenType::DOT, ".", line, col - 1};
+            }
         }
         default: {
             if (isdigit(content[pos])) {
@@ -274,8 +285,6 @@ Token Lexer::next(const bool after_dot) {
                     {"false", TokenType::FALSE_LITERAL},
                     {"null", TokenType::NULL_LITERAL},
                     {"static", TokenType::KW_STATIC},
-                    {"type", TokenType::KW_TYPE},
-                    {"match", TokenType::KW_MATCH},
                 };
                 if (const auto it = keywords.find(id); it != keywords.end()) {
                     return {it->second, id, cur_line, cur_col};

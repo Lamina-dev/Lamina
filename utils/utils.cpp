@@ -43,8 +43,12 @@ std::filesystem::path get_runtime_dir() noexcept {
 }
 
 const std::filesystem::path module_path = (std::filesystem::current_path() / ".." / "modules").lexically_normal();
-std::filesystem::path toolchain_module_path = get_runtime_dir().parent_path() / "modules";
+std::filesystem::path toolchain_module_path = [] {
+    const auto dir = get_runtime_dir();
+    if (dir.empty()) return std::filesystem::path{};
+    if (std::filesystem::is_directory(dir / "modules" / "std")) return dir / "modules";
+    return dir.parent_path() / "modules";
+}();
 std::filesystem::path current_module_path{};
-std::shared_ptr<Module> main_module = nullptr;
 
 }

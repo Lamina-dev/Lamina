@@ -17,7 +17,7 @@ public:
 
     [[nodiscard]] const MathError& error() const noexcept { return error_; }
     [[nodiscard]] bool equals(const MathErrorObj& other) const noexcept {
-        return error_.code == other.error_.code &&
+        return error_.code == other.error_.code && error_.cause == other.error_.cause &&
                error_.operation == other.error_.operation &&
                error_.message == other.error_.message;
     }
@@ -27,12 +27,12 @@ public:
             result ^= value + 0x9e3779b9U + (result << 6U) + (result >> 2U);
         };
         combine(std::hash<std::string>{}(error_.operation));
+        if (error_.cause) combine(std::hash<unsigned>{}(static_cast<unsigned>(*error_.cause)));
         combine(std::hash<std::string>{}(error_.message));
         return result;
     }
     [[nodiscard]] std::string to_string() const {
-        return std::string(math_error_name(error_.code)) + ": " +
-               error_.operation + ": " + error_.message;
+        return error_.to_string();
     }
 };
 

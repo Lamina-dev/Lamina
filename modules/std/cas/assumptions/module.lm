@@ -1,115 +1,29 @@
-import std.mathematics_error
-import std.cas.raw.assumptions
-import std.cas.conditions
+static "liblamina"
 
-func empty() -> assumptions {
-    match assumptions.empty() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func empty() -> assumptions = "@cas.assumptions.cas_assumptions_empty" # Inherit
+func push(value assumptions) -> assumptions = "@cas.assumptions.cas_assumptions_push" # Inherit
+func pop(value assumptions) -> assumptions = "@cas.assumptions.cas_assumptions_pop" # Inherit
+func with_domain(value assumptions, symbol text, domain text) -> assumptions = "@cas.assumptions.cas_assumptions_with_domain" # Inherit
+func with_sign(value assumptions, symbol text, sign text) -> assumptions = "@cas.assumptions.cas_assumptions_with_sign" # Inherit
+func with_relation(value assumptions, relation num) -> assumptions = "@cas.assumptions.cas_assumptions_with_relation" # Inherit
+func with_conditional(value assumptions, condition num, conclusion num) -> assumptions = "@cas.assumptions.cas_assumptions_with_conditional" # Inherit
 
-func push(value assumptions) -> assumptions {
-    match assumptions.push(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func query(value assumptions, expression num, property text) -> Equivalence = "@cas.assumptions.cas_assumptions_query" # Consume
+func query(value assumptions, expression matrix<num>, property text) -> Equivalence = "@cas.assumptions.cas_assumptions_query_2" # Consume cas_assumptions_cas_assumptions_query
+func query(value assumptions, condition condition) -> Equivalence = "@cas.assumptions.cas_assumptions_query_condition" # Consume
+func query_periodic(value assumptions, expression num, variable text) -> Equivalence = "@cas.assumptions.cas_assumptions_query_periodic" # Consume
+func period(value assumptions, expression num, variable text) -> num = "@cas.assumptions.cas_assumptions_period" # Inherit
 
-func pop(value assumptions) -> assumptions {
-    match assumptions.pop(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func serialize(value assumptions) -> text = "@cas.assumptions.cas_assumptions_serialize" # Inherit
+func parse(source text) -> assumptions = "@cas.assumptions.cas_assumptions_parse" # Inherit
+func with_condition(value assumptions, condition condition) -> assumptions = "@cas.assumptions.cas_assumptions_with_condition" # Inherit
+func facts(value assumptions) -> array<condition> = "@cas.assumptions.cas_assumptions_facts" # Inherit
 
-func with_domain(value assumptions, symbol text, domain text) -> assumptions {
-    match assumptions.with_domain(value, symbol, domain) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func with_sign(value assumptions, symbol text, sign text) -> assumptions {
-    match assumptions.with_sign(value, symbol, sign) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func with_relation(value assumptions, relation num) -> assumptions {
-    match assumptions.with_relation(value, relation) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func with_conditional(value assumptions, condition num, conclusion num) -> assumptions {
-    match assumptions.with_conditional(value, condition, conclusion) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func query(value assumptions, expression num, property text) -> assumptions.Truth {
-    match assumptions.query(value, expression, property) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func query(value assumptions, expression matrix<num>, property text) -> assumptions.Truth {
-    match assumptions.query(value, expression, property) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func query_periodic(value assumptions, expression num, variable text) -> assumptions.Truth {
-    match assumptions.query_periodic(value, expression, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func period(value assumptions, expression num, variable text) -> num {
-    match assumptions.period(value, expression, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func serialize(value assumptions) -> text {
-    match assumptions.serialize(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func parse(source text) -> assumptions {
-    match assumptions.parse(source) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func with_condition(value assumptions, condition conditions.Condition) -> assumptions {
-    match assumptions.with_condition(value, condition) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func query(value assumptions, condition conditions.Condition) -> assumptions.Truth {
-    match assumptions.query(value, condition) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func facts(value assumptions) -> array<conditions.Condition> {
-    match assumptions.facts(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func condition(subject num, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition" # Inherit
+func condition(subject vector<num>, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition_2" # Inherit cas_assumptions_cas_assumptions_condition
+func condition(subject matrix<num>, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition_3" # Inherit cas_assumptions_cas_assumptions_condition
+func condition(subject set<num>, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition_4" # Inherit cas_assumptions_cas_assumptions_condition
+func condition(subject interval<num>, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition_5" # Inherit cas_assumptions_cas_assumptions_condition
+func condition(subject tensor<num>, property text, truth bool) -> condition = "@cas.assumptions.cas_assumptions_condition_6" # Inherit cas_assumptions_cas_assumptions_condition
+func scalar_fact(fact condition) -> (num, text, bool)? = "@cas.assumptions.cas_assumptions_scalar_fact" # Inherit
+func scoped_condition(subject num, property text, truth bool, variable num, domain interval<num>) -> condition = "@cas.assumptions.cas_assumptions_scoped_condition" # Inherit

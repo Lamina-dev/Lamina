@@ -4,7 +4,6 @@
 #include <limits>
 
 namespace lmx::bridge {
-namespace {
 void sequence_budget(std::size_t count, const char* operation) {
     const auto& context = runtime::math_context();
     if (count > context.budget().max_output_nodes ||
@@ -16,6 +15,7 @@ void sequence_budget(std::size_t count, const char* operation) {
             MathErrorCode::ResourceLimit, operation, "sequence exceeds the execution budget"});
 }
 
+namespace {
 [[noreturn]] void invalid(const char* operation, const char* message) {
     throw runtime::VmFault(runtime::MathError{MathErrorCode::InvalidArgument, operation, message});
 }
@@ -32,8 +32,8 @@ std::vector<lmcas::Expression> array_expressions(const ArrayObj* array, const ch
     return result;
 }
 
-std::vector<lmcas::Expression> expression_elements(const LmValue* handle, const char* operation) {
-    const auto& value = borrow_value(handle);
+std::vector<lmcas::Expression> expression_elements(const lmx::runtime::Value* handle, const char* operation) {
+    const auto& value = *handle;
     if (runtime::is_object_value_kind(value.kind) && value.obj) {
         if (value.obj->get_kind() == runtime::ObjectKind::Array)
             return array_expressions(static_cast<const ArrayObj*>(value.obj), operation);
@@ -81,8 +81,8 @@ lmcas::Expression checked_symbol(lmcas::Expression value, const char* operation)
     return value;
 }
 
-lmcas::Expression matrix_argument(const LmValue* handle, const char* operation) {
-    const auto& value = borrow_value(handle);
+lmcas::Expression matrix_argument(const lmx::runtime::Value* handle, const char* operation) {
+    const auto& value = *handle;
     if (value.kind == ValueKind::Math) {
         const auto shape = value.math_val.shape();
         if (!shape)
@@ -126,47 +126,28 @@ Value expressions_value(const std::vector<lmcas::Expression>& expressions) {
     return take_object_value(std::move(result));
 }
 
+Value condition_value(const lmcas::semantics::Condition& condition) {
+    const auto* constructor = runtime::condition_constructor(condition, "condition");
+    const auto name = lmcas::semantics::property_name(condition.property);
+    if (name.empty()) invalid("condition", "unknown mathematical property");
+    std::vector<Value> fields;
+    fields.reserve(condition.scope ? 5 : 3);
+    fields.emplace_back(condition.subject);
+    fields.push_back(take_object_value(make_owned_object<StringObj>(std::string(name))));
+    fields.emplace_back(condition.truth);
+    if (condition.scope) {
+        fields.emplace_back(condition.scope->variable);
+        fields.emplace_back(condition.scope->interval);
+    }
+    return take_object_value(make_owned_object<AdtObj>(
+        adt_type::Condition, constructor, std::move(fields)));
+}
+
 Value conditions_value(const std::vector<lmcas::semantics::Condition>& conditions) {
     sequence_budget(conditions.size(), "conditions");
     auto result = make_owned_object<ArrayObj>(conditions.size());
-    for (std::size_t i = 0; i < conditions.size(); ++i) {
-        const auto& condition = conditions[i];
-        const auto shape = condition.subject.shape();
-        if (!shape) invalid("condition", "condition subject shape is unknown");
-        const char* constructor = "Condition";
-        switch (shape->kind) {
-        case lmcas::ShapeKind::Scalar:
-        case lmcas::ShapeKind::Proposition: break;
-        case lmcas::ShapeKind::Vector: constructor = "VectorCondition"; break;
-        case lmcas::ShapeKind::Matrix: constructor = "MatrixCondition"; break;
-        case lmcas::ShapeKind::Set:
-            constructor = condition.subject.kind() == lmcas::ExpressionKind::Interval
-                ? "IntervalCondition" : "SetCondition";
-            break;
-        case lmcas::ShapeKind::Tensor: constructor = "TensorCondition"; break;
-        }
-        if (condition.scope) {
-            if (shape->kind != lmcas::ShapeKind::Scalar ||
-                condition.scope->variable.kind() != lmcas::ExpressionKind::Symbol ||
-                condition.scope->interval.kind() != lmcas::ExpressionKind::Interval)
-                invalid("condition", "invalid functional condition scope");
-            constructor = "ScopedCondition";
-        }
-        const auto name = lmcas::semantics::property_name(condition.property);
-        if (name.empty()) invalid("condition", "unknown mathematical property");
-        std::vector<Value> fields;
-        fields.reserve(condition.scope ? 5 : 3);
-        fields.emplace_back(condition.subject);
-        fields.push_back(take_object_value(make_owned_object<StringObj>(
-            std::string(name))));
-        fields.emplace_back(condition.truth);
-        if (condition.scope) {
-            fields.emplace_back(condition.scope->variable);
-            fields.emplace_back(condition.scope->interval);
-        }
-        result->store(static_cast<LmInt>(i), take_object_value(
-            make_owned_object<AdtObj>(adt_type::Condition, constructor, std::move(fields))));
-    }
+    for (std::size_t i = 0; i < conditions.size(); ++i)
+        result->store(static_cast<LmInt>(i), condition_value(conditions[i]));
     return take_object_value(std::move(result));
 }
 

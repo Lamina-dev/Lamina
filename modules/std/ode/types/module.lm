@@ -1,1 +1,0 @@
-type OdeResult = OdeResult(vector<num>, bool, int, int, num, text)

@@ -1,87 +1,23 @@
-import std.mathematics_error
-import std.cas.raw.algebra
-import std.cas.conditions
+static "liblamina"
 
-func factor(value num) -> conditions.ExpressionResult {
-    match algebra.factor(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cancel(value num) -> conditions.ExpressionResult {
-    match algebra.cancel(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func simplify_trigonometric(value num) -> conditions.ExpressionResult {
-    match algebra.simplify_trigonometric(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func factor_multivariate(value num, variables array<num>) -> algebra.MultivariateFactorization {
-    match algebra.factor_multivariate(value, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func multivariate_greatest_common_divisor(lhs num, rhs num, variables array<num>) -> num {
-    match algebra.multivariate_greatest_common_divisor(lhs, rhs, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func factor_transcendental(value num, variable text) -> algebra.TranscendentalFactorization {
-    match algebra.factor_transcendental(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func factor_transcendental(value num, variable num) -> algebra.TranscendentalFactorization {
-    match algebra.factor_transcendental(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_greatest_common_divisor(lhs num, rhs num) -> conditions.ExpressionResult {
-    match algebra.polynomial_greatest_common_divisor(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_resultant(lhs num, rhs num, variable text) -> conditions.ExpressionResult {
-    match algebra.polynomial_resultant(lhs, rhs, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_resultant(lhs num, rhs num, variable num) -> conditions.ExpressionResult {
-    match algebra.polynomial_resultant(lhs, rhs, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_coefficients(value num, variable text) -> algebra.PolynomialCoefficients {
-    match algebra.polynomial_coefficients(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func polynomial_coefficients(value num, variable num) -> algebra.PolynomialCoefficients {
-    match algebra.polynomial_coefficients(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func factor(value num) -> num = "@cas.algebra.cas_factor" # Inherit
+func factor_mod(value num, variable num, prime int) -> (num, array<(num, num)>) = "@cas.algebra.cas_factor_mod" # Inherit
+func factor_mod(value num, variable num, prime int, generator num, minimal_polynomial num) -> (num, array<(num, num)>) = "@cas.algebra.cas_factor_mod_extension" # Inherit
+func factor_extension(value num, variable num, generator num, minimal_polynomial num) -> (num, array<(num, num)>) = "@cas.algebra.cas_factor_extension" # Inherit
+func cancel(value num) -> num = "@cas.algebra.cas_cancel" # Inherit
+func real_partial_fractions(value num, variable num) -> num = "@cas.algebra.cas_real_partial_fractions" # Inherit
+func div_mod(dividend num, divisor num, variable num) -> (num, num) = "@cas.algebra.cas_div_mod" # Inherit
+func ordered_real_roots(equation num, variable num) -> array<num> = "@cas.algebra.cas_ordered_real_roots" # Consume
+func isolate_algebraic(value num, variable num) -> (num, interval<num>) = "@cas.algebra.cas_isolate_algebraic" # Inherit
+func trigsimp(value num) -> num = "@cas.algebra.cas_simplify_trigonometric" # Inherit
+func factor_multivariate(value num, variables array<num>) -> (num, array<(num, num)>, num, bool) = "@cas.algebra.cas_factor_multivariate" # Inherit
+func gcd(lhs num, rhs num, variables array<num>) -> num = "@cas.algebra.cas_multivariate_gcd" # Inherit
+func gcd(lhs num, rhs num) -> num = "@cas.algebra.cas_polynomial_gcd" # Inherit
+func factor_transcendental(value num, variable text) -> array<num> = "@cas.algebra.cas_factor_transcendental_by_name" # Inherit
+func factor_transcendental(value num, variable num) -> array<num> = "@cas.algebra.cas_factor_transcendental_by_symbol" # Inherit
+func resultant(lhs num, rhs num, variable text) -> num = "@cas.algebra.cas_polynomial_resultant_by_name" # Inherit
+func resultant(lhs num, rhs num, variable num) -> num = "@cas.algebra.cas_polynomial_resultant_by_symbol" # Inherit
+func coefficients(value num, variable text) -> array<num> = "@cas.algebra.cas_polynomial_coefficients_by_name" # Inherit
+func coefficients(value num, variable num) -> array<num> = "@cas.algebra.cas_polynomial_coefficients_by_symbol" # Inherit
+func collect(value num, variable text) -> num = "@cas.algebra.cas_collect_by_name" # Inherit
+func collect(value num, variable num) -> num = "@cas.algebra.cas_collect_by_symbol" # Inherit

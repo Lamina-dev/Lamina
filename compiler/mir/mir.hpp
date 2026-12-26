@@ -23,11 +23,18 @@ struct MirNode {
     explicit MirNode(MirNodeKind kind) noexcept;
 };
 enum class MirExprKind {
-    Ref, Literal, Operate, Array, Tuple
+    Ref, Literal, Operate, Array, Tuple, Block
 };
 struct MirExpr {
     MirExprKind kind;
     explicit MirExpr(MirExprKind kind) noexcept;
+};
+struct MirBlockExpr : MirExpr {
+    std::vector<std::shared_ptr<MirNode>> nodes;
+    std::shared_ptr<MirExpr> value;
+
+    MirBlockExpr(decltype(nodes) nodes, decltype(value) value) noexcept
+        : MirExpr(MirExprKind::Block), nodes(std::move(nodes)), value(std::move(value)) {}
 };
 enum class MirLiteralKind {
     Integer, Float, ExactRecord, MathRecord, String, Boolean, Null, Equivalence,
@@ -62,6 +69,7 @@ struct MirTupleExpr : MirExpr {
 
 struct MirRefExpr : MirExpr {
     explicit MirRefExpr(std::string name, bool is_temp) noexcept;
+    /// 临时值由使用它的指令释放寄存器；局部绑定用声明时分配的符号区分同名变量。
     bool is_temp;
     std::string name;
 };
@@ -110,6 +118,7 @@ enum class MirOperateKind {
 struct MirOperateExpr : MirExpr {
     runtime::Opcode::Opcode opcode;
     MirOperateKind operate_kind;
+    uint32_t line{}, col{};
 
     explicit MirOperateExpr(runtime::Opcode::Opcode opcode, MirOperateKind kind = MirOperateKind::Normal) noexcept;
 };
@@ -215,6 +224,8 @@ struct MirArrLoadExpr : MirOperateExpr {
 struct MirTupleGetExpr : MirOperateExpr {
     std::shared_ptr<MirExpr> target;
     uint8_t index;
+    /// 解构共用一次求值得到的元组，读完最后一个字段才释放临时寄存器。
+    bool keep_target{false};
     explicit MirTupleGetExpr(std::shared_ptr<MirExpr> target, uint8_t index) noexcept;
 };
 struct MirPathStore : MirNode {
@@ -236,31 +247,6 @@ struct MirGetModuleAttrExpr : MirOperateExpr {
                                   std::string name, bool native = false) noexcept
         : MirOperateExpr(native ? runtime::Opcode::GetModuleNativeAttr : runtime::Opcode::GetModuleAttr),
           mod(std::move(mod)), mod_name(std::move(mod_name)), name(std::move(name)) {}
-};
-
-struct MirAdtNewExpr : MirOperateExpr {
-    std::string type_name;
-    std::string constructor;
-    std::vector<std::shared_ptr<MirRefExpr>> fields;
-    std::vector<std::shared_ptr<Type>> argument_contracts;
-    MirAdtNewExpr(std::string type_name, std::string constructor,
-                  std::vector<std::shared_ptr<MirRefExpr>> fields,
-                  std::vector<std::shared_ptr<Type>> argument_contracts = {}) noexcept;
-};
-
-struct MirAdtIsExpr : MirOperateExpr {
-    std::shared_ptr<MirExpr> value;
-    std::string type_name;
-    std::string constructor;
-    MirAdtIsExpr(std::shared_ptr<MirExpr> value,
-                 std::string type_name,
-                 std::string constructor) noexcept;
-};
-
-struct MirAdtGetExpr : MirOperateExpr {
-    std::shared_ptr<MirExpr> value;
-    uint8_t index;
-    MirAdtGetExpr(std::shared_ptr<MirExpr> value, uint8_t index) noexcept;
 };
 
 struct MirLiteralNewExpr : MirOperateExpr {
@@ -289,5 +275,6 @@ struct MirModule {
     std::vector<std::shared_ptr<MirNode>> nodes;
     std::vector<std::shared_ptr<TypeDeclNode>> contract_declarations;
     std::unordered_map<std::string, std::shared_ptr<ModuleType>> imports;
+    std::string source_name;
 };
 }

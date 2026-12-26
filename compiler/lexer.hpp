@@ -12,6 +12,7 @@ namespace lmx {
 enum class TokenType {
     END_OF_FILE,
     OPER_PLUS, OPER_MINUS, OPER_MUL, OPER_DIV, OPER_MOD, OPER_POW,
+    OPER_LDIV, DOT_PLUS, DOT_MINUS, DOT_MUL, DOT_DIV, DOT_POW,
 
     ASSIGN, COLON, COL_COLON, COMMA, NOT, QUESTION,
 
@@ -41,8 +42,6 @@ enum class TokenType {
     KW_IMPORT,
     KW_SYM,
     KW_STATIC,
-    KW_TYPE,
-    KW_MATCH,
 
     DOT_DOT_DOT,
 };
@@ -61,6 +60,12 @@ inline std::string to_string(const TokenType& type) {
         case TokenType::OPER_MINUS: return "OPER_MINUS";
         case TokenType::OPER_MUL: return "OPER_MUL";
         case TokenType::OPER_DIV: return "OPER_DIV";
+        case TokenType::OPER_LDIV: return "OPER_LDIV";
+        case TokenType::DOT_PLUS: return "DOT_PLUS";
+        case TokenType::DOT_MINUS: return "DOT_MINUS";
+        case TokenType::DOT_MUL: return "DOT_MUL";
+        case TokenType::DOT_DIV: return "DOT_DIV";
+        case TokenType::DOT_POW: return "DOT_POW";
         case TokenType::OPER_MOD: return "OPER_MOD";
         case TokenType::EQ: return "EQ";
         case TokenType::EQUIVALENT: return "EQUIVALENT";

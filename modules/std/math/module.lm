@@ -1,306 +1,62 @@
-import std.mathematics_error
-import std.math.raw
+static "liblamina"
 
-func hypotenuse(x num, y num) -> num {
-    match raw.hypotenuse(x, y) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func constant(name text) -> num = "@math.math_constant_value" # Inherit
+func constants() -> array<text> = "@math.math_constants" # Inherit
+func constant_unit(name text) -> text = "@math.math_constant_unit" # Inherit
 
-func binary_logarithm(x num) -> num {
-    match raw.binary_logarithm(x) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+const pi num = constant("pi")
+const e num = constant("e")
+const phi num = constant("phi")
+const I num = constant("i")
 
-func binary_exponential(x num) -> num {
-    match raw.binary_exponential(x) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func complex(re num, im num) -> num = "@math.complex_numbers_from_cartesian" # Inherit
+func re(z num) -> num = "@math.complex_numbers_real_part" # Inherit
+func im(z num) -> num = "@math.complex_numbers_imaginary_part" # Inherit
+func conj(z num) -> num = "@math.complex_numbers_conjugate" # Inherit
 
-const pi num = raw.constant_value("pi")
-const I num = raw.constant_value("i")
+func abs(x num) -> num = "@math.math_abs" # Inherit
+func sqrt(x num) -> num = "@math.math_sqrt" # Inherit
+func isqrt(value int) -> int = "@math.isqrt" # Inherit
+func parse_rational(decimal text) -> frac = "@math.parse_rational" # Inherit
+# Increasing (prime, exponent) pairs and the positive divisor count.
+func prime_factors(value int) -> (array<(int, int)>, int) = "@math.prime_factors" # Inherit
+func trailing_zeros(value int, radix int) -> int = "@math.trailing_zeros" # Inherit
+func pow(x num, y num) -> num = "@math.math_pow" # Inherit
+func exp(x num) -> num = "@math.math_exp" # Inherit
+func exp2(x num) -> num = "@math.math_exp2" # Inherit
+func expm1(value num) -> num = "@math.special_functions_exponential_minus_one" # Inherit
+func log(value num, base num) -> num = "@math.math_log_base" # Inherit
+func log(x num) -> num = "@math.math_log" # Inherit
+func log2(x num) -> num = "@math.math_log2" # Inherit
+func log10(x num) -> num = "@math.math_log10" # Inherit
+func log1p(value num) -> num = "@math.special_functions_logarithm_one_plus" # Inherit
+func hypot(x num, y num) -> num = "@math.math_hypot" # Inherit
 
-func euler_number() -> num {
-    match raw.euler_number() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func sin(x num) -> num = "@math.math_sin" # Inherit
+func cos(x num) -> num = "@math.math_cos" # Inherit
+func tan(x num) -> num = "@math.math_tan" # Inherit
+func asin(x num) -> num = "@math.math_asin" # Inherit
+func acos(x num) -> num = "@math.math_acos" # Inherit
+func atan(x num) -> num = "@math.math_atan" # Inherit
+func atan2(y num, x num) -> num = "@math.special_functions_two_argument_arctangent" # Inherit
+func sinh(value num) -> num = "@math.special_functions_hyperbolic_sine" # Inherit
+func cosh(value num) -> num = "@math.special_functions_hyperbolic_cosine" # Inherit
+func tanh(value num) -> num = "@math.special_functions_hyperbolic_tangent" # Inherit
+func asinh(value num) -> num = "@math.special_functions_inverse_hyperbolic_sine" # Inherit
+func acosh(value num) -> num = "@math.special_functions_inverse_hyperbolic_cosine" # Inherit
+func atanh(value num) -> num = "@math.special_functions_inverse_hyperbolic_tangent" # Inherit
 
-func golden_ratio() -> num {
-    match raw.golden_ratio() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func floor(value num) -> num = "@math.math_floor" # Inherit
+func ceil(value num) -> num = "@math.math_ceil" # Inherit
+func round(value num) -> num = "@math.math_round" # Inherit
+func clamp(value num, lower num, upper num) -> num = "@math.math_clamp" # Inherit
+func isfinite(value num) -> bool = "@math.special_functions_is_finite" # Inherit
+func isinf(value num) -> bool = "@math.special_functions_is_infinite" # Inherit
+func isnan(value num) -> bool = "@math.special_functions_is_not_a_number" # Inherit
+func isclose(lhs num, rhs num, epsilon num) -> bool = "@math.special_functions_approximately_equal" # Inherit
 
-func constant(name text) -> num {
-    match raw.constant(name) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func constant_unit(name text) -> text {
-    match raw.constant_unit(name) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sine(value num) -> num {
-    match raw.sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cosine(value num) -> num {
-    match raw.cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func tangent(value num) -> num {
-    match raw.tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_sine(value num) -> num {
-    match raw.inverse_sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_cosine(value num) -> num {
-    match raw.inverse_cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_tangent(value num) -> num {
-    match raw.inverse_tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func square_root(value num) -> num {
-    match raw.square_root(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func exponential(value num) -> num {
-    match raw.exponential(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func natural_logarithm(value num) -> num {
-    match raw.natural_logarithm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func common_logarithm(value num) -> num {
-    match raw.common_logarithm(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func absolute_value(value num) -> num {
-    match raw.absolute_value(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func floor(value num) -> int {
-    match raw.floor(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func ceil(value num) -> int {
-    match raw.ceil(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func round(value num) -> int {
-    match raw.round(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func logarithm(value num, base num) -> num {
-    match raw.logarithm(value, base) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func power(base num, exponent num) -> num {
-    match raw.power(base, exponent) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func clamp(value num, lower num, upper num) -> num {
-    match raw.clamp(value, lower, upper) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func constants() -> array<text> {
-    raw.constants()
-}
-
-func approximate(value num, precision int) -> num {
-    match raw.approximate(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func approximate(value vector<num>, precision int) -> vector<num> {
-    match raw.approximate(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func approximate(value matrix<num>, precision int) -> matrix<num> {
-    match raw.approximate(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func round_result(value num, precision int) -> num {
-    match raw.round_result(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func round_result(value vector<num>, precision int) -> vector<num> {
-    match raw.round_result(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func round_result(value matrix<num>, precision int) -> matrix<num> {
-    match raw.round_result(value, precision) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func abs(x num) -> num {
-    absolute_value(x)
-}
-
-func sqrt(x num) -> num {
-    square_root(x)
-}
-
-func pow(x num, y num) -> num {
-    power(x, y)
-}
-
-func exp(x num) -> num {
-    exponential(x)
-}
-
-func log(x num) -> num {
-    natural_logarithm(x)
-}
-
-func log10(x num) -> num {
-    common_logarithm(x)
-}
-
-func sin(x num) -> num {
-    sine(x)
-}
-
-func cos(x num) -> num {
-    cosine(x)
-}
-
-func tan(x num) -> num {
-    tangent(x)
-}
-
-func asin(x num) -> num {
-    inverse_sine(x)
-}
-
-func acos(x num) -> num {
-    inverse_cosine(x)
-}
-
-func atan(x num) -> num {
-    inverse_tangent(x)
-}
-
-const e num = raw.constant_value("e")
-
-const phi num = raw.constant_value("phi")
-
-func i() -> num {
-    match raw.i() {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func complex(re num, im num) -> num {
-    match raw.complex(re, im) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func real(z num) -> num {
-    match raw.real(z) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func imag(z num) -> num {
-    match raw.imag(z) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func conj(z num) -> num {
-    match raw.conj(z) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func evalf(value num, precision int, mode text) -> num = "@math.math_evalf" # Inherit
+func evalf(value vector<num>, precision int, mode text) -> vector<num> = "@math.math_evalf_2" # Inherit math_math_evalf
+func evalf(value matrix<num>, precision int, mode text) -> matrix<num> = "@math.math_evalf_3" # Inherit math_math_evalf
+func evalf(value tensor<num>, precision int, mode text) -> tensor<num> = "@math.math_evalf_4" # Inherit math_math_evalf
+func evalf(value quantity<num>, precision int, mode text) -> quantity<num> = "@math.math_evalf_5" # Inherit math_math_evalf

@@ -1,198 +1,23 @@
-import std.mathematics_error
-import std.special.raw
+static "liblamina"
 
-func hyperbolic_sine(value num) -> num {
-    match raw.hyperbolic_sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func hyperbolic_cosine(value num) -> num {
-    match raw.hyperbolic_cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func hyperbolic_tangent(value num) -> num {
-    match raw.hyperbolic_tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_hyperbolic_sine(value num) -> num {
-    match raw.inverse_hyperbolic_sine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_hyperbolic_cosine(value num) -> num {
-    match raw.inverse_hyperbolic_cosine(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func inverse_hyperbolic_tangent(value num) -> num {
-    match raw.inverse_hyperbolic_tangent(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func exponential_minus_one(value num) -> num {
-    match raw.exponential_minus_one(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func logarithm_one_plus(value num) -> num {
-    match raw.logarithm_one_plus(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gamma(value num) -> num {
-    match raw.gamma(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func logarithmic_gamma(value num) -> num {
-    match raw.logarithmic_gamma(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func digamma(value num) -> num {
-    match raw.digamma(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func error_function(value num) -> num {
-    match raw.error_function(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func complementary_error_function(value num) -> num {
-    match raw.complementary_error_function(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func sine_integral(value num) -> num {
-    match raw.sine_integral(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cosine_integral(value num) -> num {
-    match raw.cosine_integral(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func exponential_integral(value num) -> num {
-    match raw.exponential_integral(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func logarithmic_integral(value num) -> num {
-    match raw.logarithmic_integral(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func zeta(value num) -> num {
-    match raw.zeta(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func elliptic_e(value num) -> num {
-    match raw.elliptic_e(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func elliptic_k(value num) -> num {
-    match raw.elliptic_k(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func lambert_w(value num) -> num {
-    match raw.lambert_w(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func lambert_w_negative_one(value num) -> num {
-    match raw.lambert_w_negative_one(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func is_finite(value num) -> bool {
-    match raw.is_finite(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func is_not_a_number(value num) -> bool {
-    match raw.is_not_a_number(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func is_infinite(value num) -> bool {
-    match raw.is_infinite(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func two_argument_arctangent(y num, x num) -> num {
-    match raw.two_argument_arctangent(y, x) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func beta(first num, second num) -> num {
-    match raw.beta(first, second) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func approximately_equal(lhs num, rhs num, epsilon num) -> bool {
-    match raw.approximately_equal(lhs, rhs, epsilon) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func bessel_j(order num, value num) -> num = "@special.bessel_j" # Inherit
+func jacobi_p(n num, alpha num, beta num, x num) -> num = "@special.jacobi_p" # Inherit
+func elliptic_f(phi num, m num) -> num = "@special.elliptic_f" # Inherit
+func elliptic_e(phi num, m num) -> num = "@special.elliptic_e_inc" # Inherit
+func elliptic_pi(n num, phi num, m num) -> num = "@special.elliptic_pi" # Inherit
+func gamma(value num) -> num = "@special.special_functions_gamma" # Inherit
+func lgamma(value num) -> num = "@special.special_functions_logarithmic_gamma" # Inherit
+func digamma(value num) -> num = "@special.special_functions_digamma" # Inherit
+func erf(value num) -> num = "@special.special_functions_error_function" # Inherit
+func erfc(value num) -> num = "@special.special_functions_complementary_error_function" # Inherit
+func Si(value num) -> num = "@special.special_functions_sine_integral" # Inherit
+func Ci(value num) -> num = "@special.special_functions_cosine_integral" # Inherit
+func Ei(value num) -> num = "@special.special_functions_exponential_integral" # Inherit
+func E1(value num) -> num = "@special.special_functions_e1" # Inherit
+func li(value num) -> num = "@special.special_functions_logarithmic_integral" # Inherit
+func zeta(value num) -> num = "@special.special_functions_zeta" # Inherit
+func elliptic_e(value num) -> num = "@special.special_functions_elliptic_e" # Inherit
+func elliptic_k(value num) -> num = "@special.special_functions_elliptic_k" # Inherit
+func lambert_w(value num) -> num = "@special.special_functions_lambert_w" # Inherit
+func lambert_w_negative_one(value num) -> num = "@special.special_functions_lambert_w_negative_one" # Inherit
+func beta(first num, second num) -> num = "@special.special_functions_beta" # Inherit

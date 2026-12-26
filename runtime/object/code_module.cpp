@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <string_view>
 
@@ -17,6 +18,7 @@
 #include "../error.hpp"
 #include "../../utils/utils.hpp"
 #include "../numeric.hpp"
+#include "../builtin.hpp"
 #include "../math_context.hpp"
 #include <lmcas/text.hpp>
 #include <lmcas/numbers.hpp>
@@ -66,10 +68,10 @@ NativeFuncObj::NativeFuncObj(
     const NativeAbiKind ret_ty,
     const char* name,
     std::vector<NativeContract> contracts,
-    const bool printf_format
+    const NativeBinding binding
     ) noexcept
     : addr(addr), args_ty_len(args_ty_len), ret_ty(ret_ty), args_ty(args_ty), name(name),
-      contracts(std::move(contracts)), printf_format(printf_format) {}
+      contracts(std::move(contracts)), binding(binding) {}
 
 namespace {
 template <typename T>
@@ -110,6 +112,8 @@ void validate_instruction_metadata(const uint8_t* code, const size_t length,
         offset += size;
     }
 }
+
+constexpr size_t source_record_size = sizeof(uint64_t) + 2 * sizeof(uint32_t);
 
 const uint8_t* section_end(const uint8_t*& p, const uint8_t* end) {
     require_bytes(p, end, sizeof(uint64_t));
@@ -169,12 +173,6 @@ public:
 
         const auto load_name = std::string_view(lib_name) == "liblamina"
             ? (lmx::get_runtime_dir() / real_name).string() : real_name;
-        handle.reset(dlLoadLibrary(load_name.c_str()));
-
-        if (handle == nullptr) {
-            VM_ERROR(RuntimeErrorType::ModuleLoad, "`" + load_name + "` not found.");
-            return false;
-        }
 
         while (p != over) {
             const auto name = read_name();
@@ -203,17 +201,41 @@ public:
                 const auto* descriptor = cp[index].numeric_contract;
                 contracts.push_back(contract_cache.at(descriptor));
             }
+            if (std::string_view(lib_name) == "liblamina" && *name == '@') {
+                const auto* builtin = find_builtin(name);
+                if (!builtin || ret_ty != NativeAbiKind::Value ||
+                    !std::all_of(args_ty, args_ty + count, [](auto kind) { return kind == NativeAbiKind::Value; }) ||
+                    !builtin_signature_matches(contracts, builtin->signature))
+                    VM_ERROR(RuntimeErrorType::ModuleLoad, "invalid builtin signature `" + std::string(name) + "`");
+                result.emplace_back(builtin, count, args_ty, ret_ty, name, std::move(contracts), NativeBinding::Builtin);
+                continue;
+            }
+            if (!handle) {
+                handle.reset(dlLoadLibrary(load_name.c_str()));
+                if (!handle) VM_ERROR(RuntimeErrorType::ModuleLoad, "`" + load_name + "` not found.");
+            }
             const void* addr = dlFindSymbol(handle.get(), name);
             if (addr == nullptr) {
                 VM_ERROR(RuntimeErrorType::ModuleLoad,
                          "native symbol `" + std::string(name) + "` not found");
             }
 
-            const bool printf_format = std::string_view(lib_name) == "liblamina" &&
-                std::string_view(name) == "lmx_printf" && count == 2 &&
-                args_ty[0] == NativeAbiKind::Text && args_ty[1] == NativeAbiKind::VarArgs &&
-                ret_ty == NativeAbiKind::Int64;
-            result.emplace_back(addr, count, args_ty, ret_ty, name, std::move(contracts), printf_format);
+            auto binding = NativeBinding::C;
+            if (std::string_view(lib_name) == "liblamina") {
+                const std::string_view symbol(name);
+                if (symbol == "lmx_print") {
+                    if (count != 3 || args_ty[0] != NativeAbiKind::Text ||
+                        args_ty[1] != NativeAbiKind::Text || args_ty[2] != NativeAbiKind::VarArgs ||
+                        ret_ty != NativeAbiKind::Void)
+                        VM_ERROR(RuntimeErrorType::ModuleLoad, "invalid print signature");
+                    binding = NativeBinding::Print;
+                } else if (symbol == "lmx_printf" && count == 2 &&
+                           args_ty[0] == NativeAbiKind::Text && args_ty[1] == NativeAbiKind::VarArgs &&
+                           ret_ty == NativeAbiKind::Int64) {
+                    binding = NativeBinding::Printf;
+                }
+            }
+            result.emplace_back(addr, count, args_ty, ret_ty, name, std::move(contracts), binding);
         }
 
         return true;
@@ -304,16 +326,6 @@ public:
                 p = data;
                 break;
             }
-            case ConstantId::AdtConstructor: {
-                require_bytes(p, over, sizeof(uint16_t) * 2 + sizeof(uint8_t));
-                const auto* info = reinterpret_cast<const AdtConstructorInfo*>(p);
-                require_bytes(p + sizeof(uint16_t) * 2 + sizeof(uint8_t), over,
-                    static_cast<size_t>(info->type_name_length) + info->constructor_length);
-                result.emplace_back(info);
-                p += sizeof(uint16_t) * 2 + sizeof(uint8_t) +
-                     info->type_name_length + info->constructor_length;
-                break;
-            }
             default:
                 VM_ERROR(RuntimeErrorType::ModuleLoad, "invalid constant tag");
             }
@@ -344,6 +356,27 @@ public:
         code = p;
         p = over;
         return true;
+    }
+
+    static void load_source_map(CodeModuleObj& mod, const uint8_t*& p, const uint8_t* end) {
+        const auto code_end = static_cast<uint64_t>(p - mod.raw_data.data());
+        const auto over = section_end(p, end);
+        require_bytes(p, over, sizeof(uint32_t));
+        const auto size = read_scalar<uint32_t>(p);
+        p += sizeof(uint32_t);
+        require_bytes(p, over, size);
+        mod.source_name = std::string_view(reinterpret_cast<const char*>(p), size);
+        p += size;
+        mod.source_map = std::span(p, over);
+        uint64_t previous = 0;
+        while (p != over) {
+            require_bytes(p, over, source_record_size);
+            const auto offset = read_scalar<uint64_t>(p);
+            if (offset < previous || offset >= code_end)
+                VM_ERROR(RuntimeErrorType::ModuleLoad, "invalid source map offset");
+            previous = offset;
+            p += source_record_size;
+        }
     }
 
     static bool load_imports(decltype(CodeModuleObj::imports)& mod, const uint8_t*& p,
@@ -473,9 +506,37 @@ CodeModuleObj::CodeModuleObj(std::vector<uint8_t>&& data) : Object(ObjectKind::C
     ModuleLoader::load_imports(imports, binary, end);
     ModuleLoader::load_entry_code(code, code_len, binary, end);
     validate_instruction_metadata(code, code_len, cp);
+    if (binary != end) ModuleLoader::load_source_map(*this, binary, end);
     if (binary != end)
         VM_ERROR(RuntimeErrorType::ModuleLoad, "trailing bytecode data");
     local_count = count_locals(code, code_len);
+}
+
+std::optional<SourceLocation> CodeModuleObj::source_location(const uint8_t* instruction) const {
+    if (source_map.empty()) return {};
+    const auto offset = reinterpret_cast<uintptr_t>(instruction) - reinterpret_cast<uintptr_t>(raw_data.data());
+    if (offset >= raw_data.size()) return {};
+    size_t begin = 0, end = source_map.size() / source_record_size;
+    while (begin < end) {
+        const auto mid = begin + (end - begin) / 2;
+        if (read_scalar<uint64_t>(source_map.data() + mid * source_record_size) <= offset)
+            begin = mid + 1;
+        else
+            end = mid;
+    }
+    if (begin == 0) return {};
+    const auto* record = source_map.data() + (begin - 1) * source_record_size;
+    const auto* mapped = raw_data.data() + read_scalar<uint64_t>(record);
+    if (instruction >= code) {
+        if (mapped < code) return {};
+    } else {
+        const auto after = std::upper_bound(funcs.begin(), funcs.end(), instruction,
+            [](const uint8_t* ip, const FuncObj& function) { return ip < function.addr; });
+        if (after == funcs.begin() || mapped < std::prev(after)->addr) return {};
+    }
+    record += sizeof(uint64_t);
+    return SourceLocation{std::string(source_name), read_scalar<uint32_t>(record),
+                          read_scalar<uint32_t>(record + sizeof(uint32_t))};
 }
 
 std::string CodeModuleObj::to_string() const noexcept {
@@ -565,9 +626,6 @@ constexpr InstInfo INST_TABLE[] = {
     /* GetFunc     */ {.name = "get_func", .fmt = InstInfo::RegImm16},
     /* TupleGet    */ {.name = "tuple_get", .fmt = InstInfo::RegRegImm8},
     /* TupleSet    */ {.name = "tuple_set", .fmt = InstInfo::RegImm8Reg},
-    /* AdtNew      */ {.name = "adt_new", .fmt = InstInfo::RegImm16},
-    /* AdtIs       */ {.name = "adt_is", .fmt = InstInfo::RegRegReg},
-    /* AdtGet      */ {.name = "adt_get", .fmt = InstInfo::RegRegReg},
     /* LiteralNew  */ {.name = "literal_new", .fmt = InstInfo::RegRegImm8},
     /* Contains    */ {.name = "contains", .fmt = InstInfo::RegRegReg},
     /* NotContains */ {.name = "not_contains", .fmt = InstInfo::RegRegReg},
@@ -780,15 +838,6 @@ std::string CodeModuleObj::disassemble() const noexcept {
                 }
                 out << "]\n";
                 break;
-            case ConstantId::AdtConstructor: {
-                const auto* info = c.adt_constructor;
-                const std::string type_name(info->data(), info->type_name_length);
-                const std::string constructor(info->data() + info->type_name_length,
-                                              info->constructor_length);
-                out << "  #" << i << ": adt " << type_name << "." << constructor
-                    << "/" << static_cast<unsigned>(info->field_count) << "\n";
-                break;
-            }
             }
         }
     }

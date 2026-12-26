@@ -62,9 +62,7 @@ public:
         explicit Val(uint8_t reg, bool is_tmp) noexcept;
         explicit Val(uint8_t var) noexcept;
     };
-    struct GlobalVar {
-        uint16_t idx;
-    };
+    std::unordered_map<std::string, uint16_t> globals;
 
     std::unordered_map<std::string, Val> vals;
     std::unordered_map<std::string, size_t> funcs; // func name -> index
@@ -82,9 +80,6 @@ public:
     uint16_t write_cp_native_arguments(const std::vector<runtime::NativeAbiKind>& kinds);
     uint16_t write_cp_contract(const Type* type, bool native_scalar = false);
     uint16_t write_cp_conversion(const Type* source, const Type* target);
-    uint16_t write_cp_adt_constructor(const std::string& type_name,
-                                      const std::string& constructor,
-                                      uint8_t field_count);
     uint16_t write_cp_arr(uint8_t elem_tag, const std::vector<std::vector<uint8_t>>& elems);
 
     std::optional<Val*> find_var(const std::string& name) noexcept;
@@ -97,6 +92,11 @@ public:
 
     std::unordered_map<std::string, size_t> label_positions;
     std::vector<PendingFixup> pending_fixups;
+    struct SourceLocation {
+        size_t offset;
+        uint32_t line, col;
+    };
+    std::vector<SourceLocation> locations;
     size_t next_local_var = 0;
     struct StagedValues {
         size_t first_local;
@@ -108,9 +108,6 @@ public:
                               const std::vector<std::shared_ptr<mir::MirExpr>>& values);
     void finish_values(InstEmitter::InstSeq& insts, const StagedValues& staged,
                        uint8_t result = 0) noexcept;
-    void check_contracts(InstEmitter::InstSeq& insts,
-                         const std::vector<std::shared_ptr<Type>>& contracts,
-                         size_t count);
 
     std::vector<uint8_t> asm_func(mir::MirFuncDefine* def);
     uint8_t asm_mir_expr(InstEmitter::InstSeq& result, mir::MirExpr* node);

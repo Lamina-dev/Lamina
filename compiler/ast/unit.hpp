@@ -54,13 +54,14 @@ public:
     UnitSystem();
 
     [[nodiscard]] bool contains(const std::string& name) const noexcept;
+    [[nodiscard]] bool declared(const std::string& name) const noexcept {
+        return explicit_declarations_.contains(name);
+    }
     [[nodiscard]] bool declare_base(const std::string& name,
                                     const std::string& dimension_name);
     [[nodiscard]] bool declare_derived(const std::string& name,
                                        UnitDefinition definition);
-    [[nodiscard]] std::optional<UnitDefinition> resolve(const UnitSpec& spec) const;
     [[nodiscard]] std::optional<UnitDefinition> resolve(const std::string& name) const noexcept;
-    void import_unit(const std::string& qualified_name, UnitDefinition definition);
 };
 
 } // namespace lmx

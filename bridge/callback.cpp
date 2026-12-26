@@ -8,26 +8,33 @@ namespace lmx::bridge {
 namespace {
 using runtime::Value;
 
-Value callback_vector(const std::vector<lmcas::Expression>& input,
-                      lmcas::Context& context, const char* operation) {
+Value callback_vector(lmcas::Expression input) {
     static constexpr uint8_t descriptor[] = {
         7, 6, 0, 0, 0, 'v', 'e', 'c', 't', 'o', 'r',
         1, 0, 0, 0, 2, 0, 0, 0, 1, 0};
     static const auto contract = runtime::native_numeric_contract(descriptor, sizeof(descriptor));
-    Value value(kernel_take(lmcas::vector(input, context), operation));
+    Value value(std::move(input));
     runtime::declare_value_type(value, contract);
     return value;
 }
 
+Value callback_vector(const std::vector<lmcas::Expression>& input,
+                      lmcas::Context& context, const char* operation) {
+    return callback_vector(kernel_take(lmcas::vector(input, context), operation));
+}
+
 std::vector<lmcas::Expression> callback_elements(
-    Value value, std::size_t dimension, bool matrix, const char* operation) {
-    auto expression = runtime::numeric_expression(value);
+    const lmcas::Expression& expression, std::size_t dimension, bool matrix, const char* operation,
+    std::size_t* residual_count = nullptr) {
     const auto shape = expression.shape();
-    if (!shape || (matrix
+    if (residual_count && !matrix && !*residual_count)
+        *residual_count = expression.child_count();
+    const auto rows = residual_count ? *residual_count : dimension;
+    if (!shape || !rows || (matrix
         ? expression.kind() != lmcas::ExpressionKind::Matrix ||
-          shape->rows != dimension || shape->cols != dimension
+          shape->rows != rows || shape->cols != dimension
         : expression.kind() != lmcas::ExpressionKind::Vector ||
-          expression.child_count() != dimension)) {
+          expression.child_count() != rows)) {
         throw runtime::VmFault(runtime::MathError{
             runtime::MathErrorCode::DimensionMismatch, operation,
             "callback returned an invalid dimension"});
@@ -38,7 +45,6 @@ std::vector<lmcas::Expression> callback_elements(
         result.emplace_back(kernel_take(expression.child(i), operation));
     return result;
 }
-} // namespace
 
 runtime::Value invoke_callback(const runtime::Value& function,
                               std::span<const runtime::Value> arguments,
@@ -57,9 +63,22 @@ runtime::Value invoke_callback(const runtime::Value& function,
     return std::move(*result);
 }
 
-void NumericalCallbacks::rethrow() const {
-    if (error_) throw runtime::VmFault(*error_);
-    if (exception_) std::rethrow_exception(exception_);
+} // namespace
+
+lmcas::Expression NumericalCallbacks::evaluate(
+    const runtime::Value& function, std::span<const runtime::Value> arguments) {
+    auto value = invoke_callback(function, arguments, operation_);
+    auto expression = runtime::numeric_expression(value);
+    runtime::collect_conditions(value, conditions_);
+    return expression;
+}
+
+lmcas::Outcome<lmcas::Expression> NumericalCallbacks::apply(
+    const runtime::Value& function, const lmcas::Expression& input) {
+    return invoke<lmcas::Expression>([&] {
+        const Value argument = callback_vector(input);
+        return evaluate(function, std::span(&argument, 1));
+    });
 }
 
 lmcas::numeric::Callback NumericalCallbacks::scalar(runtime::Value function) {
@@ -67,8 +86,7 @@ lmcas::numeric::Callback NumericalCallbacks::scalar(runtime::Value function) {
         const lmcas::Expression& input, lmcas::Context&) {
         return invoke<lmcas::Expression>([&] {
             const Value argument(input);
-            return runtime::numeric_expression(
-                invoke_callback(function, std::span(&argument, 1), operation_));
+            return evaluate(function, std::span(&argument, 1));
         });
     };
 }
@@ -78,21 +96,19 @@ lmcas::optimization::ScalarCallback NumericalCallbacks::objective(runtime::Value
         const std::vector<lmcas::Expression>& input, lmcas::Context& context) {
         return invoke<lmcas::Expression>([&] {
             const Value argument = callback_vector(input, context, operation_);
-            return runtime::numeric_expression(
-                invoke_callback(function, std::span(&argument, 1), operation_));
+            return evaluate(function, std::span(&argument, 1));
         });
     };
 }
 
 lmcas::optimization::VectorCallback NumericalCallbacks::vector(
-    runtime::Value function, bool matrix) {
-    return [this, function = std::move(function), matrix](
+    runtime::Value function, bool matrix, bool least_squares) {
+    return [this, function = std::move(function), matrix, least_squares](
         const std::vector<lmcas::Expression>& input, lmcas::Context& context) {
         return invoke<std::vector<lmcas::Expression>>([&] {
             const Value argument = callback_vector(input, context, operation_);
-            return callback_elements(
-                invoke_callback(function, std::span(&argument, 1), operation_),
-                input.size(), matrix, operation_);
+            return callback_elements(evaluate(function, std::span(&argument, 1)),
+                input.size(), matrix, operation_, least_squares ? &residual_count_ : nullptr);
         });
     };
 }
@@ -105,8 +121,21 @@ lmcas::ode::Callback NumericalCallbacks::ode(runtime::Value function, bool matri
             const Value arguments[] = {
                 Value(time), callback_vector(input, context, operation_)
             };
-            return callback_elements(invoke_callback(function, arguments, operation_),
+            return callback_elements(evaluate(function, arguments),
                                      input.size(), matrix, operation_);
+        });
+    };
+}
+
+lmcas::ode::Callback NumericalCallbacks::ode_event(runtime::Value function) {
+    return [this, function = std::move(function)](
+        const lmcas::Expression& time, const std::vector<lmcas::Expression>& input,
+        lmcas::Context& context) {
+        return invoke<std::vector<lmcas::Expression>>([&] {
+            const Value arguments[] = {
+                Value(time), callback_vector(input, context, operation_)
+            };
+            return std::vector<lmcas::Expression>{evaluate(function, arguments)};
         });
     };
 }

@@ -1,21 +1,26 @@
+#include "runtime/builtin.hpp"
+#include "runtime/object/assumptions.hpp"
 #include "bridge/calculus_internal.hpp"
+#include "bridge/cas/conditions.hpp"
 #include <lmcas/calculus.hpp>
 #include <lmcas/complex_analysis.hpp>
 #include <lmcas/expansions.hpp>
+#include <lmcas/rules.hpp>
 #include <lmcas/summation.hpp>
 #include <lmcas/transforms.hpp>
-#include <limits>
 
 using namespace lmx::bridge;
 using lmx::runtime::math_context;
 using lmcas::Expression;
+using lmcas::semantics::Condition;
+using lmcas::semantics::Property;
 
 namespace {
 Expression variable_argument(const StringObj* name, const char* operation) {
     return calculus_internal::named_symbol(name->value(), operation);
 }
 
-Expression variable_argument(const LmValue* value, const char* operation) {
+Expression variable_argument(const Value* value, const char* operation) {
     return checked_symbol(math_argument(value), operation);
 }
 
@@ -23,384 +28,471 @@ std::size_t expansion_order(LmInt order, const char* operation, bool positive = 
     return calculus_internal::index(order, operation, positive);
 }
 
-AdtObj* transform_result(lmcas::Outcome<std::optional<lmcas::analysis::Transform>> result,
-                         const char* operation) {
-    auto value = require_value(kernel_take(std::move(result), operation), operation);
+std::vector<Condition> bound_conditions(const Value& input, const Expression& variable,
+                                        const std::vector<Condition>& facts, const char* operation) {
+    std::vector<Condition> outer;
+    if (!input.math_info) return outer;
+    auto& context = math_context();
+    const auto depends = [&](const Expression& value) {
+        for (const auto& symbol : kernel_take(lmcas::free_variables(value, context), operation))
+            if (lmcas::same_structure(symbol, variable)) return true;
+        return false;
+    };
+    std::optional<lmx::runtime::MathScope> scope;
+    for (const auto& condition : input.math_info->conditions) {
+        if (((!condition.scope || !lmcas::same_structure(condition.scope->variable, variable)) &&
+             depends(condition.subject)) || (condition.scope && depends(condition.scope->interval))) {
+            if (!scope)
+                scope.emplace(kernel_take(lmcas::Assumptions::create(facts, context), operation));
+            const auto proof = kernel_take(lmcas::semantics::query(condition, math_context()), operation);
+            if (proof.verdict() != lmcas::semantics::Verdict::Proven || !proof.conditions().empty())
+                throw lmx::runtime::VmFault({MathErrorCode::Inconclusive, operation,
+                    "input domain does not establish the required binding domain"});
+        } else outer.push_back(condition);
+    }
+    return outer;
+}
+
+std::vector<Condition> real_axis(const Value& input, const Expression& variable,
+                                 bool unilateral, const char* operation) {
+    if (!input.math_info || input.math_info->conditions.empty()) return {};
+    auto& context = math_context();
+    auto lower = unilateral ? lmcas::integer(0, context) : lmcas::infinity(lmcas::InfinitySign::Negative, context);
+    return calculus_internal::interval_conditions(input, variable, kernel_take(std::move(lower), operation),
+        kernel_take(lmcas::infinity(lmcas::InfinitySign::Positive, context), operation), operation);
+}
+
+Value transform_result(lmcas::analysis::Transform value, bool inverse_laplace = false) {
     auto tuple = make_owned_object<lmx::runtime::TupleObj>(3);
-    tuple->set(0, Value(std::move(value.value)));
+    auto formula = lmx::runtime::with_conditions(Value(std::move(value.value)), value.conditions);
+    // Inverse Laplace reports the source spectrum's ROC, not a restriction on time.
+    if (!inverse_laplace) formula = lmx::runtime::with_conditions(std::move(formula), value.region);
+    tuple->set(0, std::move(formula));
     tuple->set(1, conditions_value(value.conditions));
     tuple->set(2, conditions_value(value.region));
-    return result_ok(tuple.release(), ValueKind::Tuple);
+    return Value(tuple.release(), ValueKind::Tuple);
 }
 
-AdtObj* laurent_result(lmcas::analysis::LaurentExpansion result, const char* operation) {
-    const char* singularity = "regular";
-    switch (result.singularity) {
-    case lmcas::analysis::LaurentSingularity::Regular: break;
-    case lmcas::analysis::LaurentSingularity::Removable: singularity = "removable"; break;
-    case lmcas::analysis::LaurentSingularity::Pole: singularity = "pole"; break;
-    case lmcas::analysis::LaurentSingularity::Essential: singularity = "essential"; break;
+lmx::runtime::MathScope transform_scope(const std::vector<Condition>& conditions, const char* operation) {
+    if (conditions.empty()) return lmx::runtime::MathScope();
+    auto& context = math_context();
+    return lmx::runtime::MathScope(
+        kernel_take(lmcas::Assumptions::create(conditions, context), operation));
+}
+
+Value range_result(const Value& input, const lmcas::IntegerRange& range, bool product, const char* operation) {
+    auto& context = math_context();
+    std::vector<Condition> conditions;
+    if (input.math_info)
+        conditions = require_value(kernel_take(lmcas::analysis::range_conditions(
+            input.math_info->conditions, range, context), operation), operation);
+    auto body = math_argument(&input);
+    auto result = product ? lmcas::analysis::product(std::move(body), range, context)
+                          : lmcas::analysis::sum(std::move(body), range, context);
+    return lmx::runtime::with_conditions(project_result(kernel_take(std::move(result), operation)), conditions);
+}
+
+Value transform(const Value* value, const Expression& variable, const Expression& target,
+                  decltype(&lmcas::analysis::laplace) apply, const char* operation) {
+    const auto& input = *value;
+    const bool inverse = apply == lmcas::analysis::inverse_laplace;
+    std::vector<Condition> outer;
+    if (!inverse && input.math_info && !input.math_info->conditions.empty()) {
+        if (apply == lmcas::analysis::z_transform) {
+            const std::vector<Condition> indices{{variable, Property::Integer}, {variable, Property::Nonnegative}};
+            outer = bound_conditions(input, variable, indices, operation);
+        } else {
+            outer = real_axis(input, variable, apply == lmcas::analysis::laplace, operation);
+        }
     }
-    if (result.pole_order > static_cast<std::uint64_t>(std::numeric_limits<LmInt>::max()))
-        return result_error(MathErrorCode::NumericalRange, operation, "pole order exceeds integer range");
-    std::vector<Value> fields;
-    fields.reserve(5);
-    fields.emplace_back(std::move(result.value));
-    fields.emplace_back(object_value(new StringObj(singularity)));
-    fields.emplace_back(static_cast<LmInt>(result.pole_order));
-    fields.emplace_back(std::move(result.residue));
-    fields.emplace_back(conditions_value(result.conditions));
-    return result_ok(new AdtObj(adt_type::LaurentResult, "LaurentResult", std::move(fields)), ValueKind::Obj);
+    auto scope = transform_scope(outer, operation);
+    auto result = require_value(kernel_take(apply(math_argument(value), variable, target, math_context()),
+        operation), operation);
+    if (inverse) outer = bound_conditions(input, variable, result.region, operation);
+    for (auto& condition : outer) result.conditions.push_back(std::move(condition));
+    return transform_result(std::move(result), inverse);
 }
 
-AdtObj* expansion_result(lmcas::semantics::Result result) {
-    const char* kind = result.kind() == lmcas::semantics::ResultKind::Value ? "value"
-        : result.kind() == lmcas::semantics::ResultKind::Conditional ? "conditional" : "unevaluated";
-    std::vector<Value> fields;
-    fields.emplace_back(object_value(new StringObj(kind)));
-    fields.emplace_back(Value(result.expression()));
-    fields.emplace_back(conditions_value(result.conditions()));
-    return result_ok(new AdtObj(adt_type::ExpansionResult, "ExpansionResult", std::move(fields)), ValueKind::Obj);
+Value convolve(const Value* lhs, const Value* rhs, const Expression& variable, const char* operation) {
+    auto outer = real_axis(*lhs, variable, false, operation);
+    for (auto& condition : real_axis(*rhs, variable, false, operation))
+        outer.push_back(std::move(condition));
+    auto scope = transform_scope(outer, operation);
+    auto result = require_value(kernel_take(lmcas::analysis::convolve(
+        math_argument(lhs), math_argument(rhs), variable, math_context()), operation), operation);
+    for (auto& condition : outer) result.conditions.push_back(std::move(condition));
+    return transform_result(std::move(result));
+}
+
+std::vector<Condition> germ_conditions(const Value& input, const Expression& variable,
+                                       const Expression& center, const char* operation) {
+    if (!input.math_info || input.math_info->conditions.empty()) return {};
+    return require_value(kernel_take(lmcas::calculus::bound_conditions(input.math_info->conditions,
+        lmcas::LimitPoint{variable, center, lmcas::BindingDomain::Complex, lmcas::LimitDirection::Both},
+        math_context()), operation), operation);
+}
+
+Value contour_result(const Value* value, const Expression& variable, const Value* point,
+                       std::size_t order, const char* operation) {
+    const auto center = math_argument(point);
+    const auto& input = *value;
+    auto conditions = germ_conditions(input, variable, center, operation);
+    // Cauchy's numerator, unlike a residue, must also be regular at the center.
+    if (order && input.math_info && !input.math_info->conditions.empty()) {
+        auto rule = kernel_take(lmcas::rule(variable, center, math_context()), operation);
+        for (auto& condition : cas::substitute_conditions(input.math_info->conditions, rule, operation))
+            conditions.push_back(std::move(condition));
+    }
+    auto result = require_value(kernel_take(order
+        ? lmcas::analysis::cauchy_integral(math_argument(value), variable, center, order, math_context())
+        : lmcas::analysis::residue(math_argument(value), variable, center, math_context()), operation), operation);
+    return lmx::runtime::with_conditions(project_result(result), conditions);
+}
+
+Value laurent(const Value* value, const Expression& variable, const Value* center,
+                LmInt negative_order, LmInt positive_order, const char* operation) {
+    const auto point = math_argument(center);
+    auto conditions = germ_conditions(*value, variable, point, operation);
+    auto result = require_value(kernel_take(lmcas::analysis::laurent_series(math_argument(value),
+        variable, point, expansion_order(negative_order, operation), expansion_order(positive_order, operation),
+        math_context()), operation), operation);
+    for (auto& condition : conditions) result.conditions.push_back(std::move(condition));
+    return lmx::runtime::with_conditions(Value(std::move(result.value)), result.conditions);
 }
 } // namespace
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_evaluate(const LmValue* value) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::evaluate_transform(math_argument(value), math_context()), operation);
-    });
+namespace lmx::runtime::builtins {
+Value cas_integral_transforms_computer_algebra_integral_transforms_evaluate(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const char* operation = "evaluate_transform";
+    const auto held = math_argument(value);
+    const auto& input = *value;
+    auto scope = operand_scope(operation, input);
+    auto result = require_value(kernel_take(lmcas::analysis::evaluate_transform(held, math_context()),
+        operation), operation);
+    lmx::runtime::collect_conditions(input, result.conditions);
+    return transform_result(std::move(result), held.transform_type() == lmcas::TransformType::InverseLaplace);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_laplace_by_names(const LmValue* value, const StringObj* variable, const StringObj* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::laplace(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_laplace_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* spectral = checked_object<StringObj>(&args[2]);
+    const char* operation = "laplace";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::laplace, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_inverse_laplace_by_names(const LmValue* value, const StringObj* variable, const StringObj* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::inverse_laplace(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_inverse_laplace_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* spectral = checked_object<StringObj>(&args[2]);
+    const char* operation = "inverse_laplace";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::inverse_laplace, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_fourier_by_names(const LmValue* value, const StringObj* variable, const StringObj* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::fourier(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_fourier_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* spectral = checked_object<StringObj>(&args[2]);
+    const char* operation = "fourier";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::fourier, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_inverse_fourier_by_names(const LmValue* value, const StringObj* variable, const StringObj* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::inverse_fourier(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_inverse_fourier_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* spectral = checked_object<StringObj>(&args[2]);
+    const char* operation = "inverse_fourier";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::inverse_fourier, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_z_transform_by_names(const LmValue* value, const StringObj* variable, const StringObj* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::z_transform(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_z_transform_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* spectral = checked_object<StringObj>(&args[2]);
+    const char* operation = "z";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::z_transform, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_implicit_differentiate_by_names(const LmValue* value, const StringObj* independent, const StringObj* dependent) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(math_argument(value), variable_argument(independent, operation), variable_argument(dependent, operation), math_context()), operation), operation);
-        return result_ok(expression_result_value(result));
-    });
+Value cas_calculus_computer_algebra_calculus_implicit_differentiate_by_names(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* independent = checked_object<StringObj>(&args[1]);
+    const auto* dependent = checked_object<StringObj>(&args[2]);
+    const char* operation = "implicit_diff";
+    auto scope = operand_scope(operation, *value);
+    auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(math_argument(value), variable_argument(independent, operation), variable_argument(dependent, operation), math_context()), operation), operation);
+    return project_result(result);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_laplace_by_symbols(const LmValue* value, const LmValue* variable, const LmValue* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::laplace(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_laplace_assuming(BuiltinArgs args) {
+    MathScope scope(checked_object<AssumptionsObj>(&args[0])->snapshot());
+    return transform(&args[1], variable_argument(&args[2], "laplace"), variable_argument(&args[3], "laplace"),
+        lmcas::analysis::laplace, "laplace");
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_inverse_laplace_by_symbols(const LmValue* value, const LmValue* variable, const LmValue* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::inverse_laplace(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_complex_analysis_circle_integral(BuiltinArgs args) {
+    constexpr auto operation = "circle_integral";
+    auto variable = variable_argument(&args[1], operation);
+    auto outer = bound_conditions(args[0], variable, {{variable, Property::Complex}}, operation);
+    auto result = require_value(kernel_take(lmcas::analysis::circle_integral(
+        numeric_expression(args[0]), variable, numeric_expression(args[2]), numeric_expression(args[3]),
+        math_context()), operation), operation);
+    return with_conditions(project_result(result), outer);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_fourier_by_symbols(const LmValue* value, const LmValue* variable, const LmValue* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::fourier(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_laplace_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* spectral = &args[2];
+    const char* operation = "laplace";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::laplace, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_inverse_fourier_by_symbols(const LmValue* value, const LmValue* variable, const LmValue* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::inverse_fourier(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_inverse_laplace_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* spectral = &args[2];
+    const char* operation = "inverse_laplace";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::inverse_laplace, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_z_transform_by_symbols(const LmValue* value, const LmValue* variable, const LmValue* spectral) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::z_transform(math_argument(value), variable_argument(variable, operation), variable_argument(spectral, operation), math_context()), operation);
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_fourier_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* spectral = &args[2];
+    const char* operation = "fourier";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::fourier, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_implicit_differentiate_by_symbols(const LmValue* value, const LmValue* independent, const LmValue* dependent) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(math_argument(value), variable_argument(independent, operation), variable_argument(dependent, operation), math_context()), operation), operation);
-        return result_ok(expression_result_value(result));
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_inverse_fourier_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* spectral = &args[2];
+    const char* operation = "inverse_fourier";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::inverse_fourier, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_implicit_system_by_names(
-    const LmValue* equations, const StringObj* independent, const LmValue* dependents) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(
-            calculus_internal::vector_argument(equations, operation), variable_argument(independent, operation),
-            calculus_internal::symbols(dependents, true, operation), math_context()), operation), operation);
-        return result_ok(geometry_result_value(calculus_internal::vector_value(result.expression(), operation),
-            result.conditions(), result.kind()));
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_z_transform_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* spectral = &args[2];
+    const char* operation = "z";
+    return transform(value, variable_argument(variable, operation), variable_argument(spectral, operation),
+        lmcas::analysis::z_transform, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_calculus_implicit_system_by_symbols(
-    const LmValue* equations, const LmValue* independent, const LmValue* dependents) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(
-            calculus_internal::vector_argument(equations, operation), variable_argument(independent, operation),
-            calculus_internal::symbols(dependents, false, operation), math_context()), operation), operation);
-        return result_ok(geometry_result_value(calculus_internal::vector_value(result.expression(), operation),
-            result.conditions(), result.kind()));
-    });
+Value cas_calculus_computer_algebra_calculus_implicit_differentiate_by_symbols(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* independent = &args[1];
+    const auto* dependent = &args[2];
+    const char* operation = "implicit_diff";
+    auto scope = operand_scope(operation, *value);
+    auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(math_argument(value), variable_argument(independent, operation), variable_argument(dependent, operation), math_context()), operation), operation);
+    return project_result(result);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_convolve_by_name(const LmValue* lhs, const LmValue* rhs, const StringObj* variable) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::convolve(math_argument(lhs), math_argument(rhs), variable_argument(variable, operation), math_context()), operation);
-    });
+Value cas_calculus_computer_algebra_calculus_implicit_system_by_names(BuiltinArgs args) {
+    const auto* equations = &args[0];
+    const auto* independent = checked_object<StringObj>(&args[1]);
+    const auto* dependents = &args[2];
+    const char* operation = "implicit_diff";
+    auto scope = operand_scope(operation, *equations);
+    auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(
+        calculus_internal::vector_argument(equations, operation), variable_argument(independent, operation),
+        calculus_internal::symbols(dependents, true, operation), math_context()), operation), operation);
+    return geometry_result_value(calculus_internal::vector_value(result.expression(), operation),
+        result.conditions(), result.kind());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_residue_by_name(const LmValue* value, const StringObj* variable, const LmValue* point) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::residue(math_argument(value), variable_argument(variable, operation), math_argument(point), math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_calculus_computer_algebra_calculus_implicit_system_by_symbols(BuiltinArgs args) {
+    const auto* equations = &args[0];
+    const auto* independent = &args[1];
+    const auto* dependents = &args[2];
+    const char* operation = "implicit_diff";
+    auto scope = operand_scope(operation, *equations);
+    auto result = require_value(kernel_take(lmcas::calculus::implicit_differentiate(
+        calculus_internal::vector_argument(equations, operation), variable_argument(independent, operation),
+        calculus_internal::symbols(dependents, false, operation), math_context()), operation), operation);
+    return geometry_result_value(calculus_internal::vector_value(result.expression(), operation),
+        result.conditions(), result.kind());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_residue_result_by_name(const LmValue* value, const StringObj* variable, const LmValue* point) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::residue(math_argument(value), variable_argument(variable, operation), math_argument(point), math_context()), operation), operation);
-        return result_ok(expression_result_value(result));
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_convolve_by_name(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    const auto* variable = checked_object<StringObj>(&args[2]);
+    const char* operation = "convolve";
+    return convolve(lhs, rhs, variable_argument(variable, operation), operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_cauchy_integral_by_name(const LmValue* value, const StringObj* variable, const LmValue* point, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        const auto n = expansion_order(order, operation, true);
-        auto result = require_value(kernel_take(lmcas::analysis::cauchy_integral(math_argument(value), variable_argument(variable, operation), math_argument(point), n, math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_complex_analysis_computer_algebra_residue_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* point = &args[2];
+    const char* operation = "residue";
+    return contour_result(value, variable_argument(variable, operation), point, 0, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_is_analytic_by_name(const LmValue* value, const StringObj* variable) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        const auto proof = kernel_take(lmcas::analysis::is_analytic(math_argument(value), variable_argument(variable, operation), math_context()), operation);
-        auto tuple = make_owned_object<lmx::runtime::TupleObj>(2);
-        tuple->set(0, truth_value(proof.verdict()));
-        tuple->set(1, conditions_value(proof.conditions()));
-        return result_ok(tuple.release(), ValueKind::Tuple);
-    });
+Value cas_complex_analysis_computer_algebra_cauchy_integral_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* point = &args[2];
+    const auto order = concrete_integer(args[3], "cauchy_integral");
+    const char* operation = "cauchy_integral";
+    const auto n = expansion_order(order, operation, true);
+    return contour_result(value, variable_argument(variable, operation), point, n, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_laurent_series_by_name(const LmValue* value, const StringObj* variable, const LmValue* center, LmInt negative_order, LmInt positive_order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::laurent_series(math_argument(value), variable_argument(variable, operation), math_argument(center), expansion_order(negative_order, operation), expansion_order(positive_order, operation), math_context()), operation), operation);
-        require_conditions(result.conditions, operation);
-        return result_ok(Value(std::move(result.value)));
-    });
+Value cas_complex_analysis_computer_algebra_is_analytic_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const char* operation = "is_analytic";
+    const auto proof = kernel_take(lmcas::analysis::is_analytic(math_argument(value), variable_argument(variable, operation), math_context()), operation);
+    return lmx::runtime::with_conditions(Value(proof.verdict()), proof.conditions());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_asymptotic_by_name(const LmValue* value, const StringObj* variable, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_integral_transforms_computer_algebra_integral_transforms_convolve_by_symbol(BuiltinArgs args) {
+    const auto* lhs = &args[0];
+    const auto* rhs = &args[1];
+    const auto* variable = &args[2];
+    const char* operation = "convolve";
+    return convolve(lhs, rhs, variable_argument(variable, operation), operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_symbolic_sum_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = kernel_take(lmcas::analysis::sum(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_complex_analysis_computer_algebra_residue_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* point = &args[2];
+    const char* operation = "residue";
+    return contour_result(value, variable_argument(variable, operation), point, 0, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_symbolic_product_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = kernel_take(lmcas::analysis::product(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_complex_analysis_computer_algebra_cauchy_integral_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* point = &args[2];
+    const auto order = concrete_integer(args[3], "cauchy_integral");
+    const char* operation = "cauchy_integral";
+    const auto n = expansion_order(order, operation, true);
+    return contour_result(value, variable_argument(variable, operation), point, n, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_integral_transforms_convolve_by_symbol(const LmValue* lhs, const LmValue* rhs, const LmValue* variable) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return transform_result(lmcas::analysis::convolve(math_argument(lhs), math_argument(rhs), variable_argument(variable, operation), math_context()), operation);
-    });
+Value cas_complex_analysis_computer_algebra_is_analytic_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const char* operation = "is_analytic";
+    const auto proof = kernel_take(lmcas::analysis::is_analytic(math_argument(value), variable_argument(variable, operation), math_context()), operation);
+    return lmx::runtime::with_conditions(Value(proof.verdict()), proof.conditions());
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_residue_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* point) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::residue(math_argument(value), variable_argument(variable, operation), math_argument(point), math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_series_series_laurent_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* center = &args[2];
+    const auto negative_order = concrete_integer(args[3], "laurent");
+    const auto positive_order = concrete_integer(args[4], "laurent");
+    const char* operation = "laurent";
+    return laurent(value, variable_argument(variable, operation), center, negative_order, positive_order, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_residue_result_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* point) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::residue(math_argument(value), variable_argument(variable, operation), math_argument(point), math_context()), operation), operation);
-        return result_ok(expression_result_value(result));
-    });
+Value cas_series_series_asymptotic_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto order = concrete_integer(args[2], "asymptotic");
+    const char* operation = "asymptotic";
+    return project_result(require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_cauchy_integral_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* point, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        const auto n = expansion_order(order, operation, true);
-        auto result = require_value(kernel_take(lmcas::analysis::cauchy_integral(math_argument(value), variable_argument(variable, operation), math_argument(point), n, math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_series_series_fourier_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* period = &args[2];
+    const auto terms = concrete_integer(args[3], "fourier_series");
+    const char* operation = "fourier_series";
+    return project_result(require_value(kernel_take(lmcas::analysis::fourier_series(math_argument(value), variable_argument(variable, operation), math_argument(period), expansion_order(terms, operation), math_context()), operation), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_is_analytic_by_symbol(const LmValue* value, const LmValue* variable) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        const auto proof = kernel_take(lmcas::analysis::is_analytic(math_argument(value), variable_argument(variable, operation), math_context()), operation);
-        auto tuple = make_owned_object<lmx::runtime::TupleObj>(2);
-        tuple->set(0, truth_value(proof.verdict()));
-        tuple->set(1, conditions_value(proof.conditions()));
-        return result_ok(tuple.release(), ValueKind::Tuple);
-    });
+Value cas_series_series_symbolic_sum_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* lower = &args[2];
+    const auto* upper = &args[3];
+    const char* operation = "symbolic_sum";
+    return range_result(*value, {variable_argument(variable, operation), math_argument(lower),
+        math_argument(upper)}, false, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_laurent_series_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* center, LmInt negative_order, LmInt positive_order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::laurent_series(math_argument(value), variable_argument(variable, operation), math_argument(center), expansion_order(negative_order, operation), expansion_order(positive_order, operation), math_context()), operation), operation);
-        require_conditions(result.conditions, operation);
-        return result_ok(Value(std::move(result.value)));
-    });
+Value cas_series_series_symbolic_product_result_by_name(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = checked_object<StringObj>(&args[1]);
+    const auto* lower = &args[2];
+    const auto* upper = &args[3];
+    const char* operation = "symbolic_product";
+    return range_result(*value, {variable_argument(variable, operation), math_argument(lower),
+        math_argument(upper)}, true, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_asymptotic_by_symbol(const LmValue* value, const LmValue* variable, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_series_series_laurent_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* center = &args[2];
+    const auto negative_order = concrete_integer(args[3], "laurent");
+    const auto positive_order = concrete_integer(args[4], "laurent");
+    const char* operation = "laurent";
+    return laurent(value, variable_argument(variable, operation), center, negative_order, positive_order, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_symbolic_sum_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = kernel_take(lmcas::analysis::sum(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_series_series_asymptotic_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto order = concrete_integer(args[2], "asymptotic");
+    const char* operation = "asymptotic";
+    return project_result(require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_computer_algebra_series_symbolic_product_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = kernel_take(lmcas::analysis::product(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation);
-        return result_ok(Value(project_result(std::move(result), operation)));
-    });
+Value cas_series_series_fourier_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* period = &args[2];
+    const auto terms = concrete_integer(args[3], "fourier_series");
+    const char* operation = "fourier_series";
+    return project_result(require_value(kernel_take(lmcas::analysis::fourier_series(math_argument(value), variable_argument(variable, operation), math_argument(period), expansion_order(terms, operation), math_context()), operation), operation));
 }
 
-extern "C" LM_API LmValue* lmx_kernel_series_laurent_result_by_name(const LmValue* value, const StringObj* variable, const LmValue* center, LmInt negative_order, LmInt positive_order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::laurent_series(math_argument(value), variable_argument(variable, operation), math_argument(center), expansion_order(negative_order, operation), expansion_order(positive_order, operation), math_context()), operation), operation);
-        return laurent_result(std::move(result), operation);
-    });
+Value cas_series_telescoper(BuiltinArgs args) {
+    constexpr auto operation = "telescoper";
+    auto result = require_value(kernel_take(lmcas::analysis::zeilberger(math_argument(&args[0]),
+        variable_argument(&args[1], operation), variable_argument(&args[2], operation),
+        math_context()), operation), operation);
+    return tuple_value({expressions_value(result.coefficients), Value(std::move(result.certificate))});
 }
 
-extern "C" LM_API LmValue* lmx_kernel_series_asymptotic_result_by_name(const LmValue* value, const StringObj* variable, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation));
-    });
+Value cas_series_series_symbolic_sum_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* lower = &args[2];
+    const auto* upper = &args[3];
+    const char* operation = "symbolic_sum";
+    return range_result(*value, {variable_argument(variable, operation), math_argument(lower),
+        math_argument(upper)}, false, operation);
 }
 
-extern "C" LM_API LmValue* lmx_kernel_series_fourier_result_by_name(const LmValue* value, const StringObj* variable, const LmValue* period, LmInt terms) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(require_value(kernel_take(lmcas::analysis::fourier_series(math_argument(value), variable_argument(variable, operation), math_argument(period), expansion_order(terms, operation), math_context()), operation), operation));
-    });
+Value cas_series_series_symbolic_product_result_by_symbol(BuiltinArgs args) {
+    const auto* value = &args[0];
+    const auto* variable = &args[1];
+    const auto* lower = &args[2];
+    const auto* upper = &args[3];
+    const char* operation = "symbolic_product";
+    return range_result(*value, {variable_argument(variable, operation), math_argument(lower),
+        math_argument(upper)}, true, operation);
 }
-
-extern "C" LM_API LmValue* lmx_kernel_series_symbolic_sum_result_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(kernel_take(lmcas::analysis::sum(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation));
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_symbolic_product_result_by_name(const LmValue* value, const StringObj* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(kernel_take(lmcas::analysis::product(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation));
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_laurent_result_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* center, LmInt negative_order, LmInt positive_order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        auto result = require_value(kernel_take(lmcas::analysis::laurent_series(math_argument(value), variable_argument(variable, operation), math_argument(center), expansion_order(negative_order, operation), expansion_order(positive_order, operation), math_context()), operation), operation);
-        return laurent_result(std::move(result), operation);
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_asymptotic_result_by_symbol(const LmValue* value, const LmValue* variable, LmInt order) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(require_value(kernel_take(lmcas::analysis::asymptotic_series(math_argument(value), variable_argument(variable, operation), expansion_order(order, operation), math_context()), operation), operation));
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_fourier_result_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* period, LmInt terms) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(require_value(kernel_take(lmcas::analysis::fourier_series(math_argument(value), variable_argument(variable, operation), math_argument(period), expansion_order(terms, operation), math_context()), operation), operation));
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_symbolic_sum_result_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(kernel_take(lmcas::analysis::sum(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation));
-    });
-}
-
-extern "C" LM_API LmValue* lmx_kernel_series_symbolic_product_result_by_symbol(const LmValue* value, const LmValue* variable, const LmValue* lower, const LmValue* upper) noexcept {
-    const char* operation = __func__;
-    return abi_result_call(operation, [&] {
-        return expansion_result(kernel_take(lmcas::analysis::product(math_argument(value), {variable_argument(variable, operation), math_argument(lower), math_argument(upper)}, math_context()), operation));
-    });
-}
+} // namespace lmx::runtime::builtins

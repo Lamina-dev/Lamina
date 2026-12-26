@@ -1,157 +1,37 @@
-import std.mathematics_error
-import std.cas.raw.symbolic_matrix
-import std.cas.raw.geometry
+static "liblamina"
 
-func from_rows(rows array<array<num>>) -> matrix<num> {
-    match symbolic_matrix.from_rows(rows) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func from_rows(rows array<array<num>>) -> matrix<num> = "@cas.symbolic_matrix.linear_algebra_matrix" # Inherit
+func multiply(lhs matrix<num>, rhs matrix<num>) -> matrix<num> = "@cas.symbolic_matrix.linear_algebra_multiply" # Inherit
+func det(value matrix<num>) -> num = "@cas.symbolic_matrix.linear_algebra_det" # Inherit
+func inv(value matrix<num>) -> matrix<num> = "@cas.symbolic_matrix.linear_algebra_inverse" # Inherit
 
-func multiply(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
-    match symbolic_matrix.multiply(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func lu(value matrix<num>) -> (matrix<num>, matrix<num>, matrix<num>) = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_lower_upper_decomposition" # Inherit
+func qr(value matrix<num>) -> (matrix<num>, matrix<num>) = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_orthogonal_triangular_decomposition" # Inherit
+func chol(value matrix<num>) -> matrix<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_cholesky" # Inherit
+func jordan(value matrix<num>) -> (matrix<num>, matrix<num>) = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_jordan" # Inherit
 
-func determinant(value matrix<num>) -> num {
-    match symbolic_matrix.determinant(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func characteristic_polynomial(value matrix<num>, variable num) -> num = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_characteristic_polynomial" # Inherit
+func minimal_polynomial(value matrix<num>, variable num) -> num = "@cas.symbolic_matrix.minimal_polynomial" # Inherit
+func diagonalizable(value matrix<num>) -> bool = "@cas.symbolic_matrix.diagonalizable" # Inherit
+func natural_power(context assumptions, value matrix<num>, exponent num) -> matrix<num> = "@cas.symbolic_matrix.natural_power" # Inherit
+func exponential(context assumptions, value matrix<num>, t num) -> matrix<num> = "@cas.symbolic_matrix.exponential" # Inherit
+func eigenvalues(value matrix<num>) -> vector<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_eigenvalues" # Inherit
+func eigenspaces(value matrix<num>) -> array<(num, int, matrix<num>)> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_eigenspaces" # Inherit
 
-func inverse(value matrix<num>) -> matrix<num> {
-    match symbolic_matrix.inverse(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func rotation(theta num, dimension int) -> matrix<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_rotation" # Inherit
+func reflection(angle num, dimension int) -> matrix<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_reflection" # Inherit
+func scaling(sx num, sy num, dimension int) -> matrix<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_scaling" # Inherit
 
-func lower_upper_decomposition(value matrix<num>) -> symbolic_matrix.SymbolicLU {
-    match symbolic_matrix.lower_upper_decomposition(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func trace(value matrix<num>) -> num = "@cas.symbolic_matrix.linear_algebra_trace" # Inherit
+func rank(value matrix<num>) -> int = "@cas.symbolic_matrix.linear_algebra_rank" # Inherit
+func rank_cases(value matrix<num>) -> array<(int, array<condition>)> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_rank_cases" # Inherit
+# Pivot column numbers start at 1.
+func rref_with_pivots(value matrix<num>) -> (matrix<num>, array<int>) = "@cas.symbolic_matrix.rref_with_pivots" # Inherit
+func kronecker(lhs matrix<num>, rhs matrix<num>) -> matrix<num> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_kronecker" # Inherit
+func gram_schmidt(vectors array<array<num>>, normalize bool) -> array<array<num>> = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_gram_schmidt" # Aggregate
+func check_product(left matrix<num>, right matrix<num>, expected matrix<num>) -> (matrix<num>, Equivalence)? = "@cas.symbolic_matrix.cas_check_product" # Inherit
 
-func orthogonal_triangular_decomposition(value matrix<num>) -> symbolic_matrix.SymbolicQR {
-    match symbolic_matrix.orthogonal_triangular_decomposition(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func cholesky(value matrix<num>) -> symbolic_matrix.SymbolicCholesky {
-    match symbolic_matrix.cholesky(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func jordan(value matrix<num>) -> symbolic_matrix.JordanForm {
-    match symbolic_matrix.jordan(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func characteristic_polynomial(value matrix<num>, variable num) -> num {
-    match symbolic_matrix.characteristic_polynomial(value, variable) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func eigenvalues(value matrix<num>) -> vector<num> {
-    match symbolic_matrix.eigenvalues(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func eigenspaces(value matrix<num>) -> array<symbolic_matrix.Eigenspace> {
-    match symbolic_matrix.eigenspaces(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rotation(theta num, dimension int) -> matrix<num> {
-    match symbolic_matrix.rotation(theta, dimension) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func reflection(angle num, dimension int) -> matrix<num> {
-    match symbolic_matrix.reflection(angle, dimension) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func scaling(sx num, sy num, dimension int) -> matrix<num> {
-    match symbolic_matrix.scaling(sx, sy, dimension) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func trace(value matrix<num>) -> num {
-    match symbolic_matrix.trace(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rank(value matrix<num>) -> int {
-    match symbolic_matrix.rank(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func rank_cases(value matrix<num>) -> array<symbolic_matrix.RankCase> {
-    match symbolic_matrix.rank_cases(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func kronecker(lhs matrix<num>, rhs matrix<num>) -> matrix<num> {
-    match symbolic_matrix.kronecker(lhs, rhs) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func gram_schmidt(vectors array<array<num>>, normalize bool) -> geometry.GeometryResult<array<array<num>>> {
-    match symbolic_matrix.gram_schmidt(vectors, normalize) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func check_product(left matrix<num>, right matrix<num>, expected matrix<num>) -> symbolic_matrix.ProductCheck {
-    match symbolic_matrix.check_product(left, right, expected) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func quadratic_form_matrix(value num, variables array<num>) -> geometry.GeometryResult<matrix<num>> {
-    match symbolic_matrix.quadratic_form_matrix(value, variables) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
-
-func classify_quadratic_form(value matrix<num>) -> text {
-    match symbolic_matrix.classify_quadratic_form(value) {
-        Result.Ok(value) => value,
-        Result.Err(error) => mathematics_error.raise(error)
-    }
-}
+func quadratic_form_matrix(value num, variables array<num>) -> matrix<num> = "@cas.symbolic_matrix.cas_quadratic_form_matrix" # Inherit
+func classify_quadratic_form(value matrix<num>) -> text = "@cas.symbolic_matrix.computer_algebra_symbolic_matrix_classify_quadratic_form" # Inherit
+# Real parameter sets for positive definite and singular positive semidefinite matrices.
+func positive_definiteness_regions(value matrix<num>, parameter num) -> (set<num>, set<num>) = "@cas.symbolic_matrix.positive_definiteness_regions" # Inherit

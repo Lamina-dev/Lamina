@@ -1,3 +1,7 @@
+/** @file
+ * Lamina C 接口
+ */
+
 #pragma once
 #if defined(_MSC_VER)
 #error "MSVC is not supported, use clang-cl or other compilers in Windows"
@@ -17,7 +21,7 @@
 #endif
 
 #define LMX_MAGIC_NUM   ((uint32_t)0x434D4C00)
-#define LMX_VERSION     ((uint32_t)0x00000005)
+#define LMX_VERSION     ((uint32_t)0x00000008)
 
 #define LMX_INLINE __attribute__((always_inline)) inline
 #if __cplusplus
@@ -85,6 +89,12 @@ typedef enum LmStatus {
     LM_STATUS_NUMERICAL_RANGE = 26
 } LmStatus;
 
+/** @name 数学值
+ * 原生函数在调用期间借用参数。跨调用保存值时用 lmx_valueCopy() 取得副本。
+ * 调用方用 lmx_valueRelease() 释放 `LmValue**` 接收的句柄，或将其作为返回值交给虚拟机。
+ * 数值转换失败时，输出参数保持原值。
+ * @{
+ */
 LM_API LmStatus LM_CALL lmx_valueCopy(const LmValue* value, LmValue** out);
 LM_API LmStatus LM_CALL lmx_valueFromInt64(int64_t value, LmValue** out);
 LM_API LmStatus LM_CALL lmx_valueFromDouble(double value, LmValue** out);
@@ -102,44 +112,17 @@ LM_API LmStatus LM_CALL lmx_valueMatrixAt(
     const LmValue* value, size_t row, size_t col, LmValue** out);
 LM_API LmStatus LM_CALL lmx_valueTableGet(
     const LmValue* value, const char* key, LmValue** out);
+/** @} */
 
 typedef int64_t LmInt;
 
 struct LmModule;
 typedef struct LmModule LmModule;
 
-
-
-
-/*
- * lmx_doString
- *
- * Args:
- *     state (LmState*): 接口状态
- *     code  (const char*): 代码字符串指针
- *     name  (const char*): 模块名字
- * Return:
- *     LmModule*:  成功时返回加载完成的模块，失败nullptr
- *
- * Notes:
- *     失败原因可供参考： 编译错误，内存分配失败
- */
+/** 编译字符串 `code`，以 `name` 作为模块名。失败时返回 NULL。 */
 LM_API LmModule* LM_CALL lmx_doString(LmState* state, const char* code, const char* name);
 
-
-/*
- * lmx_doFile
- *
- * Args:
- *     state (LmState*): 接口状态
- *     name  (const char*): 代码文件名字(同模块名)
- *     is_main_module (bool): 是否作为直接执行入口
- * Return:
- *     LmModule*:  成功时返回加载完成的模块，失败nullptr
- *
- * Notes:
- *     失败原因可供参考： 编译错误，内存分配失败，已经存在主模块但是 is_main_module = true
- */
+/** 从文件 `name` 加载模块。`is_main_module` 指定主入口。失败时返回 NULL。 */
 LM_API LmModule* LM_CALL lmx_doFile(LmState* state, const char* name, bool is_main_module);
 
 LM_API bool LM_CALL lmx_moduleToFile(LmState* state, LmModule* module, const char* name);

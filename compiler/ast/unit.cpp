@@ -115,26 +115,4 @@ std::optional<UnitDefinition> UnitSystem::resolve(const std::string& name) const
     return found->second;
 }
 
-std::optional<UnitDefinition> UnitSystem::resolve(const UnitSpec& spec) const {
-    if (spec.factors.empty()) return UnitDefinition{};
-    UnitDefinition result;
-    result.display_unit = spec.to_string();
-    runtime::MathScope scope;
-    auto& context = scope.context();
-    for (const auto& factor : spec.factors) {
-        const auto definition = resolve(factor.name);
-        if (!definition) return std::nullopt;
-        auto power = compiler_math(lmcas::units::power(definition->value,
-            compiler_math(lmcas::integer(factor.exponent, context)), context));
-        result.value = compiler_math(lmcas::units::multiply(result.value, power, context));
-    }
-    return result;
-}
-
-void UnitSystem::import_unit(const std::string& qualified_name,
-                             UnitDefinition definition) {
-    definition.display_unit = qualified_name;
-    units_.emplace(qualified_name, std::move(definition));
-}
-
 } // namespace lmx
