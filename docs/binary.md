@@ -1,20 +1,21 @@
-# Lamina 二进制字节码定义
+# Lamina 字节码格式
 
-当前版本为 `0x00000005`。多字节整数按小端序编码；常规指令占四字节，`CallVariadic` 占八字节。opcode 编号由 `runtime/opcode.hpp` 的枚举顺序决定。加载器检查 magic 和版本，源码编译路径重新生成旧缓存。
+版本 `0x00000008`，多字节整数按小端序编码。长度和偏移均以字节计。
 
 ## 文件布局
 
 | 顺序 | 字段 | 编码 |
 | --- | --- | --- |
 | 1 | Magic | `u32 = 0x434D4C00` |
-| 2 | Version | `u32 = 0x00000005` |
+| 2 | Version | `u32 = 0x00000008` |
 | 3 | Functions | `u64 payload_size`，随后为函数记录 |
 | 4 | Constants | `u64 payload_size`，随后为常量记录 |
 | 5 | Native functions | `u64 payload_size`，随后为原生库名和函数记录 |
 | 6 | Imports | `u64 payload_size`，随后为导入模块路径 |
 | 7 | Entry code | `u64 bytecode_size`，随后为模块入口指令 |
+| 8 | Source map（可选） | `u64 payload_size`，随后为源码文件名及位置记录 |
 
-各 section 的 `payload_size` 统计其后有效载荷的字节数。记录数量由 section 边界确定；入口代码使用独立长度。
+各段长度只计载荷，读取记录直到段尾。源码映射以 `u32` 长度和文件名字节开头，随后按指令偏移递增记录 `(u64 offset, u32 line, u32 column)`。偏移从文件头算起，行号和字节列号从 1 开始。
 
 ## Functions
 
@@ -27,8 +28,6 @@
 | Contract | `u16` | 函数签名的 NumericContract 常量池索引 |
 | Bytecode | `u8[BytecodeLen]` | 函数指令 |
 
-VM 使用 arity 检查普通函数和回调调用。模块入口单独存放，局部变量槽数量由指令计算。
-
 ## Constants
 
 每条记录以 `u8 tag` 开始。
@@ -37,30 +36,23 @@ VM 使用 arity 检查普通函数和回调调用。模块入口单独存放，�
 | --- | --- | --- |
 | 0 | Str | `u32 length`、`u8[length]` |
 | 1 | Arr | `u32 count`、紧凑常量记录表、附属载荷 |
-| 2 | AdtConstructor | `u16 type_name_length`、`u16 constructor_length`、`u8 field_count`、类型名和构造器名的字节 |
-| 3 | ExactNumber | `u32 length`、有限精确整数或有理数的 Kernel 编码 |
-| 4 | NumericContract | `u32 length`、递归类型约束描述符 |
-| 5 | NumericConversion | `u32 length`、递归形状和精确比例转换描述符 |
-| 6 | MathConstant | `u32 length`、闭合有限标量的 Kernel 编码，保留近似负载与工作精度 |
-| 7 | NativeArgumentKinds | `u32 length`、每个调用实参对应的 NativeAbiKind 字节 |
+| 2 | ExactNumber | `u32 length`、有限精确整数或有理数的 Kernel 编码 |
+| 3 | NumericContract | `u32 length`、递归类型约束描述符 |
+| 4 | NumericConversion | `u32 length`、递归形状和精确比例转换描述符 |
+| 5 | MathConstant | `u32 length`、闭合有限标量的 Kernel 编码，保留近似负载与工作精度 |
+| 6 | NativeArgumentKinds | `u32 length`、每个调用实参对应的 NativeAbiKind 字节 |
 
-字符串和名称的定长字节字段使用显式长度。原生名称与导入路径使用下文的 NUL 结尾编码。
-
-在当前 64 位平台上，`Arr` 的记录表每项占九字节：一个 tag 和八字节重定位槽。Str、ExactNumber、MathConstant 的长度及实体依次放在记录表之后，加载时重定位记录。布局定义位于 `runtime/binary.hpp`。
-
-所有数值字面量和编译器生成的数组下标使用模块拥有的常量池。ExactNumber 在加载时解码一次，执行 `New` 指令时共享不可变数值；这一生命周期使重复加载常量和唯一数组路径写入保持零数值节点分配。十进制与科学计数字面量保持精确值。非法编码产生模块加载错误，取消和资源失败保留原类别。
-
-v5 统一了整数与其他精确数的常量表示，并移除了立即整数指令。v1–v4 字节码需要从源码重编；持久化数学图继续使用自己的格式标识。
+`Arr` 表项由 `u8 tag` 和一个指针宽度的重定位槽组成，在 64 位平台上共 9 字节。字符串和数值的长度及内容按表项顺序紧随其后。见 [binary.hpp](../runtime/binary.hpp)。
 
 ### NumericContract
 
-描述符承载标量数域、数组、元组、nullable、静态单位、具名泛型实例及函数签名。泛型实例身份随值保留，函数擦除边界仍检查其可用契约。编码与解析分别由 `compiler/assembler.cpp` 的 `write_cp_contract` 和 `runtime/numeric.cpp` 的 `parse_contract`、`native_numeric_contract` 定义。
-
 基础 tag 0–4 分别表示任意位置、标量数域、数组、元组和 nullable；标量数域为 `Any=0`、`Integer=1`、`Rational=2`、`Real=3`、`Complex=4`。标量描述字节的最高位 `0x80` 要求原生具体数值物化，适用于 Rational/Complex。
 
-单位 tag 5 保存长度前缀的显示标签、精确比例图、量纲幂列表及标量子描述符。量纲幂的名称和指数均有显式长度。NumericConversion 单独保存递归形状和精确比例，执行已声明的系数归一化；静态量纲信息归属于类型契约。
+单位 tag 5 保存长度前缀的显示标签、精确比例图、量纲幂列表及标量子描述符。量纲幂的名称和指数均有显式长度。`NumericConversion` 只存递归形状和精确比例。
 
-其余类型 tag 及具名类型定义表由上述编码器和解析器共同维护。函数记录和原生声明通过常量池索引引用完整描述符，加载时解析并检查边界、深度、节点预算及签名元数。
+基础类型 tag 6 后接 `u8 ValueKind` 和 `u8 ObjectKind`，无对象子类型时后者为 `255`。有序 Gröbner 基 `basis` 的契约是 `6, 20, 255`；它与 `set<num>` 不可互换。
+
+完整编码见 [write_cp_contract](../compiler/assembler.cpp)，解码见 [parse_contract](../runtime/numeric.cpp)。
 
 ## Native functions
 
@@ -68,7 +60,7 @@ section 首先保存 NUL 结尾的库名；空库名表示空原生声明。随�
 
 | 字段 | 编码 | 含义 |
 | --- | --- | --- |
-| name | NUL 结尾字符串 | 实际 C 符号名 |
+| name | NUL 结尾字符串 | C 符号名，或 `liblamina` 中以 `@` 开头的稳定内建键 |
 | arg_count | `u8` | ABI 参数项数量 |
 | arg_types | `u8[arg_count]` | NativeAbiKind |
 | ret_type | `u8` | NativeAbiKind |
@@ -87,25 +79,17 @@ section 首先保存 NUL 结尾的库名；空库名表示空原生声明。随�
 | 7 | VarArgs | 末尾可变参数标记 |
 | 8 | TextObject | 私有字符串对象绑定 |
 
-源码 int/real 的原生边界分别使用 Int64/Double；num/frac/complex 和容器使用 Value。源码约束、ABI 种类和私有 ValueKind 分别承担类型检查、调用约定和运行时存储职责。
+内建记录的参数和返回类型均为 `Value`。加载器按键查表，逐项核对参数与返回契约。调用时按源码顺序借用寄存器中的值，结果由调用方持有。外部库仍按 C 符号解析。版本 8 更新了 `std.cas.equation_solving` 的函数槽和返回契约，版本 7 及更早的模块须从源码重新编译。
 
-Value 参数借用现有槽。VM 接管返回句柄后先处理错误载荷，再检查返回约束，最后移动值并释放句柄槽；返回 nullptr 传输 ResourceLimit。需要跨调用保存的参数由扩展调用 `lmx_valueCopy` 获得拥有权，最后调用 `lmx_valueRelease`。
-
-参数与返回约束保存在 NativeFuncObj 中。直接调用、函数值调用和 invoke 共用原生分派与契约检查；函数值保留可检查的签名和泛型实例身份。单位定义在模块加载时解码，静态单位值以声明刻度的系数跨越数值 ABI。
-
-内建需要完整文本的绑定使用 TextObject，例如 `lmx_kernel_cas_parse_serialized_expr`；该表示保留嵌入 NUL 和完整字节长度。普通扩展的 text 参数使用 NUL 结尾的 C 字符串，源码 `-> null` 对应 C void。
-
-C 可变参数使用调用处的 NativeArgumentKinds 元数据选择 ABI 表示。外部 Int64/Double 的具体数值物化与范围检查由统一数值入口执行；内建格式化按格式说明处理数学值，所需暂存对象存活至调用返回。显式外部 binary64 转换遵循 [数值契约](numeric-contracts.md)。
-
-导入的原生函数保存在所属模块的 native 表中，按源码绑定名与实际 C 符号选择槽位，保留同一 C 符号的不同声明约束。每个模块持有动态库句柄；`liblamina` 从当前运行库所在目录加载。
+外部 C 函数的 `int` 和 `real` 分别使用 `Int64` 和 `Double`，`num`、`frac`、`complex`、`basis` 和容器使用 `Value`。内部数学调用按 `@模块.键` 查内建表，参数和返回类型均为 `Value`。`Text` 以 NUL 结尾，`TextObject` 按长度读取，可含 NUL。
 
 ## Imports
 
-每项为 NUL 结尾的缓存相对路径。加载位置为模块源根目录下的 `_lm_cache/<path>`；顺序决定模块索引。编译器从源码解析导入，并在生成字节不同于已有产物时更新缓存。
+每项是以 NUL 结尾的相对路径，指向模块源根目录下的 `_lm_cache/<path>`。记录顺序决定模块索引。
 
-## 路径写入与数学指令
+## 指令
 
-下表列出主要数学及调用指令。第一字节均为 opcode，其余字节按表编码。
+首字节为 [opcode](../runtime/opcode.hpp)。除 `CallVariadic` 占 8 字节外，每条指令占 4 字节。下表列出部分指令的其余字段。
 
 | 指令 | 操作数字段 | 行为 |
 | --- | --- | --- |
@@ -129,4 +113,4 @@ C 可变参数使用调用处的 NativeArgumentKinds 元数据选择 ABI 表示�
 | ConvertNumericContract | `value_reg:u8, conversion_index:u16` | 按精确比例和递归形状转换系数 |
 | CallVariadic | `callable:u8, argc:u8, reserved:u8, argument_kinds_index:u16, reserved:u16` | 按调用处 ABI 元数据执行可变参数调用，共八字节 |
 
-PathStore 的下标按 `regs[255-i]` 暂存。编译器先计算 RHS，再由外向内计算各下标，每项一次；VM 在验证完整路径后分离共享路径并提交根绑定。
+`PathStore` 的第 `i` 个下标存放在 `regs[255-i]`。`CallVariadic` 的 `argument_kinds_index` 指向常量池中的 `NativeArgumentKinds`。
