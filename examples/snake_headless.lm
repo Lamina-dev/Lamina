@@ -1,4 +1,3 @@
-import std
 import snake_abi
 import sdl_native
 
@@ -30,4 +29,4 @@ if before < 0 or after < before { raise("SDL ticks moved backwards") }
 sdl_native.SDL_DestroyRenderer(renderer)
 sdl_native.SDL_DestroyWindow(window)
 sdl_native.SDL_Quit()
-std.printf("snake-headless-ok")
+print("snake-headless-ok", end="")

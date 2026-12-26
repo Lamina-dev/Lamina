@@ -1,0 +1,15 @@
+func midpoint(a num, b num) -> (num, num) {
+    ((a+b)/2, (b-a)/2)
+}
+
+func show_interval(center num, radius num?) {
+    if radius != null {
+        print(center-radius, center+radius, sep=" .. ")
+    } else {
+        print(center)
+    }
+}
+
+let (center, radius) = midpoint(2, 9)
+show_interval(center, radius)
+show_interval(center, null)

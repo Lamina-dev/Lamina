@@ -1,116 +1,263 @@
-import std
-import std.cas.raw
-import std.cas.conditions
-import std.mathematics_error
-import calculator_support
+import std.cas as cas
+import std.cas.assumptions as asm
+import std.math as math
+import calculator_support as checks
 import calculator_cases
 import calculator_ode
 
 # 选择单题时填写编号，例如 "L01"；空字符串运行全部题目。
 let selected = ""
-
 let verify = false
+let raw = false
 
-func solve(request num, domain assumptions) -> Result<conditions.ExpressionResult, mathematics_error.MathError> {
-    std.cas.raw.evaluate_real(domain, request)
+func identity(label text, actual num, expected num, domain assumptions) -> (text, text) {
+    print(label, ": ", sep="", end="")
+    if cas.is_unevaluated(actual) or cas.is_unevaluated(expected) {
+        print("UNVERIFIED: ", actual, " vs ", expected, sep="", end="")
+        return ("UNVERIFIED", label)
+    }
+    let proof = cas.equivalence_proof(domain, actual, expected)
+    if not checks.conditions_hold(domain, cas.conditions_of(proof)) {
+        print("CONDITIONAL: ", proof, sep="", end="")
+        return ("CONDITIONAL", label)
+    }
+    if proof == cas.Equivalent {
+        print("PROVEN: ", expected, sep="", end="")
+        return ("PROVEN", label)
+    }
+    let status = if proof == cas.Different { "MISMATCH" } else { "UNVERIFIED" }
+    print(status, ": residual ", actual - expected, sep="", end="")
+    return (status, label)
 }
 
-func check(sample calculator_support.Case, answer num, domain assumptions,
-           premises array<conditions.Condition>) -> calculator_support.Check {
-    match sample {
-        calculator_support.Case(_, _, _, operation, input, expected_text, _, _, _, _, _, _) => {
-            if operation == "primitive" {
-                var integrand num = 0
-                match calculator_support.parse(input) {
-                    Result.Ok(value) => { integrand = value },
-                    Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
-                }
-                var extended = domain
-                match calculator_support.extend(domain, premises) {
-                    Result.Ok(value) => { extended = value },
-                    Result.Err(error) => { return calculator_support.Check("UNVERIFIED", mathematics_error.message(error)) }
-                }
-                match std.cas.raw.differentiate(extended, answer, "x") {
-                    Result.Ok(result) => match result {
-                        conditions.Value(value) => calculator_support.compare(value, integrand, extended, []),
-                        conditions.Conditional(value, required) => calculator_support.compare(value, integrand, extended, required),
-                        conditions.Unevaluated(_, _) => calculator_support.Check("UNVERIFIED", "derivative remains unevaluated")
-                    },
-                    Result.Err(error) => calculator_support.Check("UNVERIFIED", mathematics_error.message(error))
-                }
-            } else {
-                match calculator_support.parse(expected_text) {
-                    Result.Ok(expected) => calculator_support.compare(answer, expected, domain, premises),
-                    Result.Err(error) => calculator_support.Check("UNVERIFIED", mathematics_error.message(error))
-                }
+func endpoint(f num, answer num, point num, direction text, domain assumptions) -> (text, text) {
+    sym x
+    print(" | x=", point, " (", direction, "): ", sep="", end="")
+    let value = cas.eval_real(domain, cas.subs(answer, x => point))
+    let at = cas.eval_real(domain, cas.subs(f, x => point))
+    let limit = cas.limit(domain, answer, x, point, direction)
+    let continuous = identity("F(endpoint)", value, limit, domain)
+    if continuous.1 != "PROVEN" { return continuous }
+    let slope = cas.limit(domain, (answer-value)/(x-point), x, point, direction)
+    identity("; one-sided difference quotient = f(endpoint)", slope, at, domain)
+}
+
+func real_primitive(answer num, domain assumptions) -> bool {
+    checks.conditions_hold(domain, [asm.condition(answer, "Real", true), asm.condition(answer, "Finite", true)])
+}
+
+func check_primitive(f num, answer num, interval text, domain assumptions) -> (text, text) {
+    sym x, a, t
+    var interior = asm.with_domain(domain, "x", "Real")
+    if interval == "[0,+inf)" {
+        interior = asm.with_sign(interior, "x", "Positive")
+    } else if interval == "[-1,1]" {
+        interior = asm.with_relation(asm.with_relation(interior, x > -1), x < 1)
+        interior = checks.extend(interior, [asm.condition(1-x, "Positive", true),
+            asm.condition(1+x, "Positive", true), asm.condition(1-x^2, "Positive", true)])
+    } else if interval == "[-a,a)" {
+        if not checks.conditions_hold(domain, [asm.condition(a, "Positive", true)]) {
+            return ("CONDITIONAL", "the interval [-a,a) requires a>0")
+        }
+        interior = asm.with_relation(asm.with_relation(interior, x > -a), x < a)
+    } else {
+        raise("unknown primitive interval")
+    }
+    if not checks.conditions_hold(interior, cas.conditions_of(answer)) or not real_primitive(answer, interior) {
+        return ("CONDITIONAL", "returned conditions not proved throughout the open interval")
+    }
+    let derivative = identity("interior F'(x)", cas.diff(interior, answer, x), f, interior)
+    if derivative.1 != "PROVEN" { return derivative }
+    if interval == "[0,+inf)" { return endpoint(f, answer, 0, "right", domain) }
+    if interval == "[-1,1]" {
+        let closed = cas.interval(-1, 1, true, true)
+        let open = cas.interval(-1, 1, false, false)
+        let region = checks.extend(domain, [asm.condition(1-x, "Nonnegative", true),
+            asm.condition(1+x, "Nonnegative", true), asm.condition(1-x^2, "Nonnegative", true)])
+        if not checks.conditions_hold(region, cas.conditions_of(answer))
+            or not real_primitive(answer, region) or not real_primitive(f, region)
+            or not checks.conditions_hold(region, [asm.scoped_condition(answer, "Continuous", true, x, closed),
+                asm.scoped_condition(f, "Continuous", true, x, closed),
+                asm.scoped_condition(answer, "Differentiable", true, x, open)]) {
+            return ("UNVERIFIED", "closed-interval continuity or interior differentiability not established")
+        }
+        # 中值定理把端点差商化为内点的 f 值，连续性给出两端的单侧极限。
+        print(" | F,f continuous on [-1,1]; F differentiable inside; endpoint slopes by MVT", end="")
+        return ("PROVEN", "one-sided derivatives by the mean value theorem")
+    }
+    let ratio = cas.subs(cas.parse("(a+x)/(a-x)"), x => -a)
+    let zero = identity(" | radicand at -a", ratio, 0, domain)
+    if zero.1 != "PROVEN" { return zero }
+    let edge = asm.with_condition(domain, asm.condition(ratio, "Zero", true))
+    let left = endpoint(f, answer, -a, "right", edge)
+    if left.1 != "PROVEN" { return left }
+    let scale = identity(" | (a-x)*f(x)^2", (a-x)*f^2, a+x, interior)
+    if scale.1 != "PROVEN" { return scale }
+    let singular = identity("; f(a-)", cas.limit(domain, f, x, a, "left"), cas.parse("infinity(1)"), domain)
+    if singular.1 != "PROVEN" { return singular }
+    # t=sqrt((a-x)/(a+x)) 从右趋于零；两端之差与积分常数无关。
+    let chart = cas.subs(answer, x => a*(1-t^2)/(1+t^2))
+    let limit = cas.limit(domain, chart, t, 0, "right")
+    identity("; F(a-)-F(-a)", limit-cas.eval_real(edge, cas.subs(answer, x => -a)), cas.parse("pi*a"), edge)
+}
+
+# 先在原式的定义域内证明恒等式和符号，再把拆分、换元引入的因子交给验导数步骤。
+func factor(domain assumptions, expression text, witness text, property text) -> assumptions {
+    let subject = cas.parse(expression)
+    let known = cas.parse(witness)
+    let proof = cas.equivalence_proof(domain, subject, known)
+    if proof != cas.Equivalent or not checks.conditions_hold(domain, cas.conditions_of(proof))
+        or not checks.conditions_hold(domain, [asm.condition(known, property, true)]) {
+        return domain
+    }
+    asm.with_condition(domain, asm.condition(subject, property, true))
+}
+
+func primitive_interior(region text, domain assumptions, premises array<condition>) -> assumptions {
+    sym x, a
+    var d = domain
+    if region == "real" {
+        d = factor(d, "(2*sqrt(1+exp(x))-2)*(2*sqrt(1+exp(x))+2)", "4*exp(x)", "Nonzero")
+        if checks.conditions_hold(d, premises) { return d }
+        d = factor(d, "exp(4*x)-exp(2*x)+1", "(exp(2*x)-1/2)^2+3/4", "Nonzero")
+        if checks.conditions_hold(d, premises) { return d }
+        return factor(d, "x+sqrt(1+x^2)", "((x+sqrt(1+x^2))^2+1)/(2*sqrt(1+x^2))", "Positive")
+    }
+    if region == "x>0" { return asm.with_sign(d, "x", "Positive") }
+    if region == "x>1" {
+        return checks.extend(d, [asm.condition(x, "Positive", true), asm.condition(math.log(x), "Positive", true)])
+    }
+    if region == "-1<x<1" {
+        d = checks.extend(d, [asm.condition(1-x, "Positive", true), asm.condition(1+x, "Positive", true)])
+        return factor(d, "1-x^2", "(1-x)*(1+x)", "Positive")
+    }
+    if region == "x*(1+x)>0" {
+        d = asm.with_condition(d, asm.condition(x*(1+x), "Positive", true))
+        return factor(d, "(x+1/2+sqrt(x*(1+x)))*(x+1/2-sqrt(x*(1+x)))", "1/4", "Nonzero")
+    }
+    if region == "x^2>1" {
+        d = asm.with_condition(d, asm.condition(x^2-1, "Positive", true))
+        return factor(d, "x*x", "1+(x^2-1)", "Nonzero")
+    }
+    if region == "x^2<a^2" {
+        d = asm.with_condition(d, asm.condition(a^2-x^2, "Positive", true))
+        return factor(d, "a*a", "x^2+(a^2-x^2)", "Nonzero")
+    }
+    if region == "x!=0" {
+        d = asm.with_condition(d, asm.condition(x, "Nonzero", true))
+        if checks.conditions_hold(d, premises) { return d }
+        d = factor(d, "(sqrt(1+x^2)+x)*(sqrt(1+x^2)-x)", "1", "Nonzero")
+        return factor(d, "-1+(sqrt(1+x^2)+x)^2", "2*x*(sqrt(1+x^2)+x)", "Nonzero")
+    }
+    if region == "x!=1" {
+        d = asm.with_condition(d, asm.condition(1-x, "Nonzero", true))
+        return factor(d, "-1+x", "-(1-x)", "Nonzero")
+    }
+    if region == "x^4!=16" {
+        d = asm.with_condition(d, asm.condition(16-x^4, "Nonzero", true))
+        return factor(d, "(-2+x)*(2+x)*(4+x^2)", "-(16-x^4)", "Nonzero")
+    }
+    if region == "x^6!=a^6" { return asm.with_condition(d, asm.condition(a^6-x^6, "Nonzero", true)) }
+    if region == "exp(x)!=exp(-x)" {
+        d = asm.with_condition(d, asm.condition(math.exp(x)-math.exp(-x), "Nonzero", true))
+        return factor(d, "(2*exp(x)-2)*((1+exp(-x))/2)", "exp(x)-exp(-x)", "Nonzero")
+    }
+    let s = math.sin(x)
+    let c = math.cos(x)
+    if region == "x+sin(x)!=0" { return asm.with_condition(d, asm.condition(x+s, "Nonzero", true)) }
+    if region == "sin(x)*(1+sin(x))!=0" { return asm.with_condition(d, asm.condition(s*(1+s), "Nonzero", true)) }
+    if region == "sin(x)*cos(x)!=0" {
+        d = asm.with_condition(d, asm.condition(s*c, "Nonzero", true))
+        return factor(d, "-1+cos(x)^2", "-sin(x)^2", "Nonzero")
+    }
+    if region == "cos(x)!=0" {
+        d = asm.with_condition(d, asm.condition(c, "Nonzero", true))
+        if checks.conditions_hold(d, premises) { return d }
+        return factor(d, "(-1+sin(x))*(1+sin(x))", "-cos(x)^2", "Nonzero")
+    }
+    if region == "sin(x)!=0" {
+        d = asm.with_condition(d, asm.condition(s, "Nonzero", true))
+        d = factor(d, "(-1+cos(x))*(1+cos(x))", "-sin(x)^2", "Nonzero")
+        d = factor(d, "2+cos(x)", "1+2*cos(1/2*x)^2", "Nonzero")
+        if checks.conditions_hold(d, premises) { return d }
+        d = factor(d, "1+cos(x)", "2*cos(1/2*x)^2", "Nonnegative")
+        return factor(d, "(2*sqrt(1+cos(x))-2*sqrt(2))*(2*sqrt(1+cos(x))+2*sqrt(2))", "4*(-1+cos(x))", "Nonzero")
+    }
+    if region == "1+cos(x)!=0" {
+        d = asm.with_condition(d, asm.condition(1+c, "Nonzero", true))
+        d = factor(d, "2*cos(1/2*x)^2", "1+cos(x)", "Nonzero")
+        # 正切的定义域查询直接使用余弦因子。
+        let half = asm.condition(math.cos(1/2*x), "Nonzero", true)
+        if checks.conditions_hold(d, [half]) { return asm.with_condition(d, half) }
+        return d
+    }
+    if region == "1+sin(x)!=0" {
+        d = asm.with_condition(d, asm.condition(1+s, "Nonzero", true))
+        return factor(d, "(sin(1/2*x)+cos(1/2*x))*(sin(1/2*x)+cos(1/2*x))", "1+sin(x)", "Nonzero")
+    }
+    if region == "sin(x)+cos(x)!=0" {
+        d = asm.with_condition(d, asm.condition(s+c, "Nonzero", true))
+        d = factor(d, "2*(1-cos(x))+2*(1+cos(x))", "4", "Nonzero")
+        return factor(d, "(2*sin(1/2*x)+(-2+(-2*sqrt(2)))*cos(1/2*x))*(2*sin(1/2*x)+(-2+2*sqrt(2))*cos(1/2*x))",
+                      "-4*(sin(x)+cos(x))", "Nonzero")
+    }
+    raise("unknown primitive domain")
+}
+
+func check(operation text, input text, expected text, answer num, domain assumptions,
+           premises array<condition>) -> (text, text) {
+    if operation == "primitive" {
+        let f = cas.parse(input)
+        var original = domain
+        if expected == "[0,+inf)" or expected == "[-1,1]" or expected == "[-a,a)" {
+            let result = check_primitive(f, answer, expected, domain)
+            if result.1 != "PROVEN" { return result }
+            return ("PROVEN", "symbolic derivative on the open interval and one-sided endpoint checks")
+        } else if expected != "" {
+            original = primitive_interior(expected, domain, premises)
+        }
+        sym x
+        let extended = checks.extend(original, premises)
+        let derivative = cas.diff(extended, answer, x)
+        if cas.is_unevaluated(derivative) { return ("UNVERIFIED", "derivative remains unevaluated") }
+        let result = checks.compare(derivative, f, extended, cas.conditions_of(derivative))
+        if result.1 == "PROVEN" {
+            if not checks.conditions_hold(original, premises) {
+                return ("CONDITIONAL", "derivative agrees on the returned conditions")
+            }
+            if not real_primitive(answer, original) {
+                return ("UNVERIFIED", "real primitive not established on the entire domain")
             }
         }
+        return result
     }
+    checks.compare(answer, cas.parse(expected), domain, premises)
 }
 
-func run(calculation calculator_support.Calculation, verify_answer bool) -> (text, bool) {
-    match calculation {
-        calculator_support.Calculation(sample, request_text) => match sample {
-            calculator_support.Case(id, image, row, _, input, expected_text, _, _, _, _, positive, nonnegative) => {
-                var request num = 0
-                match calculator_support.parse(request_text) {
-                    Result.Ok(value) => { request = value },
-                    Result.Err(error) => {
-                        return (calculator_support.report_error(id, image, row, input, expected_text, "parse request", error), false)
-                    }
-                }
-                var domain = std.cas.assumptions.empty()
-                match calculator_support.domain(request, positive, nonnegative) {
-                    Result.Ok(value) => { domain = value },
-                    Result.Err(error) => {
-                        return (calculator_support.report_error(id, image, row, input, expected_text, "request domain", error), false)
-                    }
-                }
-                var answer num = 0
-                var premises array<conditions.Condition> = []
-                var status = "SOLVED"
-                match solve(request, domain) {
-                    Result.Ok(result) => match result {
-                        conditions.Value(value) => { answer = value },
-                        conditions.Conditional(value, required) => {
-                            answer = value
-                            premises = required
-                            status = "CONDITIONAL"
-                        },
-                        conditions.Unevaluated(value, required) => {
-                            answer = value
-                            premises = required
-                            status = "UNEVALUATED"
-                        }
-                    },
-                    Result.Err(error) => {
-                        return (calculator_support.report_error(id, image, row, input, expected_text, "evaluate real", error), false)
-                    }
-                }
-                var detail = ""
-                var verdict = ""
-                var verification_failed = false
-                if verify_answer and status != "UNEVALUATED" {
-                    match check(sample, answer, domain, premises) {
-                        calculator_support.Check(check_status, message) => {
-                            verdict = check_status
-                            detail = message
-                            verification_failed = check_status == "MISMATCH"
-                        }
-                    }
-                }
-                calculator_support.print_row_start(id, image, row, status, input, expected_text)
-                std.printf("%s", calculator_support.show(answer))
-                calculator_support.print_detail(detail, verdict)
-                calculator_support.print_conditions(premises)
-                let outcome = (status, verification_failed)
-                std.printf("\n")
-                outcome
-            }
-        }
+func run(sample (text, int, int, text, text, text, text, array<text>, array<text>),
+         verify_answer bool) -> (text, bool) {
+    let (id, image, row, operation, input, expected, source, positive, nonnegative) = sample
+    let request = cas.parse(source)
+    let domain = if raw { checks.domain([], [], []) } else {
+        checks.domain(["x", "t", "a", "b", "c"], positive, nonnegative)
     }
+    let answer = cas.eval_real(domain, request)
+    let premises = cas.conditions_of(answer)
+    var status = if premises.length == 0 { "SOLVED" } else { "CONDITIONAL" }
+    if cas.is_unevaluated(answer) { status = "UNEVALUATED" }
+    print(id, image, row, status, input, expected, answer, sep="\t", end="\t")
+    var checked = ("", "")
+    if verify_answer and status != "UNEVALUATED" {
+        checked = check(operation, input, expected, answer, domain, premises)
+    }
+    print(end="\t")
+    checks.print_detail(checked)
+    checks.print_conditions(premises)
+    print()
+    return (status, checked.1 == "MISMATCH")
 }
 
+let cases = calculator_cases.cases()
 let ode_cases = calculator_ode.cases()
 let statuses = ["SOLVED", "CONDITIONAL", "UNEVALUATED", "NO_SOLUTION", "ERROR", "PARTIAL"]
 var totals = [0, 0, 0, 0, 0, 0]
@@ -118,35 +265,19 @@ var total = 0
 var incomplete = false
 var verification_failed = false
 var group_index = 0
-std.printf("id\timage\trow\tstatus\tinput\texpected\toutput\tdetail\tconditions\n")
+print("id", "image", "row", "status", "input", "expected", "output", "branches", "detail", "conditions", sep="\t")
 loop 2 {
-    let count = if group_index == 0 { calculator_cases.count() } else { ode_cases.length }
+    let count = if group_index == 0 { cases.length } else { ode_cases.length }
     var index = 0
     loop count {
-        let result = if group_index == 0 {
-            let calculation = calculator_cases.at(index)
-            let wanted = match calculation {
-                calculator_support.Calculation(sample, _) => match sample {
-                    calculator_support.Case(id, _, _, _, _, _, _, _, _, _, _, _) =>
-                        selected == "" or selected == id
-                }
+        let id = if group_index == 0 { cases[index].1 } else { ode_cases[index].1 }
+        if selected == "" or selected == id {
+            let (status, failed) = if group_index == 0 {
+                run(cases[index], verify)
+            } else {
+                calculator_ode.run(ode_cases[index], verify, raw)
             }
-            if wanted { run(calculation, verify) } else { ("", false) }
-        } else {
-            let calculation = ode_cases[index]
-            match calculation {
-                calculator_ode.ODECalculation(calculator_support.Case(id, _, _, _, _, _, _, _, _, _, _, _), _, _) => {
-                    if selected == "" or selected == id {
-                        calculator_ode.run(calculation, verify)
-                    } else {
-                        ("", false)
-                    }
-                }
-            }
-        }
-        let status = result.1
-        if status != "" {
-            if result.2 { verification_failed = true }
+            if failed { verification_failed = true }
             if status == "PARTIAL" or status == "UNEVALUATED" or status == "ERROR" { incomplete = true }
             var status_index = 0
             loop statuses.length {
@@ -160,12 +291,12 @@ loop 2 {
     group_index = group_index + 1
 }
 if total == 0 { raise("unknown calculator case") }
-std.printf("SUMMARY\ttotal=%d", total)
+print("SUMMARY\ttotal=", total, sep="", end="")
 var status_index = 0
 loop statuses.length {
-    std.printf("\t%s=%d", statuses[status_index], totals[status_index])
+    print("\t", statuses[status_index], "=", totals[status_index], sep="", end="")
     status_index = status_index + 1
 }
-std.printf("\n")
+print()
 if verification_failed { raise("calculator verification found a mismatch; see the TSV details") }
 if incomplete { raise("calculator suite contains incomplete results; see the TSV statuses") }

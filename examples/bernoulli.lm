@@ -1,36 +1,14 @@
-import std
-
-func binomial(n int, k int) -> int {
-    if k == 0 or k == n {
-        1
-    } else {
-        binomial(n - 1, k - 1) + binomial(n - 1, k)
-    }
-}
+use std.math.{evalf}
+use std.special.{zeta}
 
 func bernoulli(n int) -> frac {
-    if n == 0 {
-        return 1
-    }
-    if n == 1 {
-        return -1/2
-    }
-    if n % 2 == 1 and n > 1 {
-        return 0
-    }
-    var sum frac = 0
-
-    var k = 0
-    loop {
-        if k >= n {
-            break
-        }
-        sum = sum + binomial(n, k) * bernoulli(k) / (n - k + 1)
-        k = k + 1
-    }
-    -sum
+    if n < 0 { raise("negative Bernoulli index") }
+    if n == 0 { return 1 }
+    if n == 1 { return -1/2 }
+    if n % 2 == 1 { return 0 }
+    return -n*zeta(1-n)
 }
 
 let value = bernoulli(26)
 if value != 8553103/6 { raise("Bernoulli B26") }
-std.printf("%f\n", std.math.approximate(value, 30))
+print(value, evalf(value, 30, mode="step"))

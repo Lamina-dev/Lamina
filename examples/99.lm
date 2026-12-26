@@ -1,7 +1,3 @@
-static "liblamina"
-
-func printf(fmt text, ...) -> int = "lmx_printf"
-
 var i = 1
 loop {
     if i == 10 {
@@ -12,9 +8,9 @@ loop {
         if j > i {
             break
         }
-        printf("%lld*%lld=%lld\t", j, i, i * j)
+        print(j, "*", i, "=", i * j, sep="", end="\t")
         j = j + 1
     }
-    printf("\n")
+    print()
     i = i + 1
 }

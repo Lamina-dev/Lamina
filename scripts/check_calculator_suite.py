@@ -7,53 +7,79 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADER = "id\timage\trow\tstatus\tinput\texpected\toutput\tdetail\tconditions"
+HEADER = "id\timage\trow\tstatus\tinput\texpected\toutput\tbranches\tdetail\tconditions"
 COMPLETE = {"SOLVED", "CONDITIONAL", "NO_SOLUTION"}
 STATUSES = COMPLETE | {"PARTIAL", "UNEVALUATED", "ERROR"}
 
 
-def collect_case(command, case, work):
+def collect_case(command, case, work, verify, timeout):
     case_id, image, row = case
-    output = []
-    with subprocess.Popen(command, cwd=work, text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-        for line in process.stdout:
-            output.append(line.rstrip("\n"))
-            if "ParseError at " in line:
-                output.append(process.stdout.readline().rstrip("\n"))
-                process.kill()
-                break
-        code = process.wait()
-    rows = [line for line in output if line.startswith(case_id + "\t")]
-    if (len(rows) == 1 and len(rows[0].split("\t")) == 9
-            and rows[0].split("\t")[3] in STATUSES
-            and any(line.startswith("SUMMARY\ttotal=1\t") for line in output)):
-        fields = rows[0].split("\t")
-        if code:
-            fields[7] = "; ".join(filter(None, (fields[7], f"process exit {code}")))
-        return "\t".join(fields), code != 0 or fields[3] not in COMPLETE
-    detail = " | ".join(line.replace("\t", " ") for line in output if line and line != HEADER)
-    return "\t".join((case_id, image, row, "ERROR", "", "", "",
-                      f"process exit {code}: {detail}", "")), True
+    try:
+        result = subprocess.run(command, cwd=work, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=timeout)
+        output = result.stdout
+        process = f"exit {result.returncode}"
+    except subprocess.TimeoutExpired as error:
+        output = error.stdout or b""
+        process = f"timeout {timeout:g}s"
+
+    lines = output.decode("utf-8", errors="replace").splitlines()
+    rows = [line.split("\t") for line in lines if re.match(r"^[LDIQO]\d+\t", line)]
+    summaries = [line.split("\t") for line in lines if line.startswith("SUMMARY\t")]
+    fields = rows[0] if len(rows) == 1 else []
+    if (len(fields) < 8 or fields[:3] != list(case) or fields[3] not in STATUSES):
+        detail = " | ".join(line.replace("\t", " ") for line in lines if line != HEADER)
+        fields = [case_id, image, row, "ERROR", "", "", "", "", f"invalid result rows: {detail}"]
+    status = fields[3]
+    complete = (len(fields) == 10 and len(summaries) == 1 and summaries[0][1:2] == ["total=1"]
+                and summaries[0][2:].count(status + "=1") == 1)
+    fields.extend([""] * (10 - len(fields)))
+    verdict, _, evidence = fields[8].partition(": ")
+    if not complete:
+        fields[8] = f"incomplete protocol; {fields[8]}"
+        verdict, evidence = "UNVERIFIED", ""
+    elif not verdict:
+        verdict = "NOT_RUN"
+    elif not evidence or verdict not in {"PROVEN", "CONDITIONAL", "NUMERIC", "UNVERIFIED", "MISMATCH"}:
+        verdict = "UNVERIFIED"
+
+    if verify and case_id.startswith("O") and status in COMPLETE:
+        count = fields[6].count(" OR ") + 1
+        branches = fields[7].split(" | ")
+        missing = [str(i) for i in range(1, count + 1)
+                   if not any(b.startswith(f"{i}: PROVEN: ") for b in branches)]
+        if missing:
+            fields[8] += "; unproven branches: " + ", ".join(missing)
+            if verdict == "PROVEN":
+                verdict = "UNVERIFIED"
+
+    failed = (process != "exit 0" or not complete or status not in COMPLETE
+              or verdict == "MISMATCH" or (verify and verdict != "PROVEN"))
+    return fields[:10] + [process, verdict, evidence], failed
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lamina", required=True, type=Path)
-    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--verify", action="store_true", help="require symbolic proof on the stated domain")
+    parser.add_argument("--timeout", type=float, help="per-case deadline in seconds")
+    parser.add_argument("--raw", action="store_true", help="omit the suite's domain assumptions")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args(argv)
     executable = args.lamina.resolve()
     examples = ROOT / "examples"
     cases = []
     for name in ("calculator_cases.lm", "calculator_ode.lm"):
-        cases.extend(re.findall(r'calculator_support\.Case\("([LDIQO][0-9]+)", (\d+), (\d+),',
-                                (examples / name).read_text(encoding="utf-8")))
+        cases.extend(re.findall(r'^[ \t]*\("([LDIQO][0-9]+)", (\d+), (\d+),',
+                                (examples / name).read_text(encoding="utf-8"), re.MULTILINE))
     requested = set(args.cases)
+    if len(requested) != len(args.cases) or len({case[0] for case in cases}) != len(cases):
+        parser.error("duplicate calculator case ID")
     unknown = requested - {case[0] for case in cases}
     if unknown:
         parser.error("unknown cases: " + ", ".join(sorted(unknown)))
@@ -68,9 +94,11 @@ def main(argv=None):
         raise ValueError("expected one verification binding in the Lamina entry point")
     if args.verify:
         template = template.replace(verification, "let verify = true")
+    if args.raw:
+        template = template.replace("let raw = false", "let raw = true")
     totals = Counter()
     failed = False
-    print(HEADER, flush=True)
+    print(HEADER + "\tprocess\tverification\tevidence", flush=True)
     with tempfile.TemporaryDirectory(prefix="lamina-calculator-") as directory:
         work = Path(directory)
         for name in ("calculator_support.lm", "calculator_cases.lm", "calculator_ode.lm"):
@@ -80,15 +108,18 @@ def main(argv=None):
         entry = work / "cas_calculator_suite.lm"
         for case_id, image, row in cases:
             entry.write_text(template.replace(selection, f'let selected = "{case_id}"'), encoding="utf-8")
-            result, case_failed = collect_case([str(executable), str(entry)], (case_id, image, row), work)
-            status = result.split("\t")[3]
+            fields, case_failed = collect_case([str(executable), str(entry)], (case_id, image, row),
+                                               work, args.verify, args.timeout)
             failed |= case_failed
-            totals[status] += 1
-            print(result, flush=True)
-    print("SUMMARY\ttotal=" + str(sum(totals.values())) + "".join(
+            totals[fields[3]] += 1
+            totals["process:" + fields[10]] += 1
+            totals["verification:" + fields[11]] += 1
+            print("\t".join(fields), flush=True)
+    print("SUMMARY\ttotal=" + str(len(cases)) + "".join(
         f"\t{status}={count}" for status, count in sorted(totals.items())), flush=True)
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     raise SystemExit(main())

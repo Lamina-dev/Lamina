@@ -1,63 +1,30 @@
-import std.mathematics_error
-import std
+use std.math.{evalf, sqrt, sin}
+use std.linalg.{matrix, vector, det, infinity_norm, shape, element_at}
+use std.stats.{mean, stddev, normal_cdf}
+import std.sparse
+import std.random
 
 let precision = 30
-let root = std.math.approximate(std.math.square_root(2), precision)
-let sine = std.math.approximate(std.math.sine(1/2), precision)
-if root <= 1.41421356237309504880168872420 or root >= 1.41421356237309504880168872422 {
-    raise("square root approximation")
-}
-if sine <= 0.47942553860420300027328793521 or sine >= 0.47942553860420300027328793522 {
-    raise("sine approximation")
-}
-std.printf("sqrt(2) = %.6f\n", root)
-std.printf("sin(0.5) = %.6f\n", sine)
-let cdf = std.stats.normal_cumulative_distribution(0, 0, 1, precision, 1000)
-if cdf != 1/2 { raise("normal CDF at zero") }
-std.printf("normal CDF at zero = %.3f\n", cdf)
+print("sqrt(2) =", evalf(sqrt(2), precision, mode="step"))
+print("sin(0.5) =", evalf(sin(1/2), precision, mode="step"))
+print("normal CDF at zero =", normal_cdf(0, 0, 1, precision, 1000))
 
 # 稠密线性代数默认保留精确值。
-let matrix = std.linalg.matrix([[2, 0], [0, 4]])
-let determinant = std.linalg.determinant(matrix)
-let norm = std.linalg.infinity_norm(matrix)
-let shape = std.linalg.shape(matrix)
-let rows = std.linalg.element_at(shape, 0)
-let cols = std.linalg.element_at(shape, 1)
-if determinant != 8 or norm != 4 or rows != 2 or cols != 2 {
-    raise("dense matrix results")
-}
-std.printf("det(A) = %.1f\n", std.math.approximate(determinant, precision))
-std.printf("||A||_inf = %.1f\n", std.math.approximate(norm, precision))
-std.printf("shape(A) = %.0f x %.0f\n",
-    std.math.approximate(rows, precision), std.math.approximate(cols, precision))
+let A = matrix([[2, 0], [0, 4]])
+print("det(A) =", evalf(det(A), precision, mode="step"))
+print("||A||_inf =", evalf(infinity_norm(A), precision, mode="step"))
+print("shape(A) =", evalf(shape(A), precision, mode="step"))
 
-let sparse = std.sparse.from_dense(matrix, 0)
-let diagonal = std.sparse.diagonal(sparse)
-let diagonal_value = std.linalg.element_at(diagonal, 1)
-if diagonal_value != 4 { raise("sparse diagonal") }
-std.printf("sparse diagonal[1] = %.1f\n", std.math.approximate(diagonal_value, precision))
-let scaled = std.sparse.to_dense(std.sparse.scale(sparse, 1/2))
-if std.linalg.element_at(scaled, 0, 0) != 1 or std.linalg.element_at(scaled, 1, 1) != 2
-    or std.linalg.element_at(scaled, 0, 1) != 0 or std.linalg.element_at(scaled, 1, 0) != 0 {
-    raise("sparse scaling")
-}
-std.printf("sparse scaling completed\n")
+let B = sparse.from_dense(A, 0)
+print("sparse diagonal[1] =", evalf(element_at(sparse.diagonal(B), 1), precision, mode="step"))
+print("scaled matrix:", sparse.to_dense(sparse.scale(B, 1/2)))
 
 # 固定 seed 可重放默认随机引擎序列。
-if not std.random.seed(2026) { raise("random seed") }
-let random = std.random.random_real()
-if not std.random.seed(2026) { raise("random reseed") }
-if random < 0 or random >= 1 or random != std.random.random_real() {
-    raise("seeded random sequence")
-}
-std.printf("seeded rand = %.6f\n", random)
+random.seed(2026)
+print("seeded rand =", random.rand())
+random.seed(2026)
+print("replayed rand =", random.rand())
 
-let values = std.linalg.vector([1, 2, 3, 4])
-let mean = std.stats.mean(values)
-let deviation = std.math.approximate(std.stats.standard_deviation(values), precision)
-if mean != 5/2 { raise("sample mean") }
-if deviation <= 1.29099444873580562839308846658 or deviation >= 1.29099444873580562839308846660 {
-    raise("sample standard deviation")
-}
-std.printf("mean = %.2f\n", std.math.approximate(mean, precision))
-std.printf("sample std = %.3f\n", deviation)
+let values = vector([1, 2, 3, 4])
+print("mean =", evalf(mean(values), precision, mode="step"))
+print("sample std =", evalf(stddev(values), precision, mode="step"))

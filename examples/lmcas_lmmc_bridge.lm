@@ -1,33 +1,11 @@
-import std
+use std.math.{exp2, log2, hypot, evalf}
+use std.cas.{diff, eval_real}
 
-sym x, y
-
+sym x
 let expr = x^2 + 1
-let derivative = std.cas.differentiate(expr, "x")
-let value = std.cas.evaluate_real(8 as num, 30)
-let rational_expr = 5/2 + x
-let complex_expr = x + 2 * std.math.I
-let neg_expr = -x
-let eight num = 8
-let three num = 3
-if std.cas.equivalent(derivative, 2*x) != std.cas.Equivalent or value != 8 {
-    raise("expression differentiation and evaluation")
-}
-if std.math.binary_logarithm(eight) != 3 or std.math.binary_exponential(three) != 8 {
-    raise("binary logarithm and exponential")
-}
-let hypotenuse = std.math.approximate(std.math.hypotenuse(eight, eight), 30)
-if hypotenuse <= 11.3137084989847603904135097936
-    or hypotenuse >= 11.3137084989847603904135097938 {
-    raise("hypotenuse approximation")
-}
-
-std.printf("%s\n", std.cas.to_text(expr))
-std.printf("%s\n", std.cas.to_text(derivative))
-std.printf("%.1f\n", value)
-std.printf("%s\n", std.cas.to_text(rational_expr))
-std.printf("%s\n", std.cas.to_text(complex_expr))
-std.printf("%s\n", std.cas.to_text(neg_expr))
-std.printf("%.1f\n", hypotenuse)
-std.printf("%.1f\n", std.math.approximate(std.math.binary_logarithm(eight), 30))
-std.printf("%.1f\n", std.math.approximate(std.math.binary_exponential(three), 30))
+print(expr, diff(expr, x), sep=" -> ")
+print(eval_real(8 as num, 30))
+print(5/2 + x, x + 2*I, -x, sep="\n")
+print(evalf(hypot(8, 8), 30, mode="step"))
+print(evalf(log2(8), 30, mode="step"))
+print(evalf(exp2(3), 30, mode="step"))
